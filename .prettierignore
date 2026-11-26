@@ -16,6 +16,7 @@ next-env.d.ts
 
 # Independent example projects; each owns its formatting and generated files.
 examples/nextjs-checkout/
+examples/nextjs-login/
 examples/nextjs-subscriptions/
 
 # Generated diagram output (skill-authored standalone HTML, regenerated whole).
@@ -23,7 +24,7 @@ examples/nextjs-subscriptions/
 # the generator does not run prettier (#303).
 docs/architecture/*.html
 
-# Playwright's own output, written by pre-push step 10 and read by nobody
+# Playwright's own output, written by pre-push step 11 and read by nobody
 # here: the HTML reporter ships a bundled trace viewer, so a second run of
 # the gate formats and lints Playwright's minified JavaScript (#245).
 playwright-report/

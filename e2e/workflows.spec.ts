@@ -2,7 +2,11 @@ import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { PROXY, approveOrder, authed } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
-import { waitForSoftNavigation } from "./support/navigation";
+import {
+  gotoDashboard,
+  waitForShellHydrated,
+  waitForSoftNavigation,
+} from "./support/navigation";
 import { WORKFLOW_FORMAT, WORKFLOW_VERSION } from "@/lib/workflow";
 
 /**
@@ -19,7 +23,10 @@ import { WORKFLOW_FORMAT, WORKFLOW_VERSION } from "@/lib/workflow";
  *     PayPal-Request-Id, so the retried capture is the same operation;
  *   • a request already sent, from API Requests or the Explorer, becomes a
  *     step; a broken definition is refused with every problem listed; and a
- *     workflow can be edited and deleted.
+ *     workflow can be edited and deleted;
+ *   • the Run in CI card hands a headless workflow a copyable step carrying
+ *     its id, which the run route passes, and tells a workflow with a buyer
+ *     approval step why it cannot run in CI instead (#1254).
  *
  * @action createWorkflow
  * @action saveWorkflowDefinition
@@ -29,6 +36,7 @@ import { WORKFLOW_FORMAT, WORKFLOW_VERSION } from "@/lib/workflow";
  * @action resumeWorkflowRun
  * @action retryWorkflowRun
  * @route /api/paypal-emulator/workflows
+ * @route /api/paypal-emulator/workflows/run
  */
 
 /** The run summary card: its heading names the run, its chip the state. */
@@ -105,6 +113,31 @@ function flakyCaptureDefinition(name: string): string {
   );
 }
 
+/**
+ * One create-order step and no approval, so headlessRefusal lets it through
+ * and the Run in CI card offers its step (#1254).
+ */
+function headlessDefinition(name: string): string {
+  return JSON.stringify({
+    format: WORKFLOW_FORMAT,
+    version: WORKFLOW_VERSION,
+    name,
+    steps: [
+      {
+        kind: "request",
+        name: "Create order",
+        method: "POST",
+        path: "/v2/checkout/orders",
+        body: {
+          intent: "CAPTURE",
+          purchase_units: [{ amount: { currency_code: "USD", value: "8.00" } }],
+        },
+        assert: [{ kind: "status", equals: 201 }],
+      },
+    ],
+  });
+}
+
 test.describe("Workflows", () => {
   test("runs the checkout example: pauses for the buyer, resumes, passes", async ({
     page,
@@ -133,6 +166,15 @@ test.describe("Workflows", () => {
       new URL(page.url()).port,
       "/api/paypal",
     ]);
+    // A buyer approval step cannot run in CI: the card says why, in
+    // headlessRefusal's own words, and offers nothing to copy (#1254).
+    const ci = page.getByRole("region", { name: "Run in CI" });
+    await expect(ci).toContainText("This workflow cannot run in CI.");
+    await expect(ci).toContainText(
+      "Step 2 (Buyer approves) waits for a buyer to approve in a browser, so this workflow cannot run headlessly.",
+    );
+    await expect(ci.getByRole("button")).toHaveCount(0);
+    await expect(ci).not.toContainText("curl");
 
     await page.getByRole("button", { name: "Run workflow" }).click();
     await waitForSoftNavigation(page, /\?run=wr-[0-9a-f]{12}/);
@@ -182,6 +224,58 @@ test.describe("Workflows", () => {
     // The credential PayPal Emulator minted for the run is never part of its record.
     await expect(page.getByRole("main")).not.toContainText(
       /Bearer [A-Za-z0-9]/,
+    );
+  });
+
+  test("hands a headless workflow to CI: a copyable step with its id that the run route passes (#1254)", async ({
+    page,
+    context,
+    request,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/dashboard/workflows");
+    await page
+      .getByLabel("Workflow definition (JSON)")
+      .fill(headlessDefinition("Create an order in CI (e2e)"));
+    await page.getByRole("button", { name: "Import workflow" }).click();
+    await waitForSoftNavigation(page, /\/dashboard\/workflows\/wf-/);
+    const workflowId =
+      /\/dashboard\/workflows\/(wf-[0-9a-f]{12})/.exec(page.url())?.[1] ?? "";
+    expect(workflowId).not.toBe("");
+
+    const ci = page.getByRole("region", { name: "Run in CI" });
+    await expect(ci).not.toContainText("cannot run in CI");
+    await expect(ci).toContainText(`workflows/${workflowId}.json`);
+    // curl and jq are the only command-line tools the card names.
+    await expect(ci).not.toContainText("workflows:run");
+    await expect(
+      ci.getByRole("link", { name: "Read the Run in CI guide" }),
+    ).toHaveAttribute("href", "/docs/guides/run-in-ci");
+
+    // Copying flips the button's name to "Copied".
+    const copy = ci.getByRole("button", { name: "Copy CI step" });
+    await copy.click();
+    await expect(ci.getByRole("button", { name: "Copied" })).toBeVisible();
+    const snippet = await page.evaluate(() => navigator.clipboard.readText());
+    expect(snippet).toContain(
+      "http://127.0.0.1:2999/api/paypal-emulator/workflows/run",
+    );
+    expect(snippet).toContain(`"workflowId":"${workflowId}"`);
+    expect(snippet).toContain(`jq -e '., .status == "passed"'`);
+
+    // The body the step sends, sent as written, runs this workflow to a pass.
+    const body = /-d '([^']+)'/.exec(snippet)?.[1] ?? "";
+    const run = await request.post("/api/paypal-emulator/workflows/run", {
+      headers: { "content-type": "application/json" },
+      data: body,
+    });
+    expect(run.status()).toBe(200);
+    expect(await run.json()).toMatchObject({ status: "passed" });
+
+    await expect(page).toHaveTitle("Workflow · PayPal Emulator");
+    await expectNoSeriousA11yViolations(
+      page,
+      "a headless workflow's Run in CI card",
     );
   });
 
@@ -240,6 +334,14 @@ test.describe("Workflows", () => {
     await expect(page.getByRole("main")).toContainText(
       `/v2/checkout/orders/${orderId}/capture`,
     );
+    // The link names one call, so that call is open with its answer (#1261).
+    const linkedCall = page.getByRole("button", {
+      name: `Collapse request POST /v2/checkout/orders/${orderId}/capture`,
+    });
+    await expect(linkedCall).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      page.getByText("Response headers", { exact: true }),
+    ).toBeVisible();
     // Applying another filter keeps the workflow's exact-row lookup. The
     // filter form submits from FormData, so the linked log id must ride as a
     // hidden input rather than disappear on the first investigation.
@@ -256,6 +358,8 @@ test.describe("Workflows", () => {
     await expect(
       page.getByText(/1 call that matches every active filter/),
     ).toBeVisible();
+    // Still open beside the other filter.
+    await expect(linkedCall).toHaveAttribute("aria-expanded", "true");
     await page.goto(runUrl);
 
     await page.getByRole("button", { name: "Retry from step 3" }).click();
@@ -375,23 +479,43 @@ test.describe("Workflows", () => {
       page.getByLabel("Definition", { exact: true }),
     ).not.toContainText(requestId);
 
-    await page.goto("/dashboard/explorer?op=POST+%2Fv2%2Fcheckout%2Forders");
+    // Both presses below land on handlers only once React has hydrated the
+    // page: the save-step form mounts from the disclosure's toggle handler,
+    // and Run workflow is an onClick button. A press before that is
+    // swallowed and surfaces only as a wait running out (#920).
+    await gotoDashboard(
+      page,
+      "/dashboard/explorer?op=POST+%2Fv2%2Fcheckout%2Forders",
+    );
     await expect(
       page.getByRole("heading", { name: "Create order" }),
     ).toBeVisible();
+    await waitForShellHydrated(page);
     await page.getByText("Save as a workflow step").click();
     const fromDraft = page.getByRole("form", { name: "Add to workflow" });
     await fromDraft.getByLabel("Workflow", { exact: true }).selectOption({
       label: "From a recorded call (e2e)",
     });
-    await fromDraft.getByRole("button", { name: "Add as a step" }).click();
+    const addStep = fromDraft.getByRole("button", { name: "Add as a step" });
+    // Where keyboard focus puts it is on screen. In the sticky rail it was
+    // not (focused at y=744-786 in a 720px window), and every click here
+    // first spent Playwright's scroll retries on it, one in twenty without
+    // ever landing (#920).
+    await addStep.focus();
+    await expect(addStep).toBeInViewport();
+    await addStep.click();
     await expect(fromDraft.getByRole("status")).toContainText(
       "Added as step 2.",
     );
 
-    await page.goto(workflowUrl);
+    await gotoDashboard(page, workflowUrl);
     await expect(page.getByText(/^Step 2: /)).toBeVisible();
+    await waitForShellHydrated(page);
     await page.getByRole("button", { name: "Run workflow" }).click();
-    await expect(runSummary(page)).toContainText("Passed", { timeout: 30_000 });
+    // The run is finished when its page is: the action runs every step,
+    // then lands on ?run=<id>, and the summary card only exists once that
+    // soft navigation commits. Same wait as the first test's run (#920).
+    await waitForSoftNavigation(page, /\?run=wr-[0-9a-f]{12}/);
+    await expect(runSummary(page)).toContainText("Passed");
   });
 });

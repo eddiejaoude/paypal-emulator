@@ -18,16 +18,25 @@ import {
   recordedRequestHeaders,
 } from "@/lib/api-log-record";
 import { activeRecordingId, noteFocusOrder } from "@/lib/journey-store";
+import { redactUrl } from "@/lib/redact";
 import {
   verifyWebhookDelivery,
   POLL_TRANSMISSION_PREFIX,
 } from "@/lib/emulator/signature";
+import type { VerifyPostback } from "@/lib/emulator/verification-diagnosis";
+import { asObject } from "@/lib/emulator/wire";
+import {
+  explainVerificationFailure,
+  readVerifyPostback,
+  stampHandlerVerdict,
+} from "@/lib/handler-verification";
 import { forbiddenLocalControl } from "@/lib/request-origin";
 import {
   FORWARD_REQUEST_HEADERS,
   LOG_ID_HEADER,
   ORIGIN_HEADER,
   parsePayPalEmulatorOrigin,
+  VERIFICATION_REASON_HEADER,
 } from "@/lib/proxy-headers";
 import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
 import {
@@ -112,6 +121,7 @@ const PASSTHROUGH_RESPONSE_HEADERS = [
   "paypal-debug-id",
   "retry-after",
   "x-paypal-emulator-idempotent-replay",
+  VERIFICATION_REASON_HEADER,
 ];
 
 /**
@@ -156,6 +166,24 @@ function developerCredentialKind(
   const pair = basicCredentials(req.headers);
   return pair ? classifyClientId(pair.clientId) : undefined;
 }
+
+/**
+ * The verification status a verify-webhook-signature answer states, or null
+ * for an answer that is not one (an error object, a body that is not JSON).
+ */
+function verificationStatusOf(
+  bytes: ArrayBuffer,
+): "SUCCESS" | "FAILURE" | null {
+  let answer: unknown;
+  try {
+    answer = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+  const status = asObject(answer).verification_status;
+  return status === "SUCCESS" || status === "FAILURE" ? status : null;
+}
+
 /**
  * Names the cassette-directory entries replay could not read, on the answer
  * that request got.
@@ -243,7 +271,12 @@ async function handle(req: Request): Promise<Response> {
 
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/api\/paypal\/?/, "");
-  const pathWithQuery = `/${path}${url.search}`;
+  // The path as PayPal Emulator RECORDS it: the API log row and the cassette
+  // entry. A credential in the query (a Log in with PayPal `code`, a token)
+  // is masked here, once, before anything stores it (#983). The forward
+  // below builds its own URL from `url.search`, so the target still gets
+  // exactly what the caller sent.
+  const pathWithQuery = redactUrl(`/${path}${url.search}`);
 
   const target = (await isOffline()) ? "emulator" : "sandbox";
   const apiBase = await getApiBase();
@@ -477,6 +510,12 @@ async function handle(req: Request): Promise<Response> {
     const value = req.headers.get(name);
     if (value) forwardHeaders[name] = value;
   }
+  // PayPal Emulator's own senders name themselves to the EMULATOR as well
+  // (#1268), so its verify-webhook-signature handler does not stamp a
+  // delivery verified by the developer's handler when the API Explorer or a
+  // workflow asked. Never toward the sandbox: PayPal is not told which part
+  // of PayPal Emulator sent a call (ORIGIN_HEADER, lib/proxy-headers.ts).
+  if (target === "emulator" && origin) forwardHeaders[ORIGIN_HEADER] = origin;
 
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
   const requestBytes = hasBody
@@ -506,51 +545,65 @@ async function handle(req: Request): Promise<Response> {
     req.headers.get("content-type"),
   );
 
+  // A verify-webhook-signature call, read once: the poll-mode branch below
+  // answers from it, and a sandbox answer stamps the delivery it names
+  // (#1268). The one place that needs the body as text for its own sake
+  // rather than for the log, so the one place that decodes whatever the
+  // type. Not JSON: null, and the real target rejects it.
+  let postback: VerifyPostback | null = null;
+  if (
+    req.method === "POST" &&
+    path === "v1/notifications/verify-webhook-signature"
+  ) {
+    try {
+      const parsed: unknown = JSON.parse(
+        new TextDecoder().decode(requestBytes),
+      );
+      postback = parsed === null ? null : readVerifyPostback(asObject(parsed));
+    } catch {
+      postback = null;
+    }
+  }
+
   // Poll-mode verification: PayPal never delivered a polled event, so PayPal
   // cannot verify it — but PayPal Emulator signed the forward, so PayPal Emulator can. When a
   // verify-webhook-signature call carries a PAYPAL-EMULATOR-POLL- transmission id,
   // answer it locally (real HMAC check — tampering still FAILs) instead of
   // forwarding a doomed request to PayPal. Every other verification passes
   // through untouched. The x-paypal-emulator-verified-by header makes this explicit.
-  if (
-    req.method === "POST" &&
-    path === "v1/notifications/verify-webhook-signature"
-  ) {
-    // The one branch that needs the body as text for its own sake rather than
-    // for the log, so it is the one branch that decodes whatever the type.
-    const requestText = new TextDecoder().decode(requestBytes);
-    let parsed: Record<string, unknown> | null = null;
-    try {
-      parsed = JSON.parse(requestText) as Record<string, unknown>;
-    } catch {
-      // not JSON — let the real target reject it
+  //
+  // PayPal Emulator answers this one, so it does the emulator's two extras
+  // too (#1268): a FAILURE names its reason in a header, and a call PayPal
+  // Emulator did not send itself stamps the delivery it names.
+  if (postback?.transmissionId.startsWith(POLL_TRANSMISSION_PREFIX)) {
+    const ok = verifyWebhookDelivery({
+      transmissionId: postback.transmissionId,
+      transmissionTime: postback.transmissionTime,
+      transmissionSig: postback.transmissionSig,
+      webhookEvent: postback.webhookEvent,
+    });
+    const reason = ok ? null : await explainVerificationFailure(postback);
+    if (!origin) {
+      await stampHandlerVerdict(postback, ok ? "verified" : "failed", reason);
     }
-    const transmissionId = String(parsed?.transmission_id ?? "");
-    if (parsed && transmissionId.startsWith(POLL_TRANSMISSION_PREFIX)) {
-      const ok = verifyWebhookDelivery({
-        transmissionId,
-        transmissionTime: String(parsed.transmission_time ?? ""),
-        transmissionSig: String(parsed.transmission_sig ?? ""),
-        webhookEvent: parsed.webhook_event,
-      });
-      const responseBody = JSON.stringify({
-        verification_status: ok ? "SUCCESS" : "FAILURE",
-      });
-      const headers = {
-        "content-type": "application/json",
-        "x-paypal-emulator-verified-by": "paypal-emulator-poll-signature",
-        [LOG_ID_HEADER]: logId,
-      };
-      await record({
-        status: 200,
-        durationMs: 0,
-        responseBody,
-        // Verified by PayPal Emulator's signing contract, not by the mode's target
-        target: "emulator",
-        responseHeaders: headers,
-      });
-      return new NextResponse(responseBody, { status: 200, headers });
-    }
+    const responseBody = JSON.stringify({
+      verification_status: ok ? "SUCCESS" : "FAILURE",
+    });
+    const headers = {
+      "content-type": "application/json",
+      "x-paypal-emulator-verified-by": "paypal-emulator-poll-signature",
+      ...(reason ? { [VERIFICATION_REASON_HEADER]: reason } : {}),
+      [LOG_ID_HEADER]: logId,
+    };
+    await record({
+      status: 200,
+      durationMs: 0,
+      responseBody,
+      // Verified by PayPal Emulator's signing contract, not by the mode's target
+      target: "emulator",
+      responseHeaders: headers,
+    });
+    return new NextResponse(responseBody, { status: 200, headers });
   }
 
   // ── Cassette: replay before the call, record after it ────────────────────
@@ -697,6 +750,24 @@ async function handle(req: Request): Promise<Response> {
     );
   }
   const durationMs = Date.now() - start;
+
+  // The developer's handler asked PayPal's sandbox about a delivery (#1268):
+  // its verdict is stamped on the delivery the call names, when one of that
+  // delivery's forwards carried the transmission id (recordHandlerVerification
+  // checks). Without a reason: PayPal gives none and holds the key material,
+  // so FAILURE cannot be explained here. Sandbox only, because offline the
+  // emulator built the answer and stamped it already, and a call PayPal
+  // Emulator sent itself is not the handler's.
+  if (postback && !origin && target === "sandbox" && res.status === 200) {
+    const status = verificationStatusOf(responseBuffer);
+    if (status) {
+      await stampHandlerVerdict(
+        postback,
+        status === "SUCCESS" ? "verified" : "failed",
+        null,
+      );
+    }
+  }
 
   const answerBytes = forCaller(
     new Uint8Array(responseBuffer),

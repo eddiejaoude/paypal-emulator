@@ -123,6 +123,16 @@ export const HAND_MAINTAINED_ROUTES: readonly RouterRoute[] = [
   ),
   ungatedRoute(
     "GET",
+    ["v1", "identity", "openidconnect", "userinfo"],
+    "Identity v1 is not vendored; the handler checks the login token",
+  ),
+  ungatedRoute(
+    "GET",
+    ["v1", "identity", "oauth2", "userinfo"],
+    "Identity v1 is not vendored; the handler checks the login token",
+  ),
+  ungatedRoute(
+    "GET",
     ["approve"],
     "PayPal Emulator's buyer-approval leg; PayPal's is paypal.com",
   ),

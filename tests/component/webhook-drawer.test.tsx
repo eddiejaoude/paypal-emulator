@@ -32,6 +32,8 @@ import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { EventMeta } from "@/components/dashboard/webhooks/event-meta";
 import { AttemptTimeline } from "@/components/dashboard/webhooks/attempt-timeline";
 import { EventDrawer } from "@/components/dashboard/webhooks/payload-drawer";
+import { renderToString } from "react-dom/server";
+import { hydrateRoot, type Root } from "react-dom/client";
 
 const routing = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -286,6 +288,74 @@ describe("evidence in the meta grid", () => {
     expect(
       screen.getByRole("button", { name: "Copy resource ID" }),
     ).toBeTruthy();
+  });
+});
+
+describe("what the developer's handler did (#1268)", () => {
+  const AT = "2026-09-01T12:00:05.000Z";
+
+  function handlerBlock(over: Partial<WebhookEvent>): string {
+    render(<EventMeta event={event(over)} />);
+    return screen.getByTestId("handler-verification").textContent ?? "";
+  }
+
+  it.each([
+    [
+      "a SUCCESS",
+      { handlerVerification: { state: "verified", at: AT, reason: null } },
+      /^Your handlerVerified by your handler: verify-webhook-signature answered SUCCESS at .+\.$/,
+    ],
+    [
+      "a FAILURE the emulator explained",
+      {
+        handlerVerification: {
+          state: "failed",
+          at: AT,
+          reason: "webhook-id-mismatch",
+        },
+      },
+      /answered FAILURE at .+\.webhook_id is not the endpoint id this delivery was signed for\./,
+    ],
+    [
+      "a sandbox FAILURE, which carries no reason",
+      { handlerVerification: { state: "failed", at: AT, reason: null } },
+      /answered FAILURE at .+\.PayPal gives no reason\.$/,
+    ],
+    [
+      "a certificate fetch during the delivery",
+      {
+        handlerVerification: { state: "self-verified", at: AT, reason: null },
+      },
+      /fetched the signing certificate while this delivery was in flight, so it verifies signatures itself\.$/,
+    ],
+    [
+      "an accepted delivery after an earlier certificate fetch",
+      { handlerVerification: null, certFetchedAt: AT },
+      /fetched the signing certificate at .+\. PayPal Emulator cannot see a self-check on each delivery\.$/,
+    ],
+  ] as const)("says so in words for %s", (_name, over, expected) => {
+    expect(handlerBlock(over)).toMatch(expected);
+  });
+
+  it("says nothing was seen, and links to how, for an unstamped delivery nothing fetched a certificate for", () => {
+    expect(handlerBlock({ handlerVerification: null })).toContain(
+      "No verification by your handler seen yet.",
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Read how to verify a delivery" })
+        .getAttribute("href"),
+    ).toBe("/docs/webhooks#signature-verification-real-even-offline");
+  });
+
+  it("does not credit a certificate fetch to a delivery the handler never accepted", () => {
+    expect(
+      handlerBlock({
+        status: "FAILED",
+        handlerVerification: null,
+        certFetchedAt: AT,
+      }),
+    ).toContain("No verification by your handler seen yet.");
   });
 });
 
@@ -1033,6 +1103,162 @@ describe("the re-verify outcome once PayPal settles the delivery", () => {
       expect(status.textContent).toBe("");
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("opening a deep-linked event (#923)", () => {
+  it("renders the event the server read in its first paint, without fetching", () => {
+    render(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+
+    // Synchronous: no await, because there is no round trip to wait for.
+    expect(screen.getByText(/Delivery attempts \(/)).toBeTruthy();
+    expect(screen.queryByText("Loading event…")).toBeNull();
+    expect(actions.detail).not.toHaveBeenCalled();
+  });
+
+  it("says the event could not be loaded when the server found nothing, without fetching", () => {
+    render(
+      <EventDrawer
+        eventId="WH-GONE"
+        initialEvent={null}
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+
+    expect(screen.getByText(/This event could not be loaded/)).toBeTruthy();
+    expect(screen.queryByText("Loading event…")).toBeNull();
+    expect(actions.detail).not.toHaveBeenCalled();
+  });
+
+  it("still fetches an event the server did not read, showing the loading state until it lands", async () => {
+    actions.detail.mockResolvedValue(event());
+    render(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+
+    expect(screen.getByText("Loading event…")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByText(/Delivery attempts \(/)).toBeTruthy(),
+    );
+    expect(actions.detail).toHaveBeenCalledTimes(1);
+    expect(actions.detail).toHaveBeenCalledWith("WH-TEST-1");
+  });
+
+  it("re-reads a seeded event after a retry, so the new attempt still shows", async () => {
+    actions.detail.mockResolvedValue(
+      event({ attempts: [attempt(), attempt({ httpStatus: 500 })] }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    );
+    render(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+    expect(screen.getByText("Delivery attempts (1)")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry forward/ }));
+    await waitFor(() =>
+      expect(screen.getByText("Delivery attempts (2)")).toBeTruthy(),
+    );
+    expect(actions.detail).toHaveBeenCalledTimes(1);
+  });
+
+  it("server-renders a seeded event in full, marked not yet hydrated", () => {
+    const html = renderToString(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+
+    // The content is in the HTML the navigation loads, with no loading
+    // state, and the dialog says its handlers are not live yet: the e2e
+    // suite waits for `data-hydrated="true"` before it presses anything.
+    expect(html).toContain("Delivery attempts");
+    expect(html).toContain("Retry forward");
+    expect(html).not.toContain("Loading event…");
+    expect(html).toContain('data-hydrated="false"');
+  });
+
+  it("marks the dialog hydrated once React has taken it over, and then answers Escape", () => {
+    const onClose = vi.fn();
+    render(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={onClose}
+        overrideActive={false}
+      />,
+    );
+
+    // "true" is a promise that a press now lands: openWebhookEvent
+    // (e2e/support/webhook-drawer.ts) waits for it and then presses Escape,
+    // so the attribute alone proves nothing. The listener has to be live.
+    expect(screen.getByRole("dialog").getAttribute("data-hydrated")).toBe(
+      "true",
+    );
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("hydrates the server's markup without a mismatch and answers Escape once it says so", async () => {
+    const onClose = vi.fn();
+    const drawer = (
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={onClose}
+        overrideActive={false}
+      />
+    );
+    // The path a deep link takes: the server's HTML first, then React
+    // taking it over, rather than a client render that was never "false".
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(drawer);
+    document.body.appendChild(container);
+    // Hydration adopts the server's nodes, so this element is the one React
+    // marks hydrated.
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog?.getAttribute("data-hydrated")).toBe("false");
+
+    const errors: string[] = [];
+    let root: Root | undefined;
+    await act(async () => {
+      root = hydrateRoot(container, drawer, {
+        onRecoverableError: (error) => errors.push(String(error)),
+      });
+    });
+    try {
+      expect(errors).toEqual([]);
+      expect(dialog?.getAttribute("data-hydrated")).toBe("true");
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(onClose).toHaveBeenCalledOnce();
+      // The seed held: hydration did not fall back to a fetch.
+      expect(actions.detail).not.toHaveBeenCalled();
+    } finally {
+      act(() => root?.unmount());
+      container.remove();
     }
   });
 });

@@ -44,6 +44,7 @@ import {
   FAULT_CASES,
   type EventVerification,
   type FaultCase,
+  type ForwardAttemptResponse,
 } from "@/lib/webhook-policy";
 
 import { PAYPAL_AUTH_ALGO, signCertDelivery } from "@/lib/emulator/signature";
@@ -355,7 +356,8 @@ export function buildResourcePayload(
 
   // ── Authorization events (intent=AUTHORIZE flow) ─────────────────────────
   // Like captures: resource.id is the AUTHORIZATION id; the order id travels
-  // in supplementary_data.related_ids.order_id.
+  // in supplementary_data.related_ids.order_id. The event's links are
+  // PayPal's sample's, not the API's (AuthorizationView in wire.ts).
   if (eventType.startsWith("PAYMENT.AUTHORIZATION.")) {
     return {
       resourceType: "authorization",
@@ -363,6 +365,7 @@ export function buildResourcePayload(
         authorizationId: authorizationIdFor(id),
         orderId: id,
         status: eventType.includes("VOIDED") ? "VOIDED" : "CREATED",
+        view: "event",
         amount,
         currency,
         createTime: now,
@@ -600,7 +603,9 @@ export function buildResourcePayload(
 
   // ── Default: PAYMENT.CAPTURE.COMPLETED / DECLINED / DENIED / PENDING ──────
   // A failed capture is DECLINED in Payments v2 and DENIED in v1; either name
-  // describes the same capture, whose own status field reads DECLINED.
+  // describes the same capture, whose own status field reads DECLINED. A
+  // capture of an AUTHORIZE order names its authorization, as its read does
+  // (captureFor in lib/emulator/handlers/payment-objects.ts).
   const isPending = eventType === WEBHOOK_EVENTS.CAPTURE_PENDING;
 
   return {
@@ -628,7 +633,8 @@ export function buildResourcePayload(
  * CHECKOUT.ORDER.COMPLETED carries (`view: "order"`, the Orders v2 nesting,
  * which has no `supplementary_data`; see CaptureView). One builder for both,
  * so the two events sent for one capture name the same id, amount and
- * `final_capture`.
+ * `final_capture`. A capture of an AUTHORIZE order names its authorization,
+ * which its `up` link then points at, as its read does (#916).
  */
 function eventCapture(input: {
   orderId: string;
@@ -647,6 +653,9 @@ function eventCapture(input: {
     status,
     view,
     ...(status === "PENDING" ? { statusReason: "ECHECK" } : {}),
+    ...(resource?.intent === "AUTHORIZE"
+      ? { authorizationId: authorizationIdFor(orderId) }
+      : {}),
     // A card capture is NOT_ELIGIBLE on every surface (buildCapture in
     // lib/emulator/wire.ts says which card fields the event carries).
     ...(getPaymentSource(orderId)?.card ? { fundedByCard: true } : {}),
@@ -868,6 +877,12 @@ export interface DeliveryOutcome {
   error?: string;
   eventId: string;
   targetUrl: string;
+  /**
+   * What the handler answered (#1220), as the attempt stored it: absent when
+   * no answer arrived. Connect's "Fire at my handler" shows it beside the
+   * status (#1248), so the developer reads it without opening the drawer.
+   */
+  response?: ForwardAttemptResponse;
 }
 
 /**
@@ -996,6 +1011,7 @@ async function deliverOnce(
     error: result.attempt.error,
     eventId: envelope.id,
     targetUrl: forwardUrl,
+    ...(result.attempt.response ? { response: result.attempt.response } : {}),
   };
 }
 

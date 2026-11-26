@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
  *
  *   default  safe and reversible (Capture, Suspend, Keep, Reactivate)
  *   primary  the required next step — nothing else moves until it is taken
- *            (a pending order's "Approve →", "Run request", "Apply")
+ *            (a pending order's "Approve", "Run request", "Apply")
  *   danger   destructive or terminal (Refund, Void, Cancel subscription)
  *   ghost    a quiet affordance beside the thing it acts on (icon buttons,
  *            "Dismiss", expand/collapse chevrons)
@@ -135,8 +135,8 @@ export type ButtonLinkProps = React.ComponentProps<typeof Link> &
   ButtonStyleProps;
 
 /**
- * A navigation that carries a button's weight — "Approve →" on a pending
- * order, "Approve change →" on a revise. Same styles as `Button`; a real
+ * A navigation that carries a button's weight — "Approve" on a pending
+ * order, "Approve change" on a revise. Same styles as `Button`; a real
  * `<Link>` underneath, so it prefetches and middle-clicks like every other
  * link in PayPal Emulator.
  */

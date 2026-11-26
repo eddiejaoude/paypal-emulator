@@ -86,6 +86,16 @@ To reach PayPal Emulator through a loopback address instead, which widens nothin
 
 Sandbox credentials are added in the dashboard, not in a file, and there are exactly three places to do it: the first run opens a wizard, the header's **+** adds another sandbox app from any page, and **Settings → Sandbox** lists what is stored, adds one, and is where an app is deleted (with **Also delete its data** if you want its rows gone too). Get the pair at [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard) → **Apps & Credentials** → **Sandbox** tab.
 
+To find the pair:
+
+1. Go to [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard).
+2. Select **Apps & Credentials**. New accounts already have a **Default Application** under **REST API apps**.
+3. Make sure you're on the **Sandbox** tab.
+4. Click your app (or create one if you don't have one yet).
+5. Copy the **Client ID** and **Secret**.
+
+Your sandbox app comes with two test accounts: a **business account** that receives payments in your integration, and a **personal account**, the buyer that approves orders and subscriptions. You can view and manage them at [developer.paypal.com/dashboard/accounts](https://developer.paypal.com/dashboard/accounts).
+
 PayPal Emulator exchanges what you paste for a token against `api-m.sandbox.paypal.com` before it stores anything, so a Live-tab credential is refused on the spot, and there is nothing to restart, because no environment variable is involved.
 
 Several sandbox apps can be stored at once, and the **Sandbox app** chip beside the search box is where you pick between them. Open it and every stored app lists what there is to know about it: the name you gave it, the masked client id, the `app_id` PayPal reported, whether PayPal Emulator has ever exchanged that pair for a token and when, the sandbox account email and your own note. Choosing one selects it, drops the cached token so the next call is made as the new app, and (when the API target is PayPal's sandbox) re-renders the dashboard as that app. **+** in the same chip adds another without leaving the page.
@@ -116,6 +126,14 @@ PAYPAL_EMULATOR_FORWARD_URL=http://192.168.1.20:3000/api/webhooks/paypal
 # Optional: pin the local emulator, whatever sandbox apps are stored
 PAYPAL_EMULATOR_OFFLINE=1
 ```
+
+### The inspector, the test and the profiles in Settings → Sandbox
+
+Settings → Sandbox carries three tools for the commonest failure in a PayPal integration, a 401 you cannot explain:
+
+- **Token inspector**: every `POST /v1/oauth2/token` the recording proxy saw, with its `app_id`, its granted scopes and a live countdown to expiry. The access token itself is never stored: the proxy redacts the OAuth response by allow-list on the way in, so what you see is what survives that (`token_type`, `expires_in`, `scope`, `app_id`, `nonce`, and the OAuth error fields).
+- **Test credentials**: runs an exchange right now, with no cache, against whichever API base the current mode resolves to, and explains a refusal in plain words. A 401 here is almost always credentials from the wrong tab of the developer dashboard, and the explainer says so. PayPal's own answer (its JSON, error code and debug id) is written to the terminal running PayPal Emulator under the short reference the card names, never into the card.
+- **Sandbox profiles**: the list of stored apps. A profile is the only way PayPal Emulator holds a PayPal credential: there is no environment fallback of any kind, and adding one requires PayPal's sandbox to accept the pair first, so every stored profile is a pair that has authenticated at least once. PayPal Emulator records the `app_id` PayPal reported and when it last worked, next to the name and notes you typed, because two sandbox apps are otherwise indistinguishable. Switching profiles drops the cached access token immediately, so the next call is made as the app you just chose, and it moves the tunnel's webhook registration to that app. Profiles are shared across environments and survive **Reset all data**, which clears one environment's database, not your settings.
 
 ## When the target is locked
 
@@ -167,6 +185,22 @@ Webhook deliveries are filed by what they **are**, not by what's on screen: a de
 
 What's shared across environments lives outside the database, in `.paypal-emulator/state.json`: the API-target flag, shared settings such as the sync window, and every sandbox app (client id and secret in plain text, which is why the file is written with mode 0600 and gitignored).
 
+Each database runs in SQLite's write-ahead log mode, so recent writes can sit in a `<name>.db-wal` file beside it. PayPal Emulator folds that log into the `.db` when it opens the file and when you stop the server, but a copy or backup of a data dir must include the `-wal` files, especially one taken while PayPal Emulator is running.
+
+## Reset all data
+
+To reset one environment, open **Settings → Maintenance → Danger zone** ([Settings, Maintenance](/dashboard/settings?tab=maintenance#danger-zone)) and click **Reset all data**. It deletes the current environment's synced PayPal records, subscribers, received webhook events and sync history, and everything else PayPal Emulator recorded for that environment: disputes, shipment trackers, saved payment methods, recorded API requests, journeys, workflow runs and health history. It keeps the data of the sandbox profiles you are not in, your sandbox apps and their credentials, your saved workflows and the shared settings. Subscribers only ever arrive by webhook, so a sandbox reset loses them unless you restore its backup. Offline reloads the sample data straight away; for a sandbox app, click **Sync sandbox data** again. A test suite or a coding agent runs the same reset with `POST /api/paypal-emulator/reset` or the MCP tool `reset_data`, described in the [Control API](/docs/control-api#reset-the-store) docs.
+
+### Restore a reset from its backup
+
+Before it deletes anything, the reset saves a copy of the environment's database in the same data directory as `<file>.<UTC time>.bak`, for example `offline.db.20261029T021500.123Z.bak` or `sandbox.<profileId>.db.20261029T021500.123Z.bak`; a copy whose time repeats an existing one gets `-1`, `-2` and so on before `.bak` rather than replacing it. It keeps the two newest copies of each database file and deletes older ones. A reset of an environment that holds no rows writes no copy, so it cannot push the last useful one out. Deleting a profile with **Also delete its data** deletes its copies too.
+
+To restore one, stop PayPal Emulator, copy the `.bak` file over the database file it was taken from (for example `cp .paypal-emulator/offline.db.20261029T021500.123Z.bak .paypal-emulator/offline.db`), delete that file's `-wal` and `-shm` files if they are there, and start PayPal Emulator again.
+
+### When Settings will not open
+
+If PayPal Emulator cannot open Settings, stop it and delete only that environment's database files from the data directory (`.paypal-emulator/` by default, or the directory `PAYPAL_EMULATOR_DATA_DIR` points at): `offline.db` for the local emulator, or `sandbox.<profileId>.db` for a sandbox app, together with the `-wal` and `-shm` files beside it. Then start PayPal Emulator again. Do not delete the whole data directory: it also holds `state.json`, so deleting it also deletes your stored sandbox credentials, along with every other environment's database and the subscribers in it, the offline webhook signing key, your saved workflows and your recorded cassettes.
+
 ## Where your app's calls go
 
 Your app has its own configuration, and PayPal Emulator only decides the part that runs through PayPal Emulator:
@@ -209,13 +243,17 @@ The tools follow the target rather than the page: magic amounts, the `PayPal-Req
 
 ## Sample data implies the local emulator
 
-Clicking **Load sample data** in Settings → Webhooks & sync sets the API target to the local emulator _even when a sandbox app is selected_, so a demo can never fire a real API call. The sidebar's API target turns violet and reads **Local emulator**, the sync chip in the header reads "Sample data", and the emulator turns on.
+Clicking **Load sample data** in Settings → Webhooks & sync sets the API target to the local emulator _even when a sandbox app is selected_, so a demo can never fire a real API call. The sidebar's API target turns violet and reads **Local emulator**, the sync chip in the header reads "Sample data", and the emulator turns on. Per-type syncs are paused while the local emulator is the target: the emulator holds no account to fetch from, so transactions, plans and endpoints are the seeded dataset, not a sync of real data.
 
 Nothing is deleted by that. PayPal Emulator points every store at `offline.db` and seeds it only if it is empty; your synced sandbox rows stay in that app's own file and are on screen again the moment you switch the API target back.
 
 ## Syncing
 
 **Sync sandbox data** pulls your transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into the current environment's SQLite file (e.g. `.paypal-emulator/sandbox.marketplace.db` for an app called Marketplace). Subscribers aren't fetched (PayPal has no list-subscribers API); they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhooks arrive. Every sync run is recorded on the **Sync History** page with its error text if it failed.
+
+**Narrowing the Payments table and narrowing a sync are two different filters.** Above the Payments table, the search, the dates and the **Status**, **Type** and **Currency** chips narrow the rows PayPal Emulator already holds, at once, on either target: each chip is a link, so it lives in the URL (`?status=COMPLETED&type=order&currency=USD`) and survives a reload, Back and a shared link. A group with only one stored value has nothing to choose between and is hidden until its filter is set. On the sandbox target only, a **PayPal sync scope** summary below them names the Transaction Search filters stored for the next sync; open it to change them. Those are sent to PayPal and decide which rows the next sync fetches, so changing one changes nothing on screen until you sync. The local emulator has no sync, so it shows no sync scope.
+
+Two settings shape what that fetch asks for. The **sync window** (Settings → Webhooks & sync) is how many days back Transaction Search covers, and the transaction filters behind **PayPal sync scope** (status, event type, currency) are PayPal's own `transaction_status`, `transaction_type` and `transaction_currency` parameters. They narrow what PayPal returns, so a row they exclude is never fetched and never stored. They are saved as settings rather than put in the URL, because they act on the next fetch and not on the table you are looking at.
 
 A sync **replaces** that environment's synced rows with what PayPal returned; it does not touch `offline.db`, so the emulator's sample data is still there. Selecting a sandbox app does not sync anything by itself; only the two switch actions and the sync menu do.
 
@@ -224,6 +262,8 @@ One sync runs per sandbox app at a time. A second one that asks for what is alre
 Billing plans and webhook endpoints also refresh on their own, when a tab comes back into view or a page finishes loading in a visible tab, and they were last synced more than five minutes ago. PayPal sends PayPal Emulator no event when either changes, so a return to the tab is when PayPal Emulator checks. Nothing happens while a tab is hidden, on the local emulator, with `PAYPAL_EMULATOR_OFFLINE=1`, or with no sandbox app stored, and a type that has never been synced waits for you to sync it. Transactions never refresh this way: PayPal takes up to three hours to publish a payment to Transaction Search, so asking sooner returns nothing new. **Sync History** marks each run **Manual** or **Automatic**.
 
 Before the first sync of a sandbox app, that app's database is empty and the dashboard says so rather than filling itself in: a blue strip names the state, and Payments, Customers and Activity render empty with a hint naming the fix. Sample rows are the **local emulator's** dataset and appear on that target only. PayPal Emulator used to fall back to them here too, which made a brand-new sandbox app look like it already had a payment history.
+
+The **Overview** also shows your account balance per currency, from `GET /v1/reporting/balances`, the one figure on that page that comes from PayPal rather than from the rows PayPal Emulator synced. PayPal states that balances can lag up to three hours, so the card prints the `last_refresh_time` it was given. Offline the emulator answers it from the payments PayPal Emulator holds, and the card says `emulator` so the number is never mistaken for a real account.
 
 ### Comparing all stored sandboxes
 
@@ -290,7 +330,9 @@ A pending sandbox order reads **awaiting buyer** instead. A refunded, declined, 
 
 ### When one transaction id covers several rows
 
-A `transaction_id` does not identify one row. PayPal's Transaction Search reference says the same id can come back twice (once balance affecting, once not) and that each row's `transaction_event_code` is what tells them apart, so PayPal Emulator never uses the id as a primary key. Every row instead gets a **row key** built only from the fields PayPal documents as fixed: the transaction id, the event code, `transaction_initiation_date`, and the `paypal_reference_id`/`paypal_reference_id_type` pair. `transaction_updated_date` is excluded, because it moves exactly when the key must not: a row reported pending today and successful tomorrow keeps the key, and the URL, it already had. Rows PayPal returns identically twice are dropped as paging repeats; rows that differ in anything PayPal sent are kept and numbered `~2`, `~3`. The reasoning in full, with PayPal's own wording quoted, is in the README under [When one transaction id covers several rows](https://github.com/eddiejaoude/paypal-emulator/blob/main/README.md#when-one-transaction-id-covers-several-rows).
+A `transaction_id` does not identify one row. PayPal's Transaction Search reference says the same id can come back twice (once balance affecting, once not) and that each row's `transaction_event_code` is what tells them apart, so PayPal Emulator never uses the id as a primary key. Every row instead gets a **row key** built only from the fields PayPal documents as fixed: the transaction id, the event code, `transaction_initiation_date`, and the `paypal_reference_id`/`paypal_reference_id_type` pair. `transaction_updated_date` is excluded, because it moves exactly when the key must not: a row reported pending today and successful tomorrow keeps the key, and the URL, it already had. Rows PayPal returns identically twice are dropped as paging repeats; rows that differ in anything PayPal sent are kept and numbered `~2`, `~3`.
+
+In PayPal's own words, on the `transaction_id` search parameter: "A transaction ID is not unique in the reporting system. The response can list two transactions with the same ID. One transaction can be balance affecting while the other is non-balance affecting." Each row instead carries its own `transaction_event_code`, "a five-digit transaction event code that classifies the transaction type based on money movement and debit or credit". Treating `transaction_id` as a primary key is therefore not a bet on an undocumented edge case; it loses against documented behavior, and losing means one row silently overwriting another. The fields the key is built from are the ones PayPal describes as fixed: `transaction_initiation_date` is "when work on a transaction began", and `paypal_reference_id` is "PayPal exclusive. Cannot be altered." `transaction_updated_date` is "the date and time when the transaction was last changed", which is why it stays out, and so do the status, the amounts, the fee and the payer: the next sync updates a row in place.
 
 Two consequences are visible on the Payments page:
 
@@ -315,36 +357,4 @@ The **Connect** page in PayPal Emulator has copy-paste snippets for each step, a
 
 ## Troubleshooting
 
-Each entry names the symptom and links to the section that already explains it.
-
-### Saving a sandbox app says the credentials were refused
-
-PayPal's sandbox refused the pair when PayPal Emulator exchanged it for a token, so nothing was stored. PayPal's own code for that refusal is `invalid_client`, the name the **Test credentials** card and the error explainer use. Either the pair came from the **Live** tab of your app, or one half was mistyped. Copy both halves again from the **Sandbox** tab, as [where credentials come from](#where-credentials-come-from) describes.
-
-### My app gets invalid_client after switching to the sandbox
-
-Switching the **API target** moves where PayPal Emulator sends your app's calls, not the credentials your app sends: the proxy passes your app's own `Authorization` header to PayPal unchanged. The emulator accepts any pair, including `paypal-emulator-mock`, and PayPal's sandbox refuses that one with `invalid_client`. Put your sandbox app's client id and secret in your app's `.env`, restart it, and mint a new token through the proxy, as [the proxy routes; it does not authenticate for you](#the-proxy-routes-it-does-not-authenticate-for-you) explains. API Requests and the Overview show a hint when your app's last token request sent the emulator's pair to the sandbox, or a PayPal sandbox pair to the emulator.
-
-### My app's calls do not appear on API Requests
-
-Only the recording proxy records. A `PAYPAL_API_BASE` of `http://localhost:2999/api/mock` reaches the emulator without recording anything, and PayPal's own host bypasses PayPal Emulator entirely. Point your app at `http://localhost:2999/api/paypal`, as [where your app's calls go](#where-your-apps-calls-go) shows.
-
-### Payments is empty after enabling Transaction Search
-
-A sync keeps getting `403` while PayPal still hands out a token minted before you enabled the feature: it returns the same token for up to nine hours, [according to an accepted Stack Overflow answer](https://stackoverflow.com/questions/60841785). PayPal Emulator drops its own copy as soon as PayPal refuses it, so the token to end is the one PayPal holds.
-
-Once a sync has been refused for that reason, the sync menu in the header offers **Mint a new token** on the sandbox target (not in the sandbox snapshot). Click it: PayPal Emulator asks PayPal to end the old token, mints a new one, and says whether the new one carries the reporting scope. If it does, click **Sync sandbox data**. If it still does not, Transaction Search is off for the app: turn it on at developer.paypal.com, then click **Mint a new token** again.
-
-Once the scope is live, a payment takes up to three hours to appear in Transaction Search ([PayPal's reporting API reference](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/reporting_transactions_v1.json)), so a sync that finds nothing is not a failure. [Syncing](#syncing) covers what a sync fetches.
-
-### Webhook verification says FAILURE
-
-PayPal checked the signature and rejected it, so PayPal Emulator stores the delivery for inspection and never forwards it. That is a different state from PayPal Emulator failing to reach PayPal to ask, which holds the delivery and lets PayPal retry. ["PayPal said no" is not "PayPal Emulator could not ask"](/docs/webhooks#paypal-said-no-is-not-paypal-emulator-could-not-ask) tells the two apart.
-
-### Forwarding attempts show no answer
-
-PayPal Emulator has nowhere to deliver, or cannot reach where it delivers. The header chip reads **Webhooks: off** when no forward target is set, and names the host followed by **unreachable** when your app is not answering there. Start your app, or set the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target). [Acknowledgment and redelivery](/docs/webhooks#acknowledgment-and-redelivery) lists what PayPal is told in each case.
-
-### Which sandbox account approves an order
-
-The **personal** sandbox account: it is the buyer, and the business account is the one being paid. Sign in with it on PayPal's sandbox checkout. [Accounts](/dashboard/accounts) links to the developer portal page that lists your sandbox accounts and sets their passwords.
+Refused credentials, calls missing from API Requests, `invalid_client` after a switch, an empty Payments page, verification FAILURE and forwarding attempts with no answer are entries in the [troubleshooting guide](/docs/guides/troubleshooting), organized by symptom.

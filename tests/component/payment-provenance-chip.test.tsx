@@ -181,6 +181,7 @@ function renderTable(payments: PaymentWithTimeline[]) {
         emptyHint={null}
         syncFilters={{ status: "", type: "", currency: "" }}
         currencies={["USD"]}
+        facets={{ statuses: [], kinds: [] }}
       />
     </ToastProvider>,
   );

@@ -3,6 +3,7 @@ import {
   maskHeaderValue,
   readAuthAssertion,
   redactForStorage,
+  redactUrl,
   redactUserAgent,
   TRUNCATED_SUFFIX,
 } from "@/lib/redact";
@@ -71,15 +72,12 @@ describe("redactForStorage — OAuth token exchange", () => {
     // `toString`, `hasOwnProperty` and `valueOf` were already masked before
     // the fix: lowercased, they are no longer Object.prototype members. They
     // stay as a guard in case the lowercasing ever changes.
-    // `__proto__` is left out: the copy drops that field before the lookup
-    // can be observed (#777).
-    const inherited = {
-      constructor: "c",
-      Constructor: "C",
-      toString: "t",
-      hasOwnProperty: "h",
-      valueOf: "v",
-    };
+    // `__proto__` arrives through JSON.parse so it is an own field, as it is
+    // in a real body; the copy used to drop it through the setter (#777).
+    const inherited = JSON.parse(
+      '{"__proto__":"p","constructor":"c","Constructor":"C",' +
+        '"toString":"t","hasOwnProperty":"h","valueOf":"v"}',
+    ) as Record<string, string>;
     const { responseBody } = redactForStorage({
       path: "/v1/oauth2/token",
       requestBody: "",
@@ -378,13 +376,8 @@ describe("redactForStorage — every other path", () => {
   it("boundary: leaves fields named after keys every object inherits alone", () => {
     // SECRET_KEYS is an object literal, so a bare index found Object's own
     // members and masked a field named `constructor` or `__proto__` (#719).
-    // Only the form body carries `__proto__`: the JSON copy in maskJsonValue
-    // drops that field before the lookup can be observed (#777).
-    const json = JSON.stringify({
-      constructor: "c",
-      toString: "t",
-      hasOwnProperty: "h",
-    });
+    const json =
+      '{"__proto__":"p","constructor":"c","toString":"t","hasOwnProperty":"h"}';
     const form = "__proto__=p&constructor=c&toString=t&hasOwnProperty=h";
     for (const requestBody of [json, form]) {
       expect(
@@ -395,6 +388,218 @@ describe("redactForStorage — every other path", () => {
         }).requestBody,
       ).toBe(requestBody);
     }
+  });
+
+  it("boundary: keeps a __proto__ field as data instead of dropping it", () => {
+    // The copy assigned `out[key] = …`, which hit Object.prototype's setter:
+    // a string was ignored and the field vanished from the log (#777).
+    expect(
+      redactForStorage({
+        path: "/v2/checkout/orders",
+        requestBody: '{"__proto__":"x","id":"1"}',
+        responseBody: "",
+      }).requestBody,
+    ).toBe('{"__proto__":"x","id":"1"}');
+  });
+
+  it("boundary: masks a credential inside an object-valued __proto__", () => {
+    // An object value used to become the copy's prototype, so the field and
+    // everything under it vanished; now it is walked and masked like any
+    // other member, and nothing reaches Object.prototype.
+    const { requestBody } = redactForStorage({
+      path: "/v2/checkout/orders",
+      requestBody: '{"__proto__":{"access_token":"tok","polluted":"yes"}}',
+      responseBody: "",
+    });
+    expect(requestBody).toBe(
+      `{"__proto__":{"access_token":"${MASK}","polluted":"yes"}}`,
+    );
+    expect(Object.hasOwn(Object.prototype, "polluted")).toBe(false);
+  });
+});
+
+/**
+ * Log in with PayPal (#983): the authorization code and the PKCE verifier are
+ * credentials wherever they travel, and the user-info answer is a person.
+ */
+describe("redactForStorage — Log in with PayPal", () => {
+  const CODE = "C21AA-OFFLINE-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG";
+  const VERIFIER = "v".repeat(43);
+
+  it("masks code and code_verifier in a form-encoded code exchange, and keeps the rest byte for byte", () => {
+    const requestBody =
+      `grant_type=authorization_code&code=${CODE}` +
+      "&redirect_uri=http%3A%2F%2F127.0.0.1%3A2997%2Fcb" +
+      `&code_verifier=${VERIFIER}`;
+    const masked = redactForStorage({
+      path: "/v1/oauth2/token",
+      requestBody,
+      responseBody: "",
+    }).requestBody;
+    expect(masked).not.toContain(CODE);
+    expect(masked).not.toContain(VERIFIER);
+    expect(masked).toBe(
+      `grant_type=authorization_code&code=${MASK}` +
+        "&redirect_uri=http%3A%2F%2F127.0.0.1%3A2997%2Fcb" +
+        `&code_verifier=${MASK}`,
+    );
+  });
+
+  it("masks code and code_verifier in a JSON body sent to the token endpoint", () => {
+    const masked = JSON.parse(
+      redactForStorage({
+        path: "/v1/oauth2/token",
+        requestBody: JSON.stringify({
+          grant_type: "authorization_code",
+          code: CODE,
+          code_verifier: VERIFIER,
+        }),
+        responseBody: "",
+      }).requestBody,
+    ) as Record<string, unknown>;
+    expect(masked).toEqual({
+      grant_type: "authorization_code",
+      code: MASK,
+      code_verifier: MASK,
+    });
+  });
+
+  it("boundary: a `code` field off the token path is ordinary data, a code_verifier never is", () => {
+    const body = JSON.stringify({
+      code: "INSTRUMENT_DECLINED",
+      code_verifier: VERIFIER,
+    });
+    const masked = JSON.parse(
+      redactForStorage({
+        path: "/v2/checkout/orders",
+        requestBody: body,
+        responseBody: "",
+      }).requestBody,
+    ) as Record<string, unknown>;
+    expect(masked.code).toBe("INSTRUMENT_DECLINED");
+    expect(masked.code_verifier).toBe(MASK);
+  });
+
+  it("masks a truncated body's code_verifier by pattern", () => {
+    const masked = redactForStorage({
+      path: "/v2/checkout/orders",
+      requestBody: `{"code_verifier": "${VERIFIER}", "cut`,
+      responseBody: "",
+    }).requestBody;
+    expect(masked).not.toContain(VERIFIER);
+  });
+
+  it("masks the code exchange's refresh_token and access_token by the token allow-list", () => {
+    const parsed = JSON.parse(
+      redactForStorage({
+        path: "/v1/oauth2/token",
+        requestBody: "",
+        responseBody: JSON.stringify({
+          scope: "openid email",
+          access_token: "A21AA-LOGIN-OFFLINE-secret",
+          token_type: "Bearer",
+          expires_in: 28800,
+          refresh_token: "R23AA-LOGIN-OFFLINE-secret",
+          nonce: "2026-10-29T00:00:00.000Z",
+        }),
+      }).responseBody,
+    ) as Record<string, unknown>;
+    expect(parsed).toMatchObject({
+      scope: "openid email",
+      access_token: MASK,
+      refresh_token: MASK,
+      token_type: "Bearer",
+      expires_in: 28800,
+    });
+  });
+
+  it.each([
+    "/v1/identity/openidconnect/userinfo",
+    "/v1/identity/oauth2/userinfo?schema=openid",
+  ])("keeps the identifiers and flags of %s and masks the person", (path) => {
+    const parsed = JSON.parse(
+      redactForStorage({
+        path,
+        requestBody: "",
+        responseBody: JSON.stringify({
+          user_id: "emulator-user-avery",
+          sub: "emulator-user-avery",
+          name: "Avery Moss",
+          given_name: "Avery",
+          family_name: "Moss",
+          email: "avery.moss@example.com",
+          email_verified: true,
+          address: { street_address: "1 Example Way", country: "US" },
+          verified_account: true,
+          account_type: "PERSONAL",
+          some_future_field: "a person's detail",
+        }),
+      }).responseBody,
+    ) as Record<string, unknown>;
+    expect(parsed).toEqual({
+      user_id: "emulator-user-avery",
+      sub: "emulator-user-avery",
+      name: MASK,
+      given_name: MASK,
+      family_name: MASK,
+      email: MASK,
+      email_verified: true,
+      address: MASK,
+      verified_account: true,
+      account_type: "PERSONAL",
+      some_future_field: MASK,
+    });
+  });
+
+  it("boundary: keeps an error envelope's name beside its message, and masks a user-info body no parser claims", () => {
+    const envelope = JSON.parse(
+      redactForStorage({
+        path: "/v1/identity/openidconnect/userinfo",
+        requestBody: "",
+        responseBody: JSON.stringify({
+          name: "AUTHENTICATION_FAILURE",
+          message: "Authentication failed.",
+        }),
+      }).responseBody,
+    ) as Record<string, unknown>;
+    expect(envelope.name).toBe("AUTHENTICATION_FAILURE");
+
+    const truncated = redactForStorage({
+      path: "/v1/identity/openidconnect/userinfo",
+      requestBody: "",
+      responseBody: '{"user_id":"x","email":"avery.moss@example.com","na',
+    }).responseBody;
+    expect(truncated).toBe(MASK);
+  });
+});
+
+describe("redactUrl", () => {
+  it("masks code and code_verifier in a callback URL and keeps state and everything else", () => {
+    expect(
+      redactUrl(
+        "http://127.0.0.1:2997/api/auth/callback/paypal?code=C21AA-OFFLINE-xyz&scope=openid%20email&state=abc#frag",
+      ),
+    ).toBe(
+      `http://127.0.0.1:2997/api/auth/callback/paypal?code=${MASK}&scope=openid%20email&state=abc#frag`,
+    );
+    expect(redactUrl(`/v1/oauth2/token?code_verifier=${"v".repeat(43)}`)).toBe(
+      `/v1/oauth2/token?code_verifier=${MASK}`,
+    );
+  });
+
+  it("boundary: no query, an empty query and an already masked URL come back unchanged", () => {
+    expect(redactUrl("/v2/checkout/orders/ORD-1")).toBe(
+      "/v2/checkout/orders/ORD-1",
+    );
+    expect(redactUrl("/v2/checkout/orders?")).toBe("/v2/checkout/orders?");
+    const masked = `/cb?code=${MASK}&state=s`;
+    expect(redactUrl(masked)).toBe(masked);
+  });
+
+  it("masks a token in a query, as the body rules would", () => {
+    expect(redactUrl("/x?access_token=A21AA-secret&page=2")).toBe(
+      `/x?access_token=${MASK}&page=2`,
+    );
   });
 });
 
@@ -446,6 +651,11 @@ describe("redactForStorage — a handler's answer (#1220)", () => {
     expect(body).toBe(`{"ok":false,"access_token":"${MASK}`);
     // Idempotent like every other rule here.
     expect(stored(body)).toBe(body);
+  });
+
+  it("boundary: masks a code_verifier whose value the end of the text cut off", () => {
+    const body = stored('{"code_verifier":"pkce-verifier-tail');
+    expect(body).toBe(`{"code_verifier":"${MASK}`);
   });
 });
 

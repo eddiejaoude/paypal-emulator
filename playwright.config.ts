@@ -7,6 +7,7 @@ import {
   serverCoverageDir,
 } from "./e2e/support/data-dirs.mjs";
 import { MISSING_CLOUDFLARED_BIN } from "./e2e/support/cloudflared";
+import { E2E_LOGIN_CLIENTS_ENV } from "./e2e/support/login";
 import {
   BASE_PORT,
   BYPASS_PORT,
@@ -331,8 +332,13 @@ const dedicatedProjects = [
     // ever report that step unconfigured (#444). health-history rides it for
     // the same reason: a handler answering 500 is half of what the Health
     // page's behavior history has to tell apart from an API failure (#353).
+    // webhook-verify rides it because a delivery is stamped as verified by
+    // the developer's handler only when a forward to that handler carried
+    // its transmission id (#1268), and this is the server that forwards.
+    // connect-fire rides it for the locked forward target on Connect step 2
+    // and a fire that the sink answers (#1244, #1248).
     testMatch:
-      /(webhook-forward-policy|webhook-resend|search|journey-handler|health-history)\.spec\.ts/,
+      /(webhook-forward-policy|webhook-resend|search|journey-handler|health-history|webhook-verify|connect-fire)\.spec\.ts/,
   },
   {
     name: "forward-bypass",
@@ -375,8 +381,9 @@ const dedicatedProjects = [
     // configured and dead: the widest chip state, the one that wrapped the
     // header at 1024px, and the red state the collapsed "Status" button has
     // to count (#1206). Offline, so the other chips are in their resting
-    // states too.
-    testMatch: /(destructive|header-status)\.spec\.ts/,
+    // states too. connect-unanswered rides it for the same dead target: a
+    // Connect fire nobody answers (#1248).
+    testMatch: /(destructive|header-status|connect-unanswered)\.spec\.ts/,
   },
   {
     name: "cassette",
@@ -743,6 +750,11 @@ const suite = defineConfig({
         // needs. Set HERE only: every other server leaves them 404, which is
         // what proves the gate (see e2e/error-boundary.spec.ts).
         PAYPAL_EMULATOR_E2E: "1",
+        // The one mock Log in with PayPal client e2e/login-consent.spec.ts
+        // signs in through (#983). Every other server registers none, so the
+        // a11y audit of /connect on the surfaces server reads the
+        // "no client registered" state.
+        PAYPAL_EMULATOR_LOGIN_CLIENTS: E2E_LOGIN_CLIENTS_ENV,
       },
     }),
     {

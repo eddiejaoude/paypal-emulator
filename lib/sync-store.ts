@@ -20,6 +20,7 @@ import {
   getDbForEnv,
   OFFLINE_SEED_DECLINED_KEY,
   removeOrphanedEnvDbs,
+  WEBHOOK_CERT_FETCHED_KEY,
 } from "./db";
 import { RESET_TABLES, type ResetSeed } from "./data-reset";
 import type { DbEnv } from "./state-store";
@@ -82,7 +83,12 @@ export interface SyncMeta {
 // rounded to the currency's minor units: in SQL where it is summed, and again
 // here, through roundMinorUnits (lib/money.ts), where sums are combined.
 
-const PAYMENT_STATUSES: readonly PaymentStatus[] = [
+/**
+ * Every status a stored payment can carry, in the order the Payments page
+ * offers them as filter chips. Exported for the page, which drops a `?status=`
+ * outside this list rather than querying for a status no row can hold.
+ */
+export const PAYMENT_STATUSES: readonly PaymentStatus[] = [
   "COMPLETED",
   "PENDING",
   "APPROVED",
@@ -93,6 +99,36 @@ const PAYMENT_STATUSES: readonly PaymentStatus[] = [
   "PENDING_SETTLEMENT",
   "DECLINED",
 ];
+
+/**
+ * The Orders v2 statuses a reporting row cannot hold. rowToPayment shows a
+ * reporting row stored with one as PENDING, so the status filter and the
+ * chips read them the same way.
+ */
+const ORDER_ONLY_STATUSES: readonly PaymentStatus[] = [
+  "APPROVED",
+  "AUTHORIZED",
+  "VOIDED",
+];
+
+/** The statuses a reporting row can hold: every status but the order-only. */
+const REPORTING_STATUSES = PAYMENT_STATUSES.filter(
+  (st) => !ORDER_ONLY_STATUSES.includes(st),
+) as PaymentTransaction["status"][];
+
+/**
+ * The status the Status column's badge shows for a stored row: what
+ * rowToPayment parses it to. A status outside {@link PAYMENT_STATUSES}, and
+ * an order-only status on a reporting row, both read PENDING.
+ */
+function shownStatus(status: string, kind: string): PaymentStatus {
+  const known = PAYMENT_STATUSES.find((st) => st === status);
+  if (!known) return "PENDING";
+  return kind !== "order" && ORDER_ONLY_STATUSES.includes(known)
+    ? "PENDING"
+    : known;
+}
+
 const ORDER_INTENTS: readonly Order["intent"][] = ["CAPTURE", "AUTHORIZE"];
 const PLAN_STATUSES: readonly BillingPlan["status"][] = ["ACTIVE", "INACTIVE"];
 const PLAN_INTERVALS: readonly BillingPlan["interval"][] = [
@@ -291,7 +327,8 @@ const PAYMENT_REFRESH_DIFFERS_SQL = PAYMENT_REFRESHED_COLUMNS.map(
 ).join("\n             OR ");
 
 /**
- * The column list + values for one payment row, shared by both writers.
+ * The column list + values for one payment row, shared by all three writers:
+ * insertPayment, replacePayments and insertWebhookObservation.
  *
  * Rows are keyed by `row_key` — PayPal Emulator's key, never PayPal's transaction_id.
  * A reporting row's key is the one lib/payment-key.ts derives, so two rows
@@ -300,12 +337,13 @@ const PAYMENT_REFRESH_DIFFERS_SQL = PAYMENT_REFRESHED_COLUMNS.map(
  * what lets a row's status advance without moving it: a re-sync rewrites the
  * same row_key and updates the row in place.
  *
- * Upserting is deliberate for both writers: insertPayment upserts by design,
- * and inside replacePayments a repeated row_key keeps the last copy instead
- * of aborting the whole sync on the UNIQUE constraint. withRowKeys() has
- * already reconciled a response before it gets here — exact repeats dropped,
- * rows that still share an identity numbered apart — so a repeat at this
- * level means the caller handed us the same row twice.
+ * Upserting is deliberate for every writer: insertPayment and
+ * insertWebhookObservation upsert by design, and inside replacePayments a
+ * repeated row_key keeps the last copy instead of aborting the whole sync on
+ * the UNIQUE constraint. withRowKeys() has already reconciled a response
+ * before it gets here — exact repeats dropped, rows that still share an
+ * identity numbered apart — so a repeat at this level means the caller
+ * handed us the same row twice.
  *
  * `first_seen_at` is the row's INGEST time and is written once: the conflict
  * clause leaves it alone, so a re-sync that advances a payment's status does
@@ -334,6 +372,15 @@ const PAYMENT_REFRESH_DIFFERS_SQL = PAYMENT_REFRESHED_COLUMNS.map(
  * stored column is compared, not just `raw`, because the in-place setters
  * below (setPaymentStatus and friends) move a column without touching `raw`,
  * and a reseed has to put those back.
+ *
+ * `unlessOrderReported` (insertWebhookObservation's only option) makes the
+ * write conditional on the ledger not already reporting that order: no
+ * `reporting` row names it through `paypal_reference_id` with type `ODR`.
+ * The test is a NOT EXISTS in the statement (one idx_st_reference lookup),
+ * not a read before it, so a sync that commits between the caller's reads
+ * and this write is still seen (#1159). When it holds, the row is neither
+ * inserted nor updated, so `rowsAffected` is 0 whatever the stored row
+ * holds; insertWebhookObservation's caller acts on that count alone.
  */
 function paymentInsert(
   payment: PaymentRecord,
@@ -342,10 +389,12 @@ function paymentInsert(
     firstSeenAt = nowIso(),
     inheritFirstSeenFrom = null,
     owned = [],
+    unlessOrderReported = null,
   }: {
     firstSeenAt?: string;
     inheritFirstSeenFrom?: string | null;
     owned?: readonly PaymentSource[];
+    unlessOrderReported?: string | null;
   } = {},
 ): {
   sql: string;
@@ -361,9 +410,24 @@ function paymentInsert(
                            WHERE row_key = ?), ?)`,
           args: [inheritFirstSeenFrom, firstSeenAt],
         };
+  const values = `?, ${PAYMENT_REFRESHED_PLACEHOLDERS}, ?, ${firstSeen.sql}`;
+  // INSERT ... SELECT rather than VALUES when guarded, so the row exists
+  // only if the WHERE holds. The WHERE also settles SQLite's parsing
+  // ambiguity between a SELECT's join and an upsert's ON CONFLICT.
+  const rowSource =
+    unlessOrderReported === null
+      ? { sql: `VALUES (${values})`, args: [] }
+      : {
+          sql: `SELECT ${values}
+          WHERE NOT EXISTS (SELECT 1 FROM synced_transactions
+                             WHERE paypal_reference_id = ?
+                               AND paypal_reference_id_type = 'ODR'
+                               AND source = 'reporting')`,
+          args: [unlessOrderReported],
+        };
   return {
     sql: `${PAYMENT_INSERT_SQL}
-          VALUES (?, ${PAYMENT_REFRESHED_PLACEHOLDERS}, ?, ${firstSeen.sql})
+          ${rowSource.sql}
           ON CONFLICT(row_key) DO UPDATE SET
             ${PAYMENT_REFRESH_SET_SQL},
             source = ${nextSource}
@@ -400,6 +464,7 @@ function paymentInsert(
       JSON.stringify(payment),
       source,
       ...firstSeen.args,
+      ...rowSource.args,
     ],
   };
 }
@@ -647,13 +712,7 @@ function rowToPayment(row: Row): StoredPayment {
       updatedAt: row.updated_at ? String(row.updated_at) : undefined,
       // A row can only reach an Orders-v2-only status by being an order, so
       // fall back rather than let a bad value widen the reporting type.
-      status: parseEnum(
-        row.status,
-        PAYMENT_STATUSES.filter(
-          (st) => st !== "APPROVED" && st !== "AUTHORIZED" && st !== "VOIDED",
-        ) as PaymentTransaction["status"][],
-        "PENDING",
-      ),
+      status: parseEnum(row.status, REPORTING_STATUSES, "PENDING"),
       paypalReferenceId: row.paypal_reference_id
         ? String(row.paypal_reference_id)
         : undefined,
@@ -737,7 +796,8 @@ export async function getCompletedOrderChoices(
 }
 
 /**
- * Search / date-range filters for the Payments list.
+ * Search / date-range / status / type / currency filters for the Payments
+ * list.
  *
  * The date bounds compare against `created_at` as TEXT, which is sound
  * because every writer stores the one fixed-width UTC form toUtcIso
@@ -760,8 +820,33 @@ export interface PaymentFilters {
   /** Inclusive ISO dates (yyyy-mm-dd). */
   from?: string;
   to?: string;
+  /**
+   * The status the Status column's badge shows, which is not always the
+   * stored text: see {@link shownStatus}.
+   */
+  status?: PaymentStatus;
+  /** An Orders v2 order or a Transaction Search reporting row. */
+  kind?: PaymentKind;
+  /** ISO 4217 code, upper case, as stored. */
+  currency?: string;
 }
 
+/** The two shapes a Payments row comes in, as the Type column names them. */
+export type PaymentKind = PaymentRecord["kind"];
+
+/** Both payment kinds, in the order the Payments page offers them. */
+export const PAYMENT_KINDS: readonly PaymentKind[] = ["order", "transaction"];
+
+/**
+ * The WHERE clause for {@link PaymentFilters}.
+ *
+ * Deliberately NOT indexed: status, kind and currency have two to nine
+ * values each over a table bounded by a 31-day Transaction Search window
+ * plus the emulator's own orders, so an index on any of them would select a
+ * large share of the table and SQLite would rightly scan instead, as the
+ * page's COUNT(*) already does. The same call as the API log's filters
+ * (lib/api-log-store.ts).
+ */
 function paymentWhere(filters: PaymentFilters): {
   where: string;
   args: (string | number)[];
@@ -798,6 +883,38 @@ function paymentWhere(filters: PaymentFilters): {
         ? filters.to
         : new Date(midnight + 24 * 60 * 60 * 1000).toISOString(),
     );
+  }
+  if (filters.status === "PENDING") {
+    // Every row the badge shows as PENDING (shownStatus): stored PENDING,
+    // stored as something this build does not know, or an order-only
+    // status on a reporting row. Without the last two arms a row reading
+    // PENDING is missing under the PENDING chip.
+    clauses.push(
+      `(status = 'PENDING' OR status NOT IN (${PAYMENT_STATUSES.map(() => "?").join(", ")}) ` +
+        `OR (kind <> 'order' AND status IN (${ORDER_ONLY_STATUSES.map(() => "?").join(", ")})))`,
+    );
+    args.push(...PAYMENT_STATUSES, ...ORDER_ONLY_STATUSES);
+  } else if (filters.status) {
+    // An order-only status matches orders only: a reporting row stored
+    // with one reads PENDING, so it belongs to that chip instead.
+    clauses.push(
+      ORDER_ONLY_STATUSES.includes(filters.status)
+        ? "status = ? AND kind = 'order'"
+        : "status = ?",
+    );
+    args.push(filters.status);
+  }
+  if (filters.kind) {
+    // rowToPayment reads anything not stored as an order as a reporting
+    // row, so the filter has to draw the same line or a row could show as
+    // "Transaction" and still be missing under that chip.
+    clauses.push(
+      filters.kind === "order" ? "kind = 'order'" : "kind <> 'order'",
+    );
+  }
+  if (filters.currency) {
+    clauses.push("currency = ?");
+    args.push(filters.currency);
   }
   return {
     where: clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "",
@@ -948,6 +1065,53 @@ export async function getPaymentCurrencies(): Promise<string[]> {
   return result.rows.map((row) => String(row.currency));
 }
 
+/** The statuses and kinds the Payments page offers as filter chips. */
+export interface PaymentFacets {
+  statuses: PaymentStatus[];
+  kinds: PaymentKind[];
+}
+
+/**
+ * The facets of a set of rows, in the order the chips list them
+ * ({@link PAYMENT_STATUSES}, {@link PAYMENT_KINDS}). A status is read the
+ * way the badge shows it ({@link shownStatus}), so a chip never names
+ * stored text the table labels differently, and a kind the way rowToPayment
+ * reads it.
+ */
+export function paymentFacetsOf(
+  rows: Iterable<{ status: string; kind: string }>,
+): PaymentFacets {
+  const statuses = new Set<PaymentStatus>();
+  const kinds = new Set<PaymentKind>();
+  for (const row of rows) {
+    statuses.add(shownStatus(row.status, row.kind));
+    kinds.add(row.kind === "order" ? "order" : "transaction");
+  }
+  return {
+    statuses: PAYMENT_STATUSES.filter((status) => statuses.has(status)),
+    kinds: PAYMENT_KINDS.filter((kind) => kinds.has(kind)),
+  };
+}
+
+/**
+ * Every status and kind the stored payments hold, ledger or observed, for
+ * the same reason {@link getPaymentCurrencies} reads every row: a chip has to
+ * exist for any row on the page. One GROUP BY over two short text columns,
+ * so a handful of rows comes back however large the table is.
+ */
+export async function getPaymentFacets(): Promise<PaymentFacets> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT status, kind FROM synced_transactions GROUP BY status, kind`,
+  );
+  return paymentFacetsOf(
+    result.rows.map((row) => ({
+      status: String(row.status),
+      kind: String(row.kind),
+    })),
+  );
+}
+
 /**
  * Insert (or replace) a single payment row without wiping the table.
  *
@@ -963,6 +1127,28 @@ export async function insertPayment(
 ): Promise<void> {
   const db = await getDb();
   await db.execute(paymentInsert(payment, source));
+}
+
+/**
+ * Store a capture webhook's observation of `order` as a `webhook` row,
+ * unless the ledger already holds the order's payment: a `reporting` row
+ * names it through `paypal_reference_id` with type `ODR`. Resolves true
+ * when a row was written or changed, false when nothing moved.
+ *
+ * The same rule replacePayments uses to decide which observation a
+ * reporting row replaces, asked from the other side: an observation of an
+ * order the ledger reports is one the sync has already replaced, so writing
+ * it again lists the payment twice (#334). The check and the write are one
+ * statement (paymentInsert's `unlessOrderReported`), so a sync that commits
+ * while the caller is still reading cannot slip a reporting row in between
+ * (#1159).
+ */
+export async function insertWebhookObservation(order: Order): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.execute(
+    paymentInsert(order, "webhook", { unlessOrderReported: order.id }),
+  );
+  return result.rowsAffected > 0;
 }
 
 /**
@@ -1138,28 +1324,6 @@ export async function resolvePaymentRowKeys(
 export async function getOrderById(id: string): Promise<Order | null> {
   const payment = await getPaymentById(id);
   return payment && isOrder(payment) ? payment : null;
-}
-
-/**
- * Whether the ledger already holds `orderId`'s payment: a `reporting` row
- * names it through `paypal_reference_id` with type `ODR`.
- *
- * The same rule replacePayments uses to decide which observation a reporting
- * row replaces, asked from the other side: an observation of an order this
- * is true for is one the sync has already replaced, so writing it again
- * lists the payment twice (#334). One idx_st_reference lookup.
- */
-export async function isOrderReported(orderId: string): Promise<boolean> {
-  const db = await getDb();
-  const result = await db.execute({
-    sql: `SELECT 1 FROM synced_transactions
-           WHERE paypal_reference_id = ?
-             AND paypal_reference_id_type = 'ODR'
-             AND source = 'reporting'
-           LIMIT 1`,
-    args: [orderId],
-  });
-  return result.rows.length > 0;
 }
 
 /**
@@ -1569,7 +1733,9 @@ export async function insertProduct(product: Product): Promise<void> {
       product.description,
       product.type,
       product.category,
-      product.createdAt,
+      // Normalised as planInsert's is: getSyncedProducts orders this column
+      // as TEXT, and `raw` keeps the value as it arrived (#911).
+      toUtcIso(product.createdAt),
       JSON.stringify(product),
     ],
   });
@@ -1597,7 +1763,7 @@ export async function replaceProducts(products: Product[]): Promise<void> {
           product.description,
           product.type,
           product.category,
-          product.createdAt,
+          toUtcIso(product.createdAt),
           JSON.stringify(product),
         ],
       })),
@@ -1640,7 +1806,9 @@ export async function replaceWebhookEndpoints(
           e.id,
           e.url,
           JSON.stringify(e.events),
-          e.createdAt,
+          // Normalised as planInsert's is: getSyncedWebhookEndpoints orders
+          // this column as TEXT, and `raw` keeps the value as it arrived (#911).
+          toUtcIso(e.createdAt),
           JSON.stringify(e),
         ],
       })),
@@ -1676,7 +1844,7 @@ export async function insertWebhookEndpoint(
       endpoint.id,
       endpoint.url,
       JSON.stringify(endpoint.events),
-      endpoint.createdAt,
+      toUtcIso(endpoint.createdAt),
       JSON.stringify(endpoint),
     ],
   });
@@ -1830,31 +1998,6 @@ export async function getSubscriberById(
   });
   const row = result.rows[0];
   return row ? rowToSubscriber(row) : null;
-}
-
-/**
- * Where a stored subscriber sits in getSubscribers' order: how many rows sort
- * before it, so 0 is the newest. null when no row has the id.
- *
- * Counted, not listed: "before" is the same `created_at DESC, id DESC` order
- * getSubscribers pages by, so a row whose created_at ties another's still
- * gets the position its page shows it at (#586).
- */
-export async function getSubscriberPosition(
-  id: string,
-): Promise<number | null> {
-  const db = await getDb();
-  const result = await db.execute({
-    sql: `SELECT COUNT(s.id) AS ahead
-          FROM (SELECT created_at, id FROM subscribers WHERE id = ?) AS t
-          LEFT JOIN subscribers AS s
-            ON s.created_at > t.created_at
-            OR (s.created_at = t.created_at AND s.id > t.id)
-          GROUP BY t.id`,
-    args: [id],
-  });
-  const row = result.rows[0];
-  return row ? Number(row.ahead) : null;
 }
 
 export async function hasSubscribers(): Promise<boolean> {
@@ -2554,6 +2697,13 @@ export async function resetAllPayPalEmulatorData(
   await db.batch(
     [
       ...Object.keys(RESET_TABLES).map((table) => `DELETE FROM ${table}`),
+      // The handler's certificate fetch is a fact about the deliveries this
+      // just deleted, so it goes with them (#1268): left behind, it would
+      // tick the first-session card's verify row on an empty store.
+      {
+        sql: `DELETE FROM paypal_emulator_config WHERE key = ?`,
+        args: [WEBHOOK_CERT_FETCHED_KEY],
+      },
       ...seedChoice,
     ],
     "write",

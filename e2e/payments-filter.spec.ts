@@ -1,15 +1,13 @@
-import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { waitForSoftNavigation } from "./support/navigation";
-import { SAMPLE_ORDERS } from "@/lib/sample-ids";
-import type { TransactionSearchFilters } from "@/lib/transaction-filters";
+import { SAMPLE_EMAILS, SAMPLE_ORDERS } from "@/lib/sample-ids";
 
 /**
- * Orders search + date-range filters: URL-driven, composed with pagination,
- * honest empty states — and the three Transaction Search filters the next
- * sync sends to PayPal (#49), which are settings rather than URL state.
- *
- * @action updateTransactionFilters
+ * Orders search + date-range filters and the status / type / currency chips:
+ * URL-driven, composed with pagination, honest empty states. Offline there
+ * is no PayPal sync, so the Transaction Search sync scope (#49) is absent;
+ * its save and reload are held in tests/component/payments-filter.test.tsx
+ * and, against PayPal's sandbox, in e2e/sandbox-mode.spec.ts (#1193).
  */
 
 test.describe("Payments filters", () => {
@@ -92,7 +90,7 @@ test.describe("Payments filters", () => {
     // Whether or not a second page exists, the footer nav carries the filter
     const nav = page.getByRole("navigation", { name: /payments pagination/ });
     await expect(nav).toBeVisible();
-    const nextLink = nav.getByRole("link", { name: "Next →" });
+    const nextLink = nav.getByRole("link", { name: "Next", exact: true });
     if ((await nextLink.count()) > 0) {
       const nextHref = await nextLink.getAttribute("href");
       expect(nextHref).toContain("q=ORD");
@@ -104,124 +102,179 @@ test.describe("Payments filters", () => {
     }
   });
 
-  test.describe("Transaction Search filters", () => {
-    // Whatever a test stored is put back here, pass or fail. In afterEach,
-    // not at the end of the body or in a `finally`: a timeout abandons the
-    // body mid-await. Without it one failed attempt left its filters saved,
-    // and every retry then failed at "they start unset" whatever the first
-    // failure had been (#945).
-    test.afterEach(async ({ page }) => {
-      await page.goto("/dashboard/payments");
-      const filters = page.getByTestId("sync-filters");
-      // Server rendered from the store, before any select is touched: when
-      // it already reads unset there is nothing to put back.
-      if (await filters.getByText("no PayPal-side filters").isVisible()) {
-        return;
+  test("a status chip narrows the rows in place, and Back restores them", async ({
+    page,
+  }) => {
+    // Scoped to one buyer, so both rows sit on page 1 however many orders
+    // the rest of the suite has created.
+    await page.goto(`/dashboard/payments?q=${SAMPLE_EMAILS.chen}`);
+    const status = page.getByRole("list", { name: "Status", exact: true });
+    const captured = page.getByRole("link", {
+      name: SAMPLE_ORDERS.chenCaptured,
+      exact: true,
+    });
+    const declined = page.getByRole("link", {
+      name: SAMPLE_ORDERS.chenDeclined,
+      exact: true,
+    });
+    await expect(captured).toBeVisible();
+    await expect(declined).toBeVisible();
+    await expect(
+      status.getByRole("link", { name: "Any", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+
+    await status.getByRole("link", { name: "DECLINED", exact: true }).click();
+    await waitForSoftNavigation(page, /status=DECLINED/);
+    // The chip changed its own parameter and kept the search.
+    expect(new URL(page.url()).searchParams.get("q")).toBe(SAMPLE_EMAILS.chen);
+    await expect(declined).toBeVisible();
+    await expect(captured).toHaveCount(0);
+    await expect(page.getByText(/\d+ matching payments/)).toBeVisible();
+    await expect(
+      status.getByRole("link", { name: "DECLINED", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    // The search box still holds the query the chip kept.
+    await expect(page.getByLabel("Search")).toHaveValue(SAMPLE_EMAILS.chen);
+
+    await page.goBack();
+    await page.waitForURL((url) => !url.searchParams.has("status"));
+    await expect(captured).toBeVisible();
+    await expect(declined).toBeVisible();
+    await expect(
+      status.getByRole("link", { name: "Any", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
+  test("submitting the search keeps the chips, and Clear drops them", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/payments?type=order&currency=EUR");
+    await expect(
+      page.getByRole("link", { name: SAMPLE_ORDERS.euro, exact: true }),
+    ).toBeVisible();
+
+    await page.getByLabel("Search").fill(SAMPLE_EMAILS.fischer);
+    await page.getByRole("button", { name: "Apply" }).click();
+    await waitForSoftNavigation(page, /q=/);
+    const params = new URL(page.url()).searchParams;
+    expect(params.get("type")).toBe("order");
+    expect(params.get("currency")).toBe("EUR");
+    await expect(
+      page.getByRole("link", { name: SAMPLE_ORDERS.euro, exact: true }),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Clear" }).click();
+    await waitForSoftNavigation(page, /\/dashboard\/payments$/);
+    await expect(page.getByText(/\d+ payments/)).toBeVisible();
+  });
+
+  for (const { query, group, chip, inside, outside } of [
+    {
+      query: "status=COMPLETED",
+      group: "Status",
+      chip: "COMPLETED",
+      inside: SAMPLE_ORDERS.bianchiCaptured,
+      outside: SAMPLE_ORDERS.hassanDeclined,
+    },
+    {
+      query: "type=order",
+      group: "Type",
+      chip: "Order",
+      inside: SAMPLE_ORDERS.hassanDeclined,
+      outside: null,
+    },
+    {
+      query: "currency=EUR",
+      group: "Currency",
+      chip: "EUR",
+      inside: SAMPLE_ORDERS.euro,
+      outside: SAMPLE_ORDERS.hassanDeclined,
+    },
+  ]) {
+    test(`?${query} deep-links to its chip and counts the matching rows`, async ({
+      page,
+    }) => {
+      await page.goto(`/dashboard/payments?${query}`);
+      await expect(page.getByText(/\d+ matching payments/)).toBeVisible();
+      await expect(
+        page
+          .getByRole("list", { name: group, exact: true })
+          .getByRole("link", { name: chip, exact: true }),
+      ).toHaveAttribute("aria-current", "page");
+      // Searched for, so the row is on page 1 whatever else is stored.
+      await page.goto(`/dashboard/payments?${query}&q=${inside}`);
+      await expect(
+        page.getByRole("link", { name: inside, exact: true }),
+      ).toBeVisible();
+      if (outside) {
+        await page.goto(`/dashboard/payments?${query}&q=${outside}`);
+        await expect(
+          page.getByText("No payments match your filters."),
+        ).toBeVisible();
       }
-      await formHydrated(page);
-      await filters.getByLabel("Transaction status").selectOption("");
-      await filters.getByLabel("Transaction type").selectOption("");
-      await filters.getByLabel("Currency").selectOption("");
-      await saveSyncFilters(page, { status: "", type: "", currency: "" });
-      // A refused reset still answers 200 (`success: false`), so prove it
-      // the way the next test reads it: from the store, after a reload.
-      await page.reload();
-      await expect(
-        page.getByTestId("sync-filters").getByText("no PayPal-side filters"),
-      ).toBeVisible();
     });
+  }
 
-    test("are saved for the next sync", async ({ page }) => {
-      await page.goto("/dashboard/payments");
-      const filters = page.getByTestId("sync-filters");
-
-      // They start unset, and the line under them says exactly that — a
-      // control that claimed to be filtering when it was not would be worse
-      // than none.
-      await expect(filters.getByText("no PayPal-side filters")).toBeVisible();
-
-      await formHydrated(page);
-      await filters.getByLabel("Transaction status").selectOption("S");
-      await filters.getByLabel("Transaction type").selectOption("T0006");
-      await saveSyncFilters(page, { status: "S", type: "T0006", currency: "" });
-
-      // Persisted as settings, not in the URL: a reload keeps them, and the
-      // address bar never carried them.
-      await page.reload();
-      expect(page.url()).not.toContain("transaction_status");
+  test("ignores a chip value outside its domain", async ({ page }) => {
+    await page.goto(
+      `/dashboard/payments?status=NOPE&type=refund&currency=usd1&q=${SAMPLE_ORDERS.hassanDeclined}`,
+    );
+    // Unfiltered by all three: the declined USD order is still listed, and
+    // every group says Any.
+    await expect(
+      page.getByRole("link", {
+        name: SAMPLE_ORDERS.hassanDeclined,
+        exact: true,
+      }),
+    ).toBeVisible();
+    for (const group of ["Status", "Type", "Currency"]) {
       await expect(
-        page.getByTestId("sync-filters").getByText("status S · type T0006"),
-      ).toBeVisible();
+        page
+          .getByRole("list", { name: group, exact: true })
+          .getByRole("link", { name: "Any", exact: true }),
+      ).toHaveAttribute("aria-current", "page");
+    }
+  });
+
+  test("chips that match nothing show the filtered empty state, and page 1 keeps them", async ({
+    page,
+  }) => {
+    await page.goto(
+      `/dashboard/payments?q=${SAMPLE_EMAILS.chen}&currency=EUR&status=COMPLETED`,
+    );
+    await expect(
+      page.getByText("No payments match your filters."),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "Adjust the search, dates or chips, or clear the filters.",
+      ),
+    ).toBeVisible();
+
+    // A page past the end links back to page 1 with every filter kept.
+    await page.goto(
+      "/dashboard/payments?page=99&q=ORD&from=2020-01-01&to=2099-12-31&status=COMPLETED&type=order&currency=USD",
+    );
+    const firstPage = page.getByRole("link", { name: "Go to page 1" });
+    await expect(firstPage).toBeVisible();
+    const href = new URL(
+      (await firstPage.getAttribute("href")) ?? "",
+      page.url(),
+    );
+    expect(Object.fromEntries(href.searchParams)).toEqual({
+      q: "ORD",
+      from: "2020-01-01",
+      to: "2099-12-31",
+      status: "COMPLETED",
+      type: "order",
+      currency: "USD",
     });
+  });
+
+  test("offline there is no PayPal sync scope to set", async ({ page }) => {
+    await page.goto("/dashboard/payments");
+    await expect(page.getByLabel("Search")).toBeVisible();
+    await expect(page.getByTestId("sync-filters")).toHaveCount(0);
+    await expect(page.getByText(/PayPal sync scope/)).toHaveCount(0);
   });
 });
-
-/**
- * Wait until the form's clicks and selects reach React. Picked before
- * hydration, a select changes the DOM but not React's state, and the save then
- * sends the old filters. `data-hydrated` on the header's search trigger is
- * the app shell's report that hydration has flushed, the same gate
- * e2e/cassette.spec.ts and e2e/payment-actions.spec.ts use.
- */
-async function formHydrated(page: Page): Promise<void> {
-  await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
-    "data-hydrated",
-    "true",
-  );
-}
-
-/**
- * Click "Save sync filters" and wait for updateTransactionFilters to answer.
- *
- * The line under the selects cannot tell a saved filter from an unsaved one:
- * before the first save it reads the selects
- * (components/dashboard/payments-filter.tsx, `saved ?? { status, type,
- * currency }`, #957), so it already shows the new filters before the click.
- * Waiting on it let a reload race the Server Action, and on a loaded machine
- * the reload rendered first and showed the filters from before the save
- * (#945). The action's own answer is the proof: Next sends it only after the
- * action has run. Matched the way `modeAnswered` in e2e/cassette.spec.ts
- * matches its action, by `next-action` on this page's path and by the
- * filters it carries, so no other action on the page can satisfy it.
- *
- * The argument is rebuilt in the order the component passes it
- * (`updateTransactionFilters({ status, type, currency })` in
- * payments-filter.tsx), because the match is on its JSON text and a caller's
- * literal in another key order would never match.
- */
-async function saveSyncFilters(
-  page: Page,
-  filters: Record<keyof TransactionSearchFilters, string>,
-): Promise<void> {
-  const argument = JSON.stringify({
-    status: filters.status,
-    type: filters.type,
-    currency: filters.currency,
-  });
-  const answered = page.waitForResponse(
-    (response) => {
-      const request = response.request();
-      return (
-        new URL(response.url()).pathname === "/dashboard/payments" &&
-        request.method() === "POST" &&
-        request.headers()["next-action"] !== undefined &&
-        (request.postData() ?? "").includes(argument)
-      );
-    },
-    { timeout: 15_000 },
-  );
-  await page
-    .getByTestId("sync-filters")
-    .getByRole("button", { name: "Save sync filters" })
-    .click();
-  const response = await answered.catch((error: unknown) => {
-    throw new Error(
-      `updateTransactionFilters(${argument}) was not answered within 15s: no next-action POST on /dashboard/payments carried those filters`,
-      { cause: error },
-    );
-  });
-  expect(
-    response.status(),
-    `updateTransactionFilters(${argument}) did not answer 200`,
-  ).toBe(200);
-}

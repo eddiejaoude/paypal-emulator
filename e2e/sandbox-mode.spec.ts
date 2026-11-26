@@ -1174,7 +1174,18 @@ test.describe("Sandbox mode", () => {
     await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_searches`, { data: {} });
 
     await page.goto("/dashboard/payments");
+    // Folded under a summary of what is stored (#1193): closed on load, and
+    // a native <summary>, so Enter opens it and Space closes it again.
+    const scope = page.getByText("PayPal sync scope: no PayPal-side filters");
     const filters = page.getByTestId("sync-filters");
+    await expect(scope).toBeVisible();
+    await expect(filters).toBeHidden();
+    await scope.focus();
+    await page.keyboard.press("Enter");
+    await expect(filters).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(filters).toBeHidden();
+    await scope.click();
     await filters.getByLabel("Transaction status").selectOption("S");
     await filters.getByLabel("Currency").selectOption("USD");
     await filters.getByRole("button", { name: "Save sync filters" }).click();
@@ -1211,6 +1222,12 @@ test.describe("Sandbox mode", () => {
 
     // Leave the filters off for the tests that follow.
     await page.goto("/dashboard/payments");
+    // The summary names the stored filters, so it proves the save landed.
+    const storedScope = page.getByText(
+      "PayPal sync scope: status S · currency USD",
+    );
+    await expect(storedScope).toBeVisible();
+    await storedScope.click();
     const reset = page.getByTestId("sync-filters");
     await reset.getByLabel("Transaction status").selectOption("");
     await reset.getByLabel("Currency").selectOption("");
@@ -1793,5 +1810,26 @@ test.describe("Sandbox mode", () => {
     });
     await page.goto("/dashboard/subscriptions");
     await expect(page.getByText("Fake Sandbox Plan").first()).toBeVisible();
+  });
+
+  test("the mock Log in with PayPal page answers only offline (#983)", async ({
+    page,
+  }) => {
+    // Whatever the request says, on the sandbox target the consent page
+    // explains itself and offers no choice, so no synthetic identity can be
+    // handed to an app while PayPal Emulator shows real PayPal data.
+    await page.goto(
+      "/connect?flowEntry=static&client_id=any-app&response_type=code" +
+        "&scope=openid&redirect_uri=http%3A%2F%2F127.0.0.1%3A1%2Fcb&state=s",
+    );
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Log in with PayPal is offline only",
+      }),
+    ).toBeVisible();
+    await expect(page.getByRole("button")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/connect\?/);
+    await expectNoSeriousA11yViolations(page, "/connect on the sandbox target");
   });
 });

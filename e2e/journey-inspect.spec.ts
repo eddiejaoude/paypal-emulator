@@ -249,9 +249,9 @@ test.describe("Inspecting a journey from a recorded id", () => {
       }),
     ).toBeVisible();
 
-    /* From the payment. The timeline says which calls named this id; the
-       journey says what happened, in order. */
-    await page.goto(`/dashboard/payments/${orderId}`);
+    /* From the payment. Its Logs tab says which calls named this id (#1223
+       moved them there); the journey says what happened, in order. */
+    await page.goto(`/dashboard/payments/${orderId}?tab=logs`);
     await page
       .getByRole("link", { name: `Inspect journey for ${orderId}` })
       .click();

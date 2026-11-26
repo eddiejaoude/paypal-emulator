@@ -1,4 +1,4 @@
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { readFileSync } from "node:fs";
@@ -6,7 +6,10 @@ import { createClient } from "@libsql/client";
 import { PROXY, authed, createOrder, mintToken } from "./support/api";
 import { at } from "@/tests/support/at";
 import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
-import { waitForSoftNavigation } from "./support/navigation";
+import {
+  expectSameDocumentURL,
+  waitForSoftNavigation,
+} from "./support/navigation";
 import { focusByTab } from "./support/focus";
 import {
   NO_CALLS_FOR_ID,
@@ -16,6 +19,7 @@ import {
 } from "@/lib/request-correlation";
 import { SAMPLE_ORDERS, SAMPLE_RETRY_REQUEST_ID } from "@/lib/sample-ids";
 import { PAYMENTS_V1_UPGRADE_GUIDE } from "@/lib/paypal-errors";
+import { LOG_ID_HEADER } from "@/lib/proxy-headers";
 
 /**
  * The recording API proxy: /api/paypal forwards to the current target and
@@ -39,13 +43,14 @@ const BASIC = Buffer.from("e2e-proxy-client:e2e-proxy-secret").toString(
   "base64",
 );
 
-/** The colliding-id fixture's payer and reporting date, and the database it
- *  writes to (this project's own throwaway dir, see playwright.config.ts).
- *  Synthetic, and its own so the assertions cannot match a seeded sample
- *  row. */
+/** The colliding-id fixture's payer and reporting date. Synthetic, and its
+ *  own so the assertions cannot match a seeded sample row. */
 const COLLISION_PAYER = "collision.reported@example.com";
 const COLLISION_REPORTED_AT = "2026-09-02T09:00:00.000Z";
-const COLLISION_DB = `file:${E2E_DATA_DIRS.offline}/offline.db`;
+/** This project's own throwaway database (see playwright.config.ts): where
+ *  the colliding-id fixture writes, and where every proxied call is
+ *  recorded. */
+const OFFLINE_DB = `file:${E2E_DATA_DIRS.offline}/offline.db`;
 
 /**
  * One call through the proxy from the developer's side, which is what
@@ -370,6 +375,55 @@ test.describe("Recording API proxy", () => {
     expect(await line.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
       true,
     );
+  });
+
+  test("records the body the caller decoded, for a gzipped answer and a plain one", async ({
+    request,
+  }) => {
+    // From 16.4.6, Next.js gzips route handler answers for a client that
+    // offers gzip (vercel/next.js#101280, #1364), and in this offline project
+    // that happens on both legs. The proxy's own fetch to /api/mock offers
+    // `gzip, deflate` and gets gzip back whatever the caller sent, and the
+    // proxy's answer is gzipped again for a caller that offers gzip. The row
+    // is written before that answer leaves, so the caller leg cannot put wire
+    // bytes in it; the upstream leg can, if the proxy ever records an
+    // upstream answer it did not decode. So each row is compared with the
+    // text its caller got, and the two reads of one order with each other.
+    const { id } = await createOrder(request, {
+      base: PROXY,
+      amount: "32.00",
+    });
+    const db = createClient({ url: OFFLINE_DB });
+    const texts: string[] = [];
+    try {
+      for (const [acceptEncoding, encoding] of [
+        ["gzip, deflate", "gzip"],
+        ["identity", undefined],
+      ] as const) {
+        const res = await request.get(`${PROXY}/v2/checkout/orders/${id}`, {
+          headers: {
+            ...(await authed(request)),
+            "Accept-Encoding": acceptEncoding,
+          },
+        });
+        expect(res.status(), acceptEncoding).toBe(200);
+        expect(res.headers()["content-encoding"], acceptEncoding).toBe(
+          encoding,
+        );
+        const logId = res.headers()[LOG_ID_HEADER];
+        expect(logId, acceptEncoding).toBeTruthy();
+        const row = await db.execute({
+          sql: `SELECT response_body FROM api_logs WHERE id = ?`,
+          args: [logId ?? ""],
+        });
+        const text = await res.text();
+        expect(row.rows[0]?.response_body, acceptEncoding).toBe(text);
+        texts.push(text);
+      }
+    } finally {
+      db.close();
+    }
+    expect(texts[1]).toBe(texts[0]);
   });
 
   test("a request body over the proxy's limit is refused with 413", async ({
@@ -948,7 +1002,7 @@ test.describe("Correlating calls with a resource", () => {
     collisionLogId = null;
     collisionRowKeys = [];
     priorSyncMark = null;
-    const db = createClient({ url: COLLISION_DB });
+    const db = createClient({ url: OFFLINE_DB });
     try {
       await db.batch(
         [
@@ -1040,7 +1094,15 @@ test.describe("Correlating calls with a resource", () => {
       page.getByRole("heading", { name: "Payment timeline" }),
     ).toBeVisible();
 
-    // Timeline → the calls that produced it, reached by keyboard alone.
+    // Timeline → the calls that produced it, reached by keyboard alone: the
+    // payment's Logs tab holds them (#1223), two arrows right of Overview.
+    await page.getByRole("tab", { name: "Overview" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await waitForSoftNavigation(
+      page,
+      new RegExp(`/dashboard/payments/${id}\\?tab=logs$`),
+    );
     const back = page.getByRole("link", {
       name: /Open all 2 calls that named this id/,
     });
@@ -1080,7 +1142,7 @@ test.describe("Correlating calls with a resource", () => {
     const reportingRowKey = `${id.toLowerCase()}~T0006~e2ecollision01`;
     const feeRowKey = `${reportingRowKey}-fee`;
     const logId = `REQ-E2E-COLLIDE-${Date.now()}`;
-    const db = createClient({ url: COLLISION_DB });
+    const db = createClient({ url: OFFLINE_DB });
     try {
       // Whatever the transactions mark is now, so afterEach can put it back.
       const marks = await db.execute(
@@ -1290,12 +1352,14 @@ test.describe("Correlating calls with a resource", () => {
     );
 
     // The same sentence on the other side of the link, where a payment has
-    // no recorded calls at all.
-    await page.goto(`/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}`);
+    // no recorded calls at all: its Logs tab (#1223).
+    await page.goto(
+      `/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}?tab=logs`,
+    );
     await expect(page.getByText(NO_CALLS_FOR_ID)).toBeVisible();
     await expectNoSeriousA11yViolations(
       page,
-      `/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}`,
+      `/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}?tab=logs`,
     );
   });
 
@@ -1610,6 +1674,141 @@ test.describe("Searching and filtering the request log", () => {
       });
       expect(focusRing, name).not.toBe("none none");
     }
+  });
+});
+
+test.describe("Linking to one recorded call (#1261)", () => {
+  /**
+   * One call through the proxy that answers 404, and the id PayPal Emulator
+   * recorded it under: what a workflow step's link names.
+   */
+  async function recordCall(
+    request: APIRequestContext,
+    path: string,
+  ): Promise<string> {
+    const res = await request.get(`${PROXY}${path}`, {
+      headers: await authed(request),
+    });
+    expect(res.status()).toBe(404);
+    const id = res.headers()["x-paypal-emulator-log-id"] ?? "";
+    expect(id).toMatch(/^req-/);
+    return id;
+  }
+
+  const expander = (page: Page, path: string) =>
+    page.getByRole("button", {
+      name: new RegExp(`^(Expand|Collapse) request GET ${path}$`),
+    });
+
+  test("?log= opens that call with its response, alone or beside another filter", async ({
+    page,
+    request,
+  }) => {
+    const path = `/v2/checkout/orders/LOG-1261-${Date.now()}`;
+    const id = await recordCall(request, path);
+
+    for (const query of [`log=${id}`, `status=failed&log=${id}`]) {
+      await page.goto(`/dashboard/requests?${query}`);
+      await expect(expander(page, path), query).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+      await expect(
+        page.getByText("Response headers", { exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText(/RESOURCE_NOT_FOUND/).first()).toBeVisible();
+    }
+  });
+
+  test("boundary: a ?log= id no row has expands nothing, and the header reads as before", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests?log=req-never-recorded-1261");
+    await expect(page.getByText("One recorded call")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^Collapse request / }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText("Response headers", { exact: true }),
+    ).toHaveCount(0);
+  });
+
+  test("boundary: following another ?log= link from the page opens that call instead", async ({
+    page,
+    request,
+  }) => {
+    const run = Date.now();
+    const first = `/v2/checkout/orders/LOG-1261-A-${run}`;
+    const second = `/v2/checkout/orders/LOG-1261-B-${run}`;
+    const firstId = await recordCall(request, first);
+    const secondId = await recordCall(request, second);
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const viewName = `Second call ${run}`;
+
+    // A saved view is a link on the page to another ?log=, so following it
+    // is a soft navigation that keeps the list mounted (#187).
+    await page.goto(`/dashboard/requests?log=${secondId}`);
+    await filters
+      .getByLabel("Save these filters as a view", { exact: true })
+      .fill(viewName);
+    await filters.getByRole("button", { name: "Save view" }).click();
+    const view = filters.getByRole("link", { name: viewName });
+    await expect(view).toBeVisible();
+
+    await page.goto(`/dashboard/requests?log=${firstId}`);
+    await expect(expander(page, first)).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await view.click();
+    await waitForSoftNavigation(
+      page,
+      (url) => url.searchParams.get("log") === secondId,
+    );
+    await expect(expander(page, second)).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+
+    await filters
+      .getByRole("button", { name: `Delete the saved view ${viewName}` })
+      .click();
+    await expect(view).toHaveCount(0);
+  });
+
+  test("a click expands without writing ?log=, and Copy link copies the absolute ?log= URL", async ({
+    page,
+    context,
+    request,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const path = `/v2/checkout/orders/LOG-1261-COPY-${Date.now()}`;
+    const id = await recordCall(request, path);
+    const listUrl = `/dashboard/requests?q=${encodeURIComponent(path)}`;
+
+    await page.goto(listUrl);
+    await expander(page, path).click();
+    await expect(expander(page, path)).toHaveAttribute("aria-expanded", "true");
+    await expectSameDocumentURL(
+      page,
+      (url) => !url.searchParams.has("log") && url.searchParams.has("q"),
+    );
+
+    const copy = page.getByRole("button", { name: `Copy link to call ${id}` });
+    // Reachable from the keyboard, and it announces what happened.
+    await focusByTab(page, copy);
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("button", { name: "Copied", exact: true }),
+    ).toBeVisible();
+    const clip = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clip).toBe(
+      new URL(`/dashboard/requests?log=${encodeURIComponent(id)}`, page.url())
+        .href,
+    );
+
+    await page.goto(clip);
+    await expect(expander(page, path)).toHaveAttribute("aria-expanded", "true");
   });
 });
 

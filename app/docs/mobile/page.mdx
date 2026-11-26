@@ -39,7 +39,7 @@ The iOS simulator shares the Mac's network, so `http://localhost:2999` works wit
 
 There is no loopback route from these, so they need two things:
 
-1. A reachable bind: your own start command, with `-H` set to an interface the device can reach, as README.md and `.env.example` describe. The npm scripts bind `127.0.0.1` and stay that way.
+1. A reachable bind: your own start command, with `-H` set to an interface the device can reach, as the [`PAYPAL_EMULATOR_TRUSTED_HOSTS` row](/docs/configuration#variables) and `.env.example` describe. The npm scripts bind `127.0.0.1` and stay that way.
 2. This machine's LAN address in `PAYPAL_EMULATOR_TRUSTED_HOSTS`, for example `PAYPAL_EMULATOR_TRUSTED_HOSTS=192.168.1.20`.
 
 [Reaching PayPal Emulator from a container, emulator or phone](/docs/modes#reaching-paypal-emulator-from-a-container-emulator-or-phone) has the details. Everyone who can reach the port under that address gets the same access as localhost. Browser pages served from that address still fail every change they try, because the `Origin` check is unchanged.
@@ -60,7 +60,7 @@ The approval page sends the buyer back to the order's `payment_source.paypal.exp
 
 ## Run PayPal Emulator in your GitHub Actions workflow
 
-A recipe for your own repository: check out PayPal Emulator beside your app, build it, start it offline in the background, and point your tests at it. This repository does not run this workflow; it is a starting point to adapt.
+A recipe for your own repository: check out PayPal Emulator beside your app, build it, start it offline in the background, and point your tests at it. This repository does not run this workflow; it is a starting point to adapt. For any other runner, [Run in CI](/docs/guides/run-in-ci) has the same steps as one shell script.
 
 ```yaml
 # .github/workflows/test.yml in your app's repository
@@ -95,7 +95,7 @@ jobs:
           PAYPAL_EMULATOR_OFFLINE: "1"
         run: |
           npm start > paypal-emulator.log 2>&1 &
-          curl --fail --silent --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:2999/api/paypal-emulator/health
+          curl --fail --silent --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:2999/api/paypal-emulator/ready
 
       - name: Run your tests
         env:

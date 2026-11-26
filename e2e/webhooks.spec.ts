@@ -1,6 +1,12 @@
+import { createHash, createHmac } from "node:crypto";
+import type { APIRequestContext, Locator } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { focusByTab } from "./support/focus";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import {
+  expectSameDocumentURL,
+  waitForSoftNavigation,
+} from "./support/navigation";
 import { readFileSync } from "node:fs";
 import {
   MOCK_EVENT_ID_PREFIX,
@@ -40,6 +46,50 @@ function readStoredZip(path: string): Map<string, string> {
     offset = start + size;
   }
   return entries;
+}
+
+const SIGNING_KEY = "paypal-emulator-offline-signing-key";
+
+/**
+ * Deliver one signed capture the way PayPal would, so a Health-filtered feed
+ * holds a row this spec owns. PayPal Emulator's documented offline scheme,
+ * reimplemented the way a user would (as health-history.spec.ts does).
+ */
+async function deliverSigned(request: APIRequestContext, eventId: string) {
+  const rawBody = JSON.stringify({
+    id: eventId,
+    event_type: "PAYMENT.CAPTURE.COMPLETED",
+    resource_type: "capture",
+    resource: {
+      id: `CAP-${eventId}`,
+      status: "COMPLETED",
+      amount: { value: "12.61", currency_code: "USD" },
+    },
+  });
+  const time = new Date().toISOString();
+  const bodyHash = createHash("sha256").update(rawBody).digest("hex");
+  const res = await request.post("/api/webhooks/paypal", {
+    headers: {
+      "content-type": "application/json",
+      "paypal-transmission-id": eventId,
+      "paypal-transmission-time": time,
+      "paypal-auth-algo": "SHA256withRSA",
+      "paypal-transmission-sig": createHmac("sha256", SIGNING_KEY)
+        .update(`${eventId}|${time}|${bodyHash}`)
+        .digest("hex"),
+    },
+    data: rawBody,
+  });
+  expect(res.ok()).toBe(true);
+}
+
+/** The delivery id a feed row opens, from its accessible name. */
+async function rowEventId(row: Locator): Promise<string> {
+  const id = / event (\S+)$/.exec(
+    (await row.getAttribute("aria-label")) ?? "",
+  )?.[1];
+  expect(id, "a feed row names its delivery").toBeTruthy();
+  return id ?? "";
 }
 
 test.describe("Webhooks page", () => {
@@ -290,8 +340,229 @@ test.describe("Webhooks page", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText(SAMPLE_EVENTS.captureCompleted);
-    // Payload is fetched on demand and rendered as JSON
+    // The page read the event on the server with the deep link, so the
+    // payload arrives rendered as JSON in the HTML (#923)
     await expect(dialog).toContainText(SAMPLE_CAPTURES.chenCaptured);
+  });
+
+  test("opening a row puts ?event= in the URL; Escape, Close and the backdrop take it out (#1261)", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/webhooks");
+    const row = page.getByRole("row", { name: /^Inspect / }).first();
+    const id = await rowEventId(row);
+    const dialog = page.getByRole("dialog");
+
+    for (const close of ["Escape", "Close button", "backdrop"] as const) {
+      await row.click();
+      await expect(dialog, `opened for ${close}`).toContainText(id);
+      await expectSameDocumentURL(
+        page,
+        (url) => url.searchParams.get("event") === id,
+      );
+
+      if (close === "Escape") {
+        await page.keyboard.press("Escape");
+      } else if (close === "Close button") {
+        await dialog
+          .getByRole("button", { name: "Close event details" })
+          .click();
+      } else {
+        // The backdrop is the page left of the 760px panel.
+        await page.mouse.click(40, 360);
+      }
+      await expect(dialog, `closed by ${close}`).toBeHidden();
+      await expectSameDocumentURL(
+        page,
+        (url) => url.pathname === "/dashboard/webhooks" && url.search === "",
+      );
+      await expect(row, `focus back on the row after ${close}`).toBeFocused();
+    }
+
+    // Closed means closed: nothing in the URL brings the drawer back.
+    await page.reload();
+    await expect(row).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+  });
+
+  test("Back closes a drawer opened from the feed, by keyboard, and focus returns to its row (#1261)", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/webhooks");
+    const row = page.getByRole("row", { name: /^Inspect / }).first();
+    const id = await rowEventId(row);
+    const dialog = page.getByRole("dialog");
+
+    await focusByTab(page, row);
+    await page.keyboard.press("Enter");
+    await expect(dialog).toContainText(id);
+    await expect(
+      dialog.getByRole("button", { name: "Close event details" }),
+    ).toBeFocused();
+
+    await page.goBack();
+    await expect(dialog).toBeHidden();
+    await expectSameDocumentURL(
+      page,
+      (url) => url.pathname === "/dashboard/webhooks" && url.search === "",
+    );
+    await expect(row).toBeFocused();
+  });
+
+  test("a delivery opened from the sidebar's Activity on this page closes by popping its own history entry (#1261)", async ({
+    page,
+    request,
+  }) => {
+    // A delivery of this test's own, so it is the newest Activity item.
+    const eventId = `WH-E2E-1261-SIDEBAR-${Date.now()}`;
+    await deliverSigned(request, eventId);
+    await page.goto("/dashboard/customers");
+    await page.goto("/dashboard/webhooks");
+
+    // A next/link to ?event= on the page it is already on: a same-document
+    // navigation that pushed its own entry, as a feed row does.
+    await page
+      .getByRole("list", { name: "Recent activity" })
+      .getByRole("link", { name: new RegExp(`CAP-${eventId}`) })
+      .click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(eventId);
+    await expectSameDocumentURL(
+      page,
+      (url) => url.searchParams.get("event") === eventId,
+    );
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expectSameDocumentURL(
+      page,
+      (url) => url.pathname === "/dashboard/webhooks" && url.search === "",
+    );
+
+    // Closing popped that entry, so one Back is the page before, not a
+    // second copy of the feed.
+    await page.goBack();
+    await waitForSoftNavigation(
+      page,
+      (url) => url.pathname === "/dashboard/customers",
+    );
+  });
+
+  test("boundary: a drawer landed on by link closes in place, and Back then leaves the page (#1261)", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/customers");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(SAMPLE_EVENTS.captureCompleted);
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expectSameDocumentURL(
+      page,
+      (url) => url.pathname === "/dashboard/webhooks" && url.search === "",
+    );
+
+    // The landed URL was replaced, not pushed over: one Back is the page
+    // before, with no drawer reopening on the way.
+    await page.goBack();
+    await waitForSoftNavigation(
+      page,
+      (url) => url.pathname === "/dashboard/customers",
+    );
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
+  test("boundary: an unknown ?event= still says it could not be loaded, and closing clears it (#1261)", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/webhooks?event=WH-NEVER-STORED-1261");
+    const dialog = page.getByRole("dialog", { name: "Webhook event details" });
+    await expect(dialog).toContainText("This event could not be loaded");
+
+    await dialog.getByRole("button", { name: "Close event details" }).click();
+    await expect(dialog).toBeHidden();
+    await expectSameDocumentURL(
+      page,
+      (url) => url.pathname === "/dashboard/webhooks" && url.search === "",
+    );
+  });
+
+  test("boundary: a Health-filtered feed keeps its page and filter through open and close (#1261)", async ({
+    page,
+    request,
+  }) => {
+    const eventId = `WH-E2E-1261-${Date.now()}`;
+    await deliverSigned(request, eventId);
+    const now = Date.now();
+    const filter = {
+      page: "1",
+      health: "forward-policy:allowed",
+      from: new Date(now - 60 * 60_000).toISOString(),
+      to: new Date(now + 60 * 60_000).toISOString(),
+    };
+    const keepsFilter = (url: URL) =>
+      Object.entries(filter).every(
+        ([key, value]) => url.searchParams.get(key) === value,
+      );
+
+    await page.goto(
+      `/dashboard/webhooks?${new URLSearchParams(filter).toString()}`,
+    );
+    const row = page.getByRole("row", {
+      name: new RegExp(`event ${eventId}$`),
+    });
+    await row.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(eventId);
+    await expectSameDocumentURL(
+      page,
+      (url) => keepsFilter(url) && url.searchParams.get("event") === eventId,
+    );
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expectSameDocumentURL(
+      page,
+      (url) => keepsFilter(url) && !url.searchParams.has("event"),
+    );
+    await expect(row).toBeVisible();
+  });
+
+  test("Copy link puts the delivery's absolute ?event= URL on the clipboard, and it opens that delivery (#1261)", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
+    const dialog = page.getByRole("dialog");
+    const copy = dialog.getByRole("button", {
+      name: "Copy link to this event",
+    });
+    // Reachable from the keyboard, and it announces what happened.
+    await focusByTab(page, copy);
+    await page.keyboard.press("Enter");
+    await expect(
+      dialog.getByRole("button", { name: "Copied", exact: true }),
+    ).toBeVisible();
+
+    const clip = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clip).toBe(
+      new URL(
+        `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+        page.url(),
+      ).href,
+    );
+
+    await page.goto("/dashboard/webhooks");
+    await page.goto(clip);
+    await expect(page.getByRole("dialog")).toContainText(
+      SAMPLE_CAPTURES.chenCaptured,
+    );
   });
 
   test("the seeded failing delivery shows the handler's answer, not an error line (#1220)", async ({

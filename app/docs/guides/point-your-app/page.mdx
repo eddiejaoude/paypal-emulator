@@ -1,0 +1,164 @@
+import { SnippetCard } from "@/components/ui/snippet-card";
+import { POINT_YOUR_APP_SNIPPETS as SNIPPETS } from "@/components/docs/point-your-app-snippets";
+
+# Point your app at it
+
+Your app talks to PayPal Emulator the way it talks to PayPal: it exchanges a client id and secret for a token at `POST /v1/oauth2/token`, then sends that token as a bearer on every call ([PayPal's authentication guide](https://developer.paypal.com/api/rest/authentication/)). Only two things change: the base URL, and offline, the credentials. This page shows that change for each stack, and how to check it took.
+
+Every snippet here is the one the [Connect](/dashboard/connect) page shows, read from the same source, with PayPal Emulator on its default port 2999. Connect fills in the port PayPal Emulator is actually on.
+
+## The one rule
+
+Set three values in your app's environment:
+
+<div className="mt-4">
+  <SnippetCard
+    code={SNIPPETS.env}
+    label=".env (your app)"
+    lang="bash"
+    copyAriaLabel="Copy .env (your app)"
+  />
+</div>
+
+- **The base URL is the recording proxy**, `http://localhost:2999/api/paypal`. Offline it reaches the local emulator, and every call your app makes is recorded on [API Requests](/dashboard/requests). When you switch PayPal Emulator's API target to PayPal's sandbox, the same base URL forwards there instead, so your app's configuration does not change ([where your app's calls go](/docs/modes#where-your-apps-calls-go)).
+- **The credentials are `paypal-emulator-mock`**, offline. The emulator accepts any non-empty pair; that one is the pair PayPal Emulator documents, and `GET /api/paypal-emulator/wiring` answers it as `emulatorCredentials` ([Control API](/docs/control-api#read-the-wiring)).
+
+`http://localhost:2999/api/mock` reaches the emulator too, but nothing is recorded, and it answers only while the emulator is the API target.
+
+`npm run dev` prints these values once as PayPal Emulator starts, under `[paypal-emulator] Wire your app to PayPal Emulator:`, with the API target, the webhook forward target, the webhook id and certificate URL a handler verifies emulator deliveries with (`PAYPAL_WEBHOOK_ID=WH-MOCK-EP-EMULATOR` and the `PAYPAL-CERT-URL` they carry) and the MCP endpoint. On the sandbox target the credentials line says where to get your sandbox pair instead of printing one, and the webhook id line names the endpoint PayPal delivers to. `GET /api/paypal-emulator/wiring` answers the same values as JSON.
+
+**How to check it worked**, for every section below: open [API Requests](/dashboard/requests). Each call your app made is a row, tagged `emulator`, with its request and answer. If your call is not there, see [my app's calls do not appear on API Requests](/docs/guides/troubleshooting#my-apps-calls-do-not-appear-on-api-requests).
+
+## Node with PayPal's server SDK
+
+`@paypal/paypal-server-sdk` has no base URL setting: its environment is the sandbox or production, and each names PayPal's own host. Keep the client as you would write it for the sandbox:
+
+<div className="mt-4">
+  <SnippetCard
+    code={SNIPPETS.sdkClient}
+    label="lib/paypal.ts"
+    lang="ts"
+    copyAriaLabel="Copy lib/paypal.ts"
+  />
+</div>
+
+Then save this preload in your app's root folder. It sends calls to PayPal's two sandbox API hosts to `PAYPAL_API_BASE` instead and leaves every other host alone, and it changes nothing when `PAYPAL_API_BASE` itself names a PayPal host:
+
+<div className="mt-4">
+  <SnippetCard
+    code={SNIPPETS.sdkPreload}
+    label="paypal-emulator-redirect.mjs"
+    lang="ts"
+    copyAriaLabel="Copy paypal-emulator-redirect.mjs"
+  />
+</div>
+
+Start your app with it. It needs Node 20.6 or later:
+
+<div className="mt-4">
+  <SnippetCard
+    code={SNIPPETS.sdkRun}
+    label="terminal"
+    lang="bash"
+    copyAriaLabel="Copy the command that starts your app with the preload"
+  />
+</div>
+
+**Check:** your app's log shows `[paypal-emulator-redirect] PayPal sandbox API calls go to http://localhost:2999/api/paypal` once per Node process, and the SDK's calls are on API Requests. [How the preload works](/docs/examples/paypal-v6-sample#how-the-preload-works) says what it wraps, and the [v6 web SDK sample](/docs/examples/paypal-v6-sample) runs PayPal's own sample this way with no edit to its code.
+
+## Node or any TypeScript runtime with fetch
+
+No SDK and no preload: one small client that reads `PAYPAL_API_BASE` and works unchanged against the emulator and PayPal's sandbox. It uses the global `fetch`, `Buffer` and `node:crypto`, so it runs on Node 18 or later and on runtimes that provide the same three:
+
+<div className="mt-4">
+  <SnippetCard
+    code={SNIPPETS.fetchClient}
+    label="lib/paypal-offline.ts"
+    lang="ts"
+    copyAriaLabel="Copy lib/paypal-offline.ts"
+  />
+</div>
+
+**Check:** call it once. On Node 24, the version PayPal Emulator pins, a TypeScript file runs directly:
+
+```ts
+// check-paypal.mts: run with node --env-file=.env check-paypal.mts
+import { createOrder } from "./lib/paypal-offline.ts";
+
+console.log(await createOrder("10.00"));
+```
+
+It prints the new order, an `ORD-` id with the status `CREATED`, and API Requests shows two rows: the token exchange and the order.
+
+## Next.js Server Action
+
+The fetch client above, called from a Server Action. Next.js loads `.env` itself, so nothing else is needed:
+
+<div className="mt-4">
+  <SnippetCard
+    code={SNIPPETS.serverAction}
+    label="app/checkout/actions.ts"
+    lang="ts"
+    copyAriaLabel="Copy app/checkout/actions.ts"
+  />
+</div>
+
+**Check:** call `startCheckout("10.00")` from a form or a button, and the order is on API Requests and on [Payments](/dashboard/payments). Capturing it with `finishCheckout` fires `PAYMENT.CAPTURE.COMPLETED` at your webhook handler, which [test your webhook handler](/docs/guides/test-your-webhook-handler) sets up. The [Next.js checkout example](/docs/examples/nextjs-checkout) is a whole storefront built this way.
+
+## Python with paypal-server-sdk
+
+PayPal's Python server SDK has no base URL option either, but its host table is a public class setting. One assignment before you build the client points the token exchange and every API call at `PAYPAL_API_BASE`:
+
+<div className="mt-4">
+  <SnippetCard
+    code={SNIPPETS.python}
+    label="app.py"
+    lang="python"
+    copyAriaLabel="Copy app.py"
+  />
+</div>
+
+**Check:** it prints `201` and an order id that starts with `ORD-`, and the two calls are on API Requests. Checked against `paypal-server-sdk` 2.4.0.
+
+## PHP, Java and .NET
+
+PayPal's PHP, Java and .NET server SDKs keep their hosts in private code, with no setting and no public table to change, so **they cannot be pointed at PayPal Emulator**. Call the REST API with your language's own HTTP client instead, against `PAYPAL_API_BASE`. It is two requests, the same two the [curl](#curl) section sends:
+
+1. `POST {PAYPAL_API_BASE}/v1/oauth2/token`, with HTTP basic authentication (the client id as the user, the secret as the password) and the form body `grant_type=client_credentials`. Read `access_token` from the JSON answer.
+2. Every API call after that, such as `POST {PAYPAL_API_BASE}/v2/checkout/orders` with a JSON body, sends `Authorization: Bearer <access_token>`.
+
+Those are the requests the SDKs make for you against PayPal. **Check:** both calls are on API Requests.
+
+## curl
+
+The token exchange and one order, from a terminal, reading the `.env` above. It needs `curl` and `jq`, and it stops with a message naming the value to use when `PAYPAL_API_BASE` is not set, so it never sends `paypal-emulator-mock` to PayPal:
+
+<div className="mt-4">
+  <SnippetCard
+    code={SNIPPETS.http}
+    label="terminal"
+    lang="bash"
+    copyAriaLabel="Copy the curl recipe"
+  />
+</div>
+
+**Check:** the last line reads `HTTP 201`, above it is the order, and API Requests shows the token exchange and the order.
+
+## When you move to PayPal's sandbox
+
+The base URL stays. What changes:
+
+1. Add your sandbox app to PayPal Emulator with **+** in the header. PayPal Emulator checks the pair with PayPal, then stores it for its own calls (sync, the Health checks, the Test Lab).
+2. Switch PayPal Emulator's **API target** to PayPal's sandbox, at the foot of the sidebar. The recording proxy now forwards your app's calls to PayPal's sandbox and still records them.
+3. Put the same sandbox app's client id and secret in **your app's** environment, and restart it. The proxy passes your app's `Authorization` header to PayPal unchanged and never signs a call with the credentials PayPal Emulator stores, so `paypal-emulator-mock` now gets PayPal's `401 invalid_client` ([the proxy routes; it does not authenticate for you](/docs/modes#the-proxy-routes-it-does-not-authenticate-for-you)).
+
+<div className="mt-4">
+  <SnippetCard
+    code={SNIPPETS.sandboxEnv}
+    label=".env (your app)"
+    lang="bash"
+    copyAriaLabel="Copy the sandbox .env (your app)"
+  />
+</div>
+
+PayPal's `live` environment is refused at every step. PayPal Emulator will not start when live intent is declared (`PAYPAL_ENVIRONMENT=live`, or `PAYPAL_EMULATOR_ALLOW_LIVE` set to anything), the proxy forwards only to the emulator or the sandbox, and the preload never sends a call meant for a live host anywhere else. To test against production, point your app at PayPal directly; PayPal Emulator is not in that path.

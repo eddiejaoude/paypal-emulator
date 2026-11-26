@@ -252,7 +252,7 @@ function removeDbFiles(path: string): void {
 //
 // "Reset all data" copies the environment's file before it deletes anything
 // (#1258), so a reset run by a test suite or an agent against the wrong data
-// dir is recoverable by hand (README "Syncing your data").
+// dir is recoverable by hand (/docs/modes, "Restore a reset from its backup").
 
 /**
  * The stamp in a backup's name: the UTC instant in ISO 8601 basic format, to
@@ -806,6 +806,16 @@ export const OFFLINE_SEED_DECLINED_KEY = "offline_seed_declined";
 export const REQUESTS_SEEN_KEY = "requests_seen_at";
 
 /**
+ * When the developer's handler last fetched the webhook signing certificate
+ * over HTTP (`GET /v1/notifications/certs/{id}`, #1268): the evidence that
+ * it verifies deliveries itself, by PayPal's self-verification method.
+ * Written by handleGetWebhookCert and read through lib/webhook-store.ts.
+ * Per database like the watermarks above, and unlike them deleted by the
+ * reset, because it is a fact about the data the reset deletes.
+ */
+export const WEBHOOK_CERT_FETCHED_KEY = "webhook_cert_fetched_at";
+
+/**
  * How far the resource-link recovery pass has read.
  *
  * Not a user-visible watermark like the two above: it exists so the pass that
@@ -950,7 +960,18 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- all read attempts, never load a handler's body. An attempt with no
         -- key (a transport error, or one recorded before this column) has
         -- no answer to show.
-        attempt_responses TEXT NOT NULL DEFAULT '{}'
+        attempt_responses TEXT NOT NULL DEFAULT '{}',
+        -- What the developer's HANDLER did about this delivery's signature
+        -- (HandlerVerificationState in lib/webhook-policy.ts, #1268):
+        -- 'verified' or 'failed' from its verify-webhook-signature call,
+        -- 'self-verified' from a certificate fetch while the delivery was
+        -- in flight. NULL when nothing was seen. Never written by the
+        -- insert paths, so a re-upsert leaves it alone. _at is when PayPal
+        -- Emulator saw it; _reason is the VerificationFailureReason of a
+        -- 'failed' the emulator could explain, NULL otherwise.
+        handler_verification TEXT,
+        handler_verification_at TEXT,
+        handler_verification_reason TEXT
       )`,
       `CREATE INDEX IF NOT EXISTS idx_we_received_at ON webhook_events (received_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_we_type        ON webhook_events (type)`,
@@ -1758,6 +1779,17 @@ export async function ensureSchema(db: Client): Promise<void> {
   await addColumn(
     `ALTER TABLE webhook_events ADD COLUMN attempt_responses TEXT NOT NULL DEFAULT '{}'`,
   );
+  // Never backfilled: what a handler did before this build was not watched,
+  // so every existing row reads "nothing seen" (#1268).
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN handler_verification TEXT`,
+  );
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN handler_verification_at TEXT`,
+  );
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN handler_verification_reason TEXT`,
+  );
 
   // The activity watermark starts at the moment this file first opens under
   // a build that has the column, so nothing already stored counts as unseen:
@@ -1990,6 +2022,10 @@ const TIMESTAMP_TABLES = [
   },
   { table: "subscribers", key: "id", columns: ["created_at", "first_seen_at"] },
   { table: "synced_plans", key: "id", columns: ["created_at"] },
+  // Products and webhook endpoints joined in #911: both lists order by
+  // `created_at` as TEXT too.
+  { table: "synced_products", key: "id", columns: ["created_at"] },
+  { table: "synced_webhook_endpoints", key: "id", columns: ["created_at"] },
 ] as const;
 
 /**

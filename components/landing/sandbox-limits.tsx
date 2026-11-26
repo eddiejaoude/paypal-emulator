@@ -17,7 +17,7 @@ import { IconExternal } from "@/components/ui/icons";
  *
  * PayPal Emulator's half is what already ships: emulator deliveries are signed
  * SHA256withRSA, the emulator's own verify-webhook-signature recomputes the
- * signature rather than answering SUCCESS (README, "Webhook signature
+ * signature rather than answering SUCCESS (/docs/webhooks, "Signature
  * verification: real, even offline"), and the webhook drawer's Retry forward
  * resends a delivery (components/dashboard/webhooks/payload-drawer.tsx).
  */

@@ -197,6 +197,28 @@ test.describe("Disputes page", () => {
     await expect(amount).toHaveCount(0);
   });
 
+  // #1218: a row opens the disputed payment, and a press on one of its own
+  // buttons stays that button's.
+  test("a row opens the disputed payment; its Offer button does not", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/disputes");
+    const row = page.locator(`tr[id="${SAMPLE_DISPUTES.needsResponse}"]`);
+    await expect(row).toHaveAttribute(
+      "aria-label",
+      `Open the payment disputed in ${SAMPLE_DISPUTES.needsResponse}`,
+    );
+
+    await row.getByRole("button", { name: "Offer", exact: true }).click();
+    await expect(row.getByLabel("Offer amount")).toBeVisible();
+    await expect(page).toHaveURL("/dashboard/disputes");
+    await page.keyboard.press("Escape");
+
+    // The reason cell is plain text, so a click there is the row's.
+    await row.locator("td").nth(2).click();
+    await waitForSoftNavigation(page, /\/dashboard\/payments\/[^/?#]+$/);
+  });
+
   test("simulate form opens a dispute; accept-claim resolves it from the row", async ({
     page,
     request,
@@ -685,7 +707,7 @@ test.describe("Disputes list paging", () => {
 
     // The pager is the last stop on the page, so the walk to it is backwards
     // from the end rather than forwards through 100 rows.
-    const next = pager.getByRole("link", { name: "Next →" });
+    const next = pager.getByRole("link", { name: "Next", exact: true });
     for (let presses = 0; presses < 5; presses += 1) {
       if (await next.evaluate((node) => node === document.activeElement)) {
         break;

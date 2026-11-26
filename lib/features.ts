@@ -104,6 +104,13 @@ export const FEATURES: Feature[] = [
     area: "The offline emulator",
   },
   {
+    title: "Log in with PayPal (mock provider)",
+    summary:
+      "A local consent page at /connect, the authorization_code exchange and both Identity v1 user-info paths sign a synthetic identity into your app through any OAuth 2.0 library, offline, with state and PKCE optional per request.",
+    href: "/docs/log-in-with-paypal",
+    area: "The offline emulator",
+  },
+  {
     title: "Idempotent POSTs",
     summary:
       "A repeated POST or PATCH carrying the same PayPal-Request-Id is not run again: the reply is the resource as it stands now rather than a second one, flagged with x-paypal-emulator-idempotent-replay.",
@@ -112,7 +119,7 @@ export const FEATURES: Feature[] = [
     landing: {
       order: 9,
       title: "Idempotency, disputes & more",
-      desc: "PayPal-Request-Id honored like production, authorize → capture → void, a disputes surface, and a dashboard over all of it, synced into local SQLite.",
+      desc: "PayPal-Request-Id honored like production, the authorize, capture and void flow, a disputes surface, and a dashboard over all of it, synced into local SQLite.",
       href: "/docs",
     },
   },
@@ -491,7 +498,7 @@ export const FEATURES: Feature[] = [
   {
     title: "MCP server",
     summary:
-      "An off-by-default Model Context Protocol endpoint at /api/mcp that lets an AI agent drive the same tools you drive (sync, set_mode, start_tunnel, order and subscription actions) and read back what your integration did.",
+      "An off-by-default Model Context Protocol endpoint at /api/mcp, turned on from the toolbar or with PAYPAL_EMULATOR_MCP=1, that lets an AI agent drive the same tools you drive (sync, set_mode, start_tunnel, order and subscription actions, and offline the buyer's approve and cancel steps) and read back what your integration did.",
     href: "/docs/mcp",
     area: "Tooling & automation",
   },
@@ -526,7 +533,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Saved API workflows",
     summary:
-      "Save a PayPal lifecycle as ordered requests, built from recorded calls or Explorer drafts, with {{variable}} values extracted from one answer for the next request, assertions on status, fields, response schema, latency and webhooks, a pause for buyer approval, and a retry from the first failure that resends each step's PayPal-Request-Id. Runs go through the recording proxy to the emulator or the sandbox, never live PayPal, and a run offline says which steps have only emulator evidence behind them.",
+      "Save a PayPal lifecycle as ordered requests, built from recorded calls or Explorer drafts, with {{variable}} values extracted from one answer for the next request, assertions on status, fields, response schema, latency and webhooks, a pause for buyer approval, and a retry from the first failure that resends each step's PayPal-Request-Id. Runs go through the recording proxy to the emulator or the sandbox, never live PayPal, and a run offline says which steps have only emulator evidence behind them. Each workflow's page shows the curl step that runs it in your own CI.",
     href: "/docs/workflows",
     area: "Tooling & automation",
   },
@@ -607,6 +614,13 @@ export const FEATURES: Feature[] = [
     summary:
       "Reach PayPal Emulator from the Android emulator, an iOS simulator, a device on your LAN, another container or a GitHub Actions job, through a loopback route or a host name you list in PAYPAL_EMULATOR_TRUSTED_HOSTS, which widens the Host check and nothing else.",
     href: "/docs/mobile",
+    area: "Environments & operations",
+  },
+  {
+    title: "Configuration reference",
+    summary:
+      "Every environment variable PayPal Emulator reads is a row on one page: what it does, its default, and whether it belongs in .env.local or the shell of the command that reads it. Startup names any PAYPAL_EMULATOR_* variable it does not read, so a misspelled one does not go unnoticed.",
+    href: "/docs/configuration",
     area: "Environments & operations",
   },
   {

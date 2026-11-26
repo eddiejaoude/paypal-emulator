@@ -23,6 +23,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import {
   advanceSubscriptionTo,
   cancelSubscriber,
+  expireSubscription,
   reviseSubscriber,
   type ReviseSubscriberResult,
   type SubscriberActionResult,
@@ -412,5 +413,145 @@ describe("the Advance to date… picker", () => {
         screen.getByRole("button", { name: /Simulate/ }),
       ),
     );
+  });
+});
+
+/**
+ * Expire term is terminal like Cancel subscription (the subscription becomes
+ * EXPIRED and cannot be reactivated), so it asks first, in the same row
+ * confirm (#975): the question, Keep focused, Yes, expire. Keep and Escape
+ * hand focus back to the Simulate button the item came from.
+ */
+describe("Expire term asks first (#975)", () => {
+  let layout: { mockRestore: () => void };
+  beforeEach(() => {
+    layout = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ x: 600, y: 100, width: 80 }));
+  });
+  afterEach(() => layout.mockRestore());
+
+  const QUESTION =
+    "Expire the term? The subscription ends and cannot be reactivated.";
+
+  async function askToExpire(user: UserEvent): Promise<HTMLElement> {
+    await user.click(screen.getByRole("button", { name: /Simulate/ }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Expire term/ }),
+    );
+    return screen.findByText(QUESTION);
+  }
+
+  it("happy path: the question opens with Keep focused, and nothing expires yet", async () => {
+    const user = userEvent.setup();
+    render(row());
+
+    const question = await askToExpire(user);
+
+    const keep = screen.getByRole("button", { name: "Keep" });
+    await waitFor(() => expect(document.activeElement).toBe(keep));
+    for (const name of ["Keep", "Yes, expire"]) {
+      expect(
+        screen.getByRole("button", { name }).getAttribute("aria-describedby"),
+      ).toBe(question.id);
+    }
+    expect(expireSubscription).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Escape", (user: UserEvent) => user.keyboard("{Escape}")],
+    [
+      "Keep",
+      (user: UserEvent) =>
+        user.click(screen.getByRole("button", { name: "Keep" })),
+    ],
+  ])(
+    "boundary: %s backs out, expires nothing and returns focus to Simulate",
+    async (_name, dismiss) => {
+      const user = userEvent.setup();
+      render(row());
+      await askToExpire(user);
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("button", { name: "Keep" }),
+        ),
+      );
+
+      await dismiss(user);
+
+      expect(screen.queryByText(QUESTION)).toBeNull();
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("button", { name: /Simulate/ }),
+        ),
+      );
+      expect(expireSubscription).not.toHaveBeenCalled();
+    },
+  );
+
+  it("happy path: Yes, expire ends the term, reports it, and lands on the status", async () => {
+    vi.mocked(expireSubscription).mockResolvedValueOnce({
+      success: true,
+      firedEvent: "BILLING.SUBSCRIPTION.EXPIRED",
+    });
+    const user = userEvent.setup();
+    const view = render(row());
+    await askToExpire(user);
+
+    await user.click(screen.getByRole("button", { name: "Yes, expire" }));
+
+    expect(expireSubscription).toHaveBeenCalledExactlyOnceWith("I-FOCUS");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("status", { name: "Action updates" }).textContent,
+      ).toContain("Term expired"),
+    );
+    await act(async () => {
+      view.rerender(row({ status: "EXPIRED" }));
+    });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByText("expired")),
+    );
+  });
+
+  it("boundary: a refused expiry reports it and keeps the question, with the row usable", async () => {
+    vi.mocked(expireSubscription).mockResolvedValueOnce({
+      success: false,
+      error: "PayPal Emulator could not expire I-FOCUS.",
+    });
+    const user = userEvent.setup();
+    render(row());
+    await askToExpire(user);
+
+    await user.click(screen.getByRole("button", { name: "Yes, expire" }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("alert", { name: "Action errors" }).textContent,
+      ).toContain("PayPal Emulator could not expire I-FOCUS."),
+    );
+    expect(screen.getByText(QUESTION)).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Yes, expire" })
+          .matches(":disabled"),
+      ).toBe(false),
+    );
+  });
+
+  it("leaves Cancel subscription asking as before", async () => {
+    const user = userEvent.setup();
+    render(row());
+
+    await user.click(
+      screen.getByRole("button", { name: "Cancel subscription" }),
+    );
+
+    expect(
+      screen.getByText("Cancel this subscription? It cannot be undone."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Yes, cancel" })).toBeTruthy();
+    expect(cancelSubscriber).not.toHaveBeenCalled();
   });
 });

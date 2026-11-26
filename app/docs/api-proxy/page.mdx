@@ -23,13 +23,17 @@ Every call lands on the **API Requests** page, newest first, 100 to a page: **Ne
 - **PayPal's `debug_id`**, pulled from the response header or body
 - **The `PayPal-Request-Id` you sent**, when you sent one, stored as a field of its own so the attempt and its retries can be listed together
 - Expandable request/response bodies, pretty-printed, with copy buttons
-- **Response headers** that drive rate-limit, idempotency and cassette debugging, when the answer carried them: `content-type`, `paypal-debug-id`, `retry-after`, `x-paypal-emulator-idempotent-replay`, `x-paypal-emulator-cassette`, `x-paypal-emulator-cassette-unreadable` and `x-paypal-emulator-verified-by`. They are the headers the proxy already passes back to your app, so recording them changes nothing on the wire. A call logged before PayPal Emulator stored them says so instead.
+- **Response headers** that drive rate-limit, idempotency, cassette and webhook verification debugging, when the answer carried them: `content-type`, `paypal-debug-id`, `retry-after`, `x-paypal-emulator-idempotent-replay`, `x-paypal-emulator-cassette`, `x-paypal-emulator-cassette-unreadable`, `x-paypal-emulator-verified-by` and `x-paypal-emulator-verification-reason`. They are the headers the proxy already passes back to your app, so recording them changes nothing on the wire. A call logged before PayPal Emulator stored them says so instead. A row whose `verify-webhook-signature` call answered `FAILURE` also says why in a sentence above its response body (see [why FAILURE](/docs/webhooks#why-failure-the-reason-header)).
 - A **Correlation** panel under each expanded row: the request id, and every PayPal resource the call named
 - **Which of your clients sent the call**, from the `User-Agent` your app sent, masked like a body and cut at 256 characters, and **which merchant it meant to act for**, from a `PayPal-Auth-Assertion`: the `payer_id` or `email` the assertion names, its issuer, and whether it was signed. Both are shown in the Correlation panel and neither is forwarded. A call PayPal Emulator sends itself shows neither (see [forwarded headers](#forwarded-headers))
 
+Bodies cross as bytes, so a binary payload (a QR code PNG, dispute evidence) reaches PayPal intact and is recorded as a placeholder rather than mangled.
+
+The dashboard treats those records as live evidence rather than decorative motion. Typed transfer pulses distinguish outbound API calls, inbound webhooks, and sync results; newly arrived rows receive one restrained highlight, while the first render stays still. Expanding an API Request reveals its request, target, response, and correlations as one trace. The same feedback becomes a static tint when the operating system requests reduced motion.
+
 ### Calls PayPal Emulator sends itself
 
-Some calls on the page are not your app's. The [API Explorer](/docs/api-explorer), **Replay**, a [workflow](/docs/workflows) run, a Test Lab scenario and the bundled [example store](/docs/examples/nextjs-checkout) all go through the same proxy, so they are recorded the same way, and each one names itself with an `x-paypal-emulator-origin` header. The proxy stores that name beside the call and never forwards the header to PayPal. The row's Correlation panel then says which part of PayPal Emulator sent it.
+Some calls on the page are not your app's. The [API Explorer](/docs/api-explorer), **Replay**, a [workflow](/docs/workflows) run, a Test Lab scenario and the bundled [example store](/docs/examples/nextjs-checkout) all go through the same proxy, so they are recorded the same way, and each one names itself with an `x-paypal-emulator-origin` header. The proxy stores that name beside the call and never forwards the header to PayPal. It does pass it on to the emulator, which is PayPal Emulator itself, so a `verify-webhook-signature` call one of them sends never [marks a delivery as verified by your handler](/docs/webhooks#which-deliveries-your-handler-verified). The row's Correlation panel then says which part of PayPal Emulator sent it.
 
 A call PayPal Emulator sent is left out of everything that describes your app: the API card under **Integration behavior** on the Health page, the calls each of its counts links to, and the **Connect your app** step on the Overview's first session card. A failed one gets its own group in [Recurring errors](#recurring-errors), named after the part of PayPal Emulator that sent it, so it is never merged with the same failure from your app. A call recorded before PayPal Emulator stored this name has none, and is counted as your app's, as it always was.
 
@@ -53,7 +57,7 @@ The filters live in the URL, so a filtered investigation survives a refresh and 
 
 ### Following a call to a payment, and back
 
-Expand a row and the Correlation panel lists each order, authorization, capture, refund, subscription or reported transaction the call named, and says where the id was found: in the request path, or in the response body. Every entry links to the other calls that named the same id, and an order or a reported transaction also links straight to its timeline on the Payments page, where PayPal Emulator holds one stored record for that id as that kind. A payment's own page carries the same link the other way round, under **Recorded API calls**: the newest calls that named that id, and a link to all of them.
+Expand a row and the Correlation panel lists each order, authorization, capture, refund, subscription or reported transaction the call named, and says where the id was found: in the request path, or in the response body. Every entry links to the other calls that named the same id, and an order or a reported transaction also links straight to its timeline on the Payments page, where PayPal Emulator holds one stored record for that id as that kind. A payment's own page carries the same link the other way round, on its **Logs** tab (`?tab=logs`) under **Recorded API calls**: the newest calls that named that id, and a link to all of them. The invoice and payout pages have the same tab.
 
 Two filters on the API Requests page do the same job from a URL:
 
@@ -192,14 +196,16 @@ The log answers "what happened". A **cassette** goes further: record a sandbox s
 
 Your `Authorization` header is **forwarded but never stored**: recorded headers show `Bearer ••••••••`. Bodies are truncated at ingest (10 KB requests / 20 KB responses), only the most recent 500 requests are kept, and a factory reset wipes the log. A `PayPal-Auth-Assertion` token is never stored either: only its `iss`, `payer_id`, `email` and `alg` claims, and whether it was signed, are kept.
 
+Anything credential-bearing in a body is masked the same way before it is stored: a minted `access_token`, a `client_secret`, a raw card number.
+
 ## Forwarded headers
 
 Request: `authorization`, `content-type`, `accept`, `prefer`, `paypal-request-id`, `paypal-partner-attribution-id`, `paypal-mock-response`.
-Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-paypal-emulator-idempotent-replay`.
+Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-paypal-emulator-idempotent-replay`, `x-paypal-emulator-verification-reason`.
 
 `User-Agent` and `PayPal-Auth-Assertion` are recorded but not forwarded. The target therefore answers a call that carried an assertion as the account that owns the access token, not as the merchant the assertion names, and the call's Correlation panel says so.
 
-Every answer the proxy gives also carries `x-paypal-emulator-log-id`, the id of the row it recorded for that call. `/dashboard/requests?log=<id>` opens exactly that row, which is how a [workflow](/docs/workflows) run links each step to the call it made.
+Every answer the proxy gives also carries `x-paypal-emulator-log-id`, the id of the row it recorded for that call. `/dashboard/requests?log=<id>` opens exactly that row, expanded with its response, which is how a [workflow](/docs/workflows) run links each step to the call it made. **Copy link** in an open row copies that URL. Expanding a row by hand leaves the address bar alone, because `?log=` narrows the list to that one call.
 
 Like everything in PayPal Emulator, the proxy only answers requests addressed to localhost or a host in `PAYPAL_EMULATOR_TRUSTED_HOSTS`. The host gate gives two answers to anything else: a request that came through the Cloudflare tunnel gets an empty 404, and any other Host that is neither localhost nor trusted (a phone, a container, the Android emulator's `10.0.2.2`) gets `403 PAYPAL_EMULATOR_FORBIDDEN_HOST` with a message saying how to reach PayPal Emulator instead ([Phones, simulators and CI](/docs/mobile)). A request carrying a non-loopback `Origin` header (i.e. one a browser page sent) gets `403 PAYPAL_EMULATOR_FORBIDDEN_ORIGIN`, whatever its Host. Server-side callers send no `Origin`, so they are unaffected.
 

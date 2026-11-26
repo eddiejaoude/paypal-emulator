@@ -15,7 +15,7 @@
  * The keyboard half is the same press. Enter and Space on a focused button
  * both dispatch a click, so it bubbles to the row exactly as the mouse's
  * does, and `useRovingRow` only opens the row for keys the row itself
- * received (components/ui/roving-rows.tsx:156-173). One guard covers all
+ * received (components/ui/roving-rows.tsx:172-189). One guard covers all
  * three; all three are pinned here because the issue was reported for mouse
  * and keyboard both.
  *
@@ -95,7 +95,7 @@ const PRESSES: Array<[InvoiceStatus, string, typeof sendInvoiceAction]> = [
 /**
  * Both keys that activate a control, because they do not travel the same
  * path. Enter fires the click on keydown, Space fires it on keyup, and the
- * row's own handler opens on either (components/ui/roving-rows.tsx:167). So
+ * row's own handler opens on either (components/ui/roving-rows.tsx:183). So
  * Space is where a regression in the row's `e.target !== e.currentTarget`
  * rule would surface first: the row would open on the keyup the button was
  * about to act on.

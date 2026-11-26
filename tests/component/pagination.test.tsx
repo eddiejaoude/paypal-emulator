@@ -8,16 +8,18 @@
  * before the component project existed.
  */
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { Pagination } from "@/components/ui/pagination";
 
 const PAGES = { pageSize: 10, total: 60, basePath: "/dashboard/payments" };
 
-/** The Prev/Next targets, as a reader of the DOM sees them. */
+/** The Previous/Next targets, as a reader of the DOM sees them. */
 function pagerHrefs() {
   return {
-    prev: screen.queryByRole("link", { name: "← Prev" })?.getAttribute("href"),
-    next: screen.queryByRole("link", { name: "Next →" })?.getAttribute("href"),
+    prev: screen
+      .queryByRole("link", { name: "Previous" })
+      ?.getAttribute("href"),
+    next: screen.queryByRole("link", { name: "Next" })?.getAttribute("href"),
   };
 }
 
@@ -41,9 +43,9 @@ describe("Pagination", () => {
 
     expect(screen.getByText("1 to 10 of 60 orders")).toBeTruthy();
     expect(screen.getByText("Page 1 of 6")).toBeTruthy();
-    // Prev is a span, not a link, so there is nothing to follow backwards.
+    // Previous is a span, not a link, so there is nothing to follow backwards.
     expect(pagerHrefs().prev).toBeUndefined();
-    expect(screen.getByText("← Prev").getAttribute("aria-disabled")).toBe(
+    expect(screen.getByText("Previous").getAttribute("aria-disabled")).toBe(
       "true",
     );
     expect(pagerHrefs().next).toBe("/dashboard/payments?page=2");
@@ -66,9 +68,7 @@ describe("Pagination", () => {
     expect(screen.getByText("Page 6 of 6")).toBeTruthy();
     expect(pagerHrefs().prev).toBe("/dashboard/payments?page=5");
     expect(pagerHrefs().next).toBeUndefined();
-    expect(screen.getByText("Next →").getAttribute("aria-disabled")).toBe(
-      "true",
-    );
+    expect(screen.getByText("Next").getAttribute("aria-disabled")).toBe("true");
   });
 
   it("still names the range on the last real page", () => {
@@ -90,7 +90,7 @@ describe("Pagination", () => {
     );
 
     expect(screen.getByText("0 orders")).toBeTruthy();
-    expect(screen.queryByText("← Prev")).toBeNull();
+    expect(screen.queryByText("Previous")).toBeNull();
     expect(screen.queryByText(/^Page /)).toBeNull();
   });
 
@@ -124,4 +124,42 @@ describe("Pagination", () => {
       screen.getByText("1 to 10 of 60 orders · filtered by status"),
     ).toBeTruthy();
   });
+
+  // The arrows are drawn, not read (#866): a screen reader used to say
+  // "left arrow Prev" and "Next right arrow". Each control is named by its
+  // word alone, whichever end of the range the page is at, and a disabled
+  // end is a plain span, so it is never offered as a link.
+  it.each<[string, number, { prev: boolean; next: boolean }]>([
+    ["the first page (Previous disabled)", 1, { prev: false, next: true }],
+    ["a middle page", 3, { prev: true, next: true }],
+    ["the last page (Next disabled)", 6, { prev: true, next: false }],
+  ])(
+    "names the controls Previous and Next with no arrow on %s",
+    (_name, page, live) => {
+      render(<Pagination page={page} label="orders" {...PAGES} />);
+
+      const nav = screen.getByRole("navigation", { name: "orders pagination" });
+      // Exact names: "Previous", never "← Prev" or "left arrow Previous".
+      expect(
+        within(nav).queryByRole("link", { name: "Previous" }) !== null,
+      ).toBe(live.prev);
+      expect(within(nav).queryByRole("link", { name: "Next" }) !== null).toBe(
+        live.next,
+      );
+      expect(within(nav).queryAllByRole("link")).toHaveLength(
+        Number(live.prev) + Number(live.next),
+      );
+      for (const [word, enabled] of [
+        ["Previous", live.prev],
+        ["Next", live.next],
+      ] as const) {
+        const control = within(nav).getByText(word);
+        expect(control.getAttribute("aria-disabled")).toBe(
+          enabled ? null : "true",
+        );
+        // The glyph is still on screen, just out of the accessible name.
+        expect(control.textContent).toMatch(/[←→]/);
+      }
+    },
+  );
 });

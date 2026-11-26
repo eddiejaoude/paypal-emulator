@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/card";
 import { TargetIndicator } from "@/components/dashboard/target-indicator";
 import { DefinitionEditor } from "@/components/dashboard/workflows/definition-editor";
 import { RunWorkflowButton } from "@/components/dashboard/workflows/run-controls";
+import { RunInCiCard } from "@/components/dashboard/workflows/run-in-ci-card";
 import {
   RunView,
   StepOutline,
@@ -15,7 +16,11 @@ import { fmtDateTimeMedium } from "@/lib/format";
 import { resolveTestLabMode } from "@/lib/test-lab";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 import { workflowText } from "@/lib/workflow";
-import { matrixCapability, parityNote } from "@/lib/workflow-runner";
+import {
+  headlessRefusal,
+  matrixCapability,
+  parityNote,
+} from "@/lib/workflow-runner";
 import { getRun, getWorkflow, listRuns } from "@/lib/workflow-store";
 
 export const metadata: Metadata = { title: "Workflow" };
@@ -26,7 +31,8 @@ interface PageProps {
 }
 
 /**
- * One saved workflow (#361): run it, read a run, and edit the definition.
+ * One saved workflow (#361): run it, read a run, edit the definition, and
+ * see how to run it in CI (#1254).
  *
  * `?run=<id>` shows that run; without it the page shows this mode's newest.
  * A run id this environment does not hold falls back to the newest rather
@@ -115,6 +121,11 @@ export default async function WorkflowPage({
           accepts it.
         </p>
       </Card>
+
+      <RunInCiCard
+        workflowId={workflow.id}
+        refusal={headlessRefusal(workflow)}
+      />
 
       {shown ? (
         <RunView run={shown} parity={parityNote(shown, matrixCapability)} />

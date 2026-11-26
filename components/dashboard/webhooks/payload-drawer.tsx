@@ -3,9 +3,10 @@
 /**
  * The payload drawer: the one place a full delivery body crosses to the
  * client. The feed ships payload-free summaries, so this owns fetching the
- * inspected event, its focus trap, the fixture download, and the two actions
- * a delivery can still be put through — retry the forward, or ask PayPal
- * about a held signature again.
+ * inspected event (unless a ?event= deep link already had the server read
+ * it), its focus trap, the fixture download, and the two actions a delivery
+ * can still be put through — retry the forward, or ask PayPal about a held
+ * signature again.
  */
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -22,8 +23,10 @@ import { AttemptTimeline } from "@/components/dashboard/webhooks/attempt-timelin
 import { EventMeta } from "@/components/dashboard/webhooks/event-meta";
 import { lockScroll, trapTabTarget } from "@/lib/focus-trap";
 import { useTimeout } from "@/lib/use-timeout";
+import { useHydrated } from "@/lib/use-hydrated";
 import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { SectionLabel } from "@/components/ui/section-label";
+import { webhookEventHref } from "@/lib/webhook-event-href";
 
 export type ResendState = "idle" | "pending" | "success" | "error";
 
@@ -37,17 +40,39 @@ const SENT_FAULT_REFUSAL =
 
 export function EventDrawer({
   eventId,
+  initialEvent,
   onClose,
   overrideActive,
 }: {
   eventId: string;
+  /**
+   * The event as the page read it on the server for a `?event=` deep link:
+   * `null` when the id names no event, `undefined` when the server read
+   * nothing (a row opened from the feed), which is the only case the drawer
+   * fetches on mount. A deep link that waited for a Server Action after
+   * hydration showed "Loading event…" for as long as that second round trip
+   * queued behind everything else the server was doing (#923).
+   */
+  initialEvent?: WebhookEvent | null;
   onClose: () => void;
   /** True when PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true is in force on the server. */
   overrideActive: boolean;
 }) {
   const router = useRouter();
-  const [event, setEvent] = useState<WebhookEvent | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [event, setEvent] = useState<WebhookEvent | null>(initialEvent ?? null);
+  const [loadFailed, setLoadFailed] = useState(initialEvent === null);
+  // Which id the server already answered for, so the mount fetch skips it.
+  // A ref, read once: the prop is a fresh object on every refresh of the
+  // page, and the drawer's own `load()` keeps the event current after that.
+  const seededId = useRef(initialEvent === undefined ? null : eventId);
+  // The server renders a seeded event in full, Retry forward and Re-verify
+  // included, but a press lands only once React has hydrated the drawer:
+  // before that its buttons have no handlers and its Escape listener (a
+  // mount effect) is not installed. The dialog publishes `data-hydrated` for
+  // the e2e suite to wait on before it acts, as the catalog Apply button does
+  // (#121). What the seed removes is the Server Action round trip after
+  // hydration, not hydration itself.
+  const hydrated = useHydrated();
   const [resendState, setResendState] = useState<ResendState>("idle");
   const [resendError, setResendError] = useState("");
   const [reverifyState, setReverifyState] = useState<ResendState>("idle");
@@ -91,12 +116,11 @@ export function EventDrawer({
   }, [eventId]);
 
   useEffect(() => {
-    // `load` only calls setState after an `await` (server-action round-trip),
-    // so there is no synchronous state update / cascading render here — this
-    // is a standard fetch-on-mount, same pattern as AppIndicator.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (seededId.current === eventId) return;
+    // A standard fetch-on-mount, same pattern as AppIndicator: `load` only
+    // calls setState after an `await` (server-action round-trip).
     void load();
-  }, [load]);
+  }, [eventId, load]);
 
   // Focus management: move focus into the dialog on open, trap Tab inside it,
   // pin the page behind it, and restore focus to the previously-focused
@@ -298,6 +322,7 @@ export function EventDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Webhook event details"
+          data-hydrated={hydrated ? "true" : "false"}
           className="webhook-drawer-enter fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
@@ -335,6 +360,7 @@ export function EventDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Webhook event details"
+          data-hydrated={hydrated ? "true" : "false"}
           className="webhook-drawer-enter fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
@@ -370,6 +396,7 @@ export function EventDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={`Webhook event ${event.type}`}
+        data-hydrated={hydrated ? "true" : "false"}
         className="webhook-drawer-enter fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
       >
         {/* Header */}
@@ -389,6 +416,13 @@ export function EventDrawer({
                 {event.id}
               </p>
               <CopyButton text={event.id} label="Copy event ID" />
+              {/* `event` is fetched on the client after mount, so this
+                  header never renders on the server and `window` is there. */}
+              <CopyButton
+                text={`${window.location.origin}${webhookEventHref(event.id)}`}
+                label="Copy link"
+                ariaLabel="Copy link to this event"
+              />
             </div>
           </div>
           <Button

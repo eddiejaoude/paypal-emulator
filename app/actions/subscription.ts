@@ -26,6 +26,7 @@ import {
   assertLocalRequest,
   fail,
   failThrown,
+  handlerAnswer,
   refreshDashboard,
   refuseInSnapshot,
 } from "@/app/actions/result";
@@ -139,7 +140,9 @@ const LIFECYCLE: Record<
  * One Subscriptions v1 write on the emulator, recorded as the POST it stands
  * in for (#1239): the handler is called in-process, so this is where the
  * write passes through. Online the same action goes through paypalRequest,
- * which records it there.
+ * which records it there. Callers wrap it in handlerAnswer, outside the
+ * recording, so the log keeps a throw's own message while the reader gets
+ * a reference (#1164).
  */
 function subscriptionCall(
   subscriptionId: string,
@@ -170,9 +173,11 @@ async function lifecycleAction(
       // Dogfood the emulator's own endpoint — same guards and webhooks a
       // developer's SDK call would hit, including the `reason` PayPal
       // requires on suspend and cancel (mirrors lib/paypal-api's defaults).
-      const res = await subscriptionCall(subscriptionId, action, {
-        reason: LIFECYCLE[action].reason,
-      });
+      const res = await handlerAnswer(() =>
+        subscriptionCall(subscriptionId, action, {
+          reason: LIFECYCLE[action].reason,
+        }),
+      );
       if (res.status !== 204) {
         return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
       }
@@ -216,9 +221,9 @@ export async function reviseSubscriber(
   if (frozen) return frozen;
   try {
     if (await isOffline()) {
-      const res = await subscriptionCall(subscriptionId, "revise", {
-        plan_id: planId,
-      });
+      const res = await handlerAnswer(() =>
+        subscriptionCall(subscriptionId, "revise", { plan_id: planId }),
+      );
       if (res.status !== 200) {
         return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
       }
@@ -260,11 +265,13 @@ export async function approveSubscriber(
     );
   }
   try {
-    const res = await handleEmulatorRequest(
-      "GET",
-      ["approve"],
-      {},
-      new URLSearchParams({ token: subscriptionId }),
+    const res = await handlerAnswer(() =>
+      handleEmulatorRequest(
+        "GET",
+        ["approve"],
+        {},
+        new URLSearchParams({ token: subscriptionId }),
+      ),
     );
     if (res.status !== 200) {
       return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));

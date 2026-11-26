@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { paintedContrast } from "./support/contrast";
-import { waitForRailHydrated } from "./support/nav-groups";
 import {
   waitForDashboardSkeleton,
+  waitForShellHydrated,
   waitForSoftNavigation,
 } from "./support/navigation";
 
@@ -57,7 +57,7 @@ test.describe("Folded rail sections", () => {
     page,
   }) => {
     await page.goto("/dashboard");
-    await waitForRailHydrated(page);
+    await waitForShellHydrated(page);
     const rail = page.locator("aside");
     const resources = rail.getByRole("button", { name: /^Resources/ });
     const observe = rail.getByRole("button", { name: /^Observe/ });
@@ -176,6 +176,41 @@ test.describe("Row cursor on a server-rendered table", () => {
       `/dashboard/customers/${encodeURIComponent(email)}`,
     );
   });
+
+  // #1218: the two lists the cheat sheet advertised j/k for and did not
+  // carry. Subscriptions rows open the subscription's page; Disputes rows
+  // open the disputed payment until a dispute has a page of its own.
+  for (const { path, label, opens } of [
+    {
+      path: "/dashboard/subscriptions",
+      label: "Open subscription ",
+      opens: /\/dashboard\/subscriptions\/I-[^/?#]+$/,
+    },
+    {
+      path: "/dashboard/disputes",
+      label: "Open the payment disputed in ",
+      opens: /\/dashboard\/payments\/[^/?#]+$/,
+    },
+  ]) {
+    test(`j, k and Enter walk and open the ${path} rows`, async ({ page }) => {
+      await page.goto(path);
+      const rows = page.locator(`tbody tr[aria-label^='${label}']`);
+      await expect(rows.first()).toBeVisible();
+      expect(await rows.count()).toBeGreaterThanOrEqual(2);
+      await expect(page.locator("tbody tr[tabindex='0']")).toHaveCount(1);
+
+      await expect(async () => {
+        await page.keyboard.press("j");
+        await expect(rows.nth(1)).toBeFocused({ timeout: 1_000 });
+      }).toPass({ timeout: 10_000 });
+      await page.keyboard.press("k");
+      await expect(rows.first()).toBeFocused();
+      await page.keyboard.press("j");
+      await expect(rows.nth(1)).toBeFocused();
+      await page.keyboard.press("Enter");
+      await waitForSoftNavigation(page, opens);
+    });
+  }
 });
 
 test.describe("The ignore rules", () => {

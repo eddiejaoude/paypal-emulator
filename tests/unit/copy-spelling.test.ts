@@ -58,18 +58,20 @@ function docFindings(file: string, source: string): Finding[] {
 }
 
 /**
- * The Markdown files tracked in the repository root (#744), read through
- * `git ls-files` so a developer's untracked notes beside them are not
- * audited, on the scrubbed environment so a hook's inherited `GIT_DIR` or
- * `GIT_INDEX_FILE` cannot point it at another index
+ * The Markdown files tracked in the repository root (#744), plus the
+ * contributor reference under `docs/` that CONTRIBUTING.md hands its long
+ * sections to (#871), read through `git ls-files` so a developer's untracked
+ * notes beside them are not audited, on the scrubbed environment so a hook's
+ * inherited `GIT_DIR` or `GIT_INDEX_FILE` cannot point it at another index
  * (tests/support/git-sandbox.ts, #233). The `:(glob)` magic is what keeps it
- * to the root: a plain `*.md` pathspec lets `*` match across `/`, which also
- * returns the Markdown under `.github/`, `examples/` and `lib/` that the
+ * to those places: a plain `*.md` pathspec lets `*` match across `/`, which
+ * also returns the Markdown under `.github/`, `examples/` and `lib/` that the
  * issue scoped out. A file deleted but not yet staged is still tracked, so it
  * is skipped rather than read.
  */
 function rootMarkdown(): string[] {
-  return execFileSync("git", ["ls-files", "-z", "--", ":(glob)*.md"], {
+  const pathspecs = ["--", ":(glob)*.md", ":(glob)docs/**/*.md"];
+  return execFileSync("git", ["ls-files", "-z", ...pathspecs], {
     cwd: ROOT,
     encoding: "utf8",
     env: gitSandboxEnv(),

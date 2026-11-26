@@ -5,6 +5,15 @@ import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { holdNavigation } from "./support/hold-navigation";
 import { waitForSoftNavigation } from "./support/navigation";
+import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
+import {
+  SAMPLE_EMAILS,
+  SAMPLE_INVOICES,
+  SAMPLE_ORDERS,
+  SAMPLE_PAYOUT_BATCHES,
+  SAMPLE_SUBSCRIBERS,
+} from "@/lib/sample-ids";
+import { expectNotAPayPalProjectAtEndOfMain } from "./support/project-status-copy";
 import type { Locator, Page } from "@playwright/test";
 
 /**
@@ -74,7 +83,9 @@ test.describe("Dashboard shell on a Pixel 7", () => {
     expect(device.layoutWidth).toBeLessThan(500);
   });
 
-  test("no dashboard route scrolls the document sideways", async ({ page }) => {
+  test("no dashboard route scrolls the document sideways, and each ends <main> saying it is not a PayPal project", async ({
+    page,
+  }) => {
     await page.goto("/dashboard");
     await tapOpenDrawer(page);
     const routes = await navRoutes(page);
@@ -91,8 +102,69 @@ test.describe("Dashboard shell on a Pixel 7", () => {
         scrollWidth,
         `${route} scrolls the document sideways at ${innerWidth}px on a Pixel 7`,
       ).toBeLessThanOrEqual(innerWidth);
+      // #1361: in <main>, not in the rail, so a phone reads it without
+      // opening the drawer.
+      await expectNotAPayPalProjectAtEndOfMain(page, route);
     }
   });
+
+  // #1218: the subscription page at a phone's width, on both tabs: no axe
+  // finding a keyboard or screen-reader user cannot work around, and no
+  // sideways scroll from the id, the JSON or the transactions table.
+  for (const tab of ["", "?tab=json"]) {
+    test(`the subscription page${tab} has no serious violations and no sideways scroll`, async ({
+      page,
+    }) => {
+      const route = `/dashboard/subscriptions/${SAMPLE_SUBSCRIBERS.chen}${tab}`;
+      await page.goto(route);
+      await expect(
+        page.getByRole("heading", { level: 1, name: SAMPLE_SUBSCRIBERS.chen }),
+      ).toBeVisible();
+      const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(scrollWidth, `${route} scrolls sideways`).toBeLessThanOrEqual(
+        innerWidth,
+      );
+      // Below the fold of the scrolling <main>, axe's color-contrast throws
+      // on the JSON block instead of checking it (#669, fitToViewport).
+      await fitToViewport(page, page.locator("main"));
+      await expectNoSeriousA11yViolations(page, `${route} on a Pixel 7`);
+    });
+  }
+
+  // #1223: every tab of the payment, invoice, payout and customer pages, and
+  // the object inspector's not-found answer, at a phone's width: no serious
+  // axe finding and no sideways scroll from a long id or the JSON.
+  for (const route of [
+    ...["", "?tab=json", "?tab=logs", "?tab=events"].flatMap((tab) => [
+      `/dashboard/payments/${SAMPLE_ORDERS.chenCaptured}${tab}`,
+      `/dashboard/invoices/${SAMPLE_INVOICES.paid}${tab}`,
+      `/dashboard/payouts/${SAMPLE_PAYOUT_BATCHES.success}${tab}`,
+    ]),
+    ...["", "?tab=logs", "?tab=events"].map(
+      (tab) =>
+        `/dashboard/customers/${encodeURIComponent(SAMPLE_EMAILS.chen)}${tab}`,
+    ),
+    "/dashboard/inspect/NO-RECORD-1223",
+  ]) {
+    test(`${route} has no serious violations and no sideways scroll`, async ({
+      page,
+    }) => {
+      await page.goto(route);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(scrollWidth, `${route} scrolls sideways`).toBeLessThanOrEqual(
+        innerWidth,
+      );
+      await fitToViewport(page, page.locator("main"));
+      await expectNoSeriousA11yViolations(page, `${route} on a Pixel 7`);
+    });
+  }
 
   test("the navigation drawer opens, navigates and closes by touch alone", async ({
     page,
@@ -417,7 +489,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
  * text any pager carries: INVOICING.INVOICE.PAID (#627). At 412px the hint and
  * the controls cannot share one row, and the count line has to be the side
  * that gives way. Before, the controls did: "Page 2 of 2" broke onto three
- * lines and "Next →" stacked its arrow under the word.
+ * lines and "Next" stacked its arrow under the word.
  *
  * This is a width check, which the header leaves to e2e/responsive.spec.ts,
  * and it lives here anyway for two reasons. The issue's acceptance criterion
@@ -501,13 +573,14 @@ test.describe("The Invoices pager on a Pixel 7", () => {
     });
     const count = pager.getByText("INVOICING.INVOICE.PAID");
     const current = pager.getByText(/^Page 2 of \d+$/);
-    const prev = pager.getByRole("link", { name: "← Prev" });
-    const next = pager.getByText("Next →");
+    const prev = pager.getByRole("link", { name: "Previous", exact: true });
+    // By text, not by role: on the last page Next is a disabled span.
+    const next = pager.getByText(/^Next\b/);
     await expect(current).toBeVisible();
 
     expect(await renderedLines(current), "Page 2 of N").toBe(1);
-    expect(await renderedLines(prev), "← Prev").toBe(1);
-    expect(await renderedLines(next), "Next →").toBe(1);
+    expect(await renderedLines(prev), "Previous").toBe(1);
+    expect(await renderedLines(next), "Next").toBe(1);
     // The squeeze went to the count line instead…
     expect(await renderedLines(count), "count line").toBeGreaterThan(1);
 

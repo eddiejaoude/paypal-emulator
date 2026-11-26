@@ -24,7 +24,14 @@ import {
   type ResourceRef,
 } from "@/lib/request-correlation";
 import { scenarioById, scenarioOperationFor } from "@/lib/sandbox-scenarios";
-import { RECORDED_ORIGIN_LABELS } from "@/lib/proxy-headers";
+import {
+  RECORDED_ORIGIN_LABELS,
+  VERIFICATION_REASON_HEADER,
+} from "@/lib/proxy-headers";
+import {
+  isVerificationFailureReason,
+  VERIFICATION_FAILURE_TEXT,
+} from "@/lib/webhook-policy";
 import type { AuthAssertionClaims } from "@/lib/redact";
 import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
@@ -57,6 +64,7 @@ import {
 import { replayRecordedRequest } from "@/app/actions/requests";
 import { useTimeout } from "@/lib/use-timeout";
 import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
+import { prettyJson } from "@/lib/pretty-json";
 import { IconChevron } from "@/components/ui/icons";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -91,10 +99,10 @@ const GeneratedCode = dynamic(
 /**
  * The origin the recorded paths hang off. `window` is absent during the
  * server render pass, so the dev-port fallback is what a server render would
- * produce — but nothing calls this then: the only caller is `curlFor`, in the
- * expanded detail panel, and no row is expanded until a click sets
- * `expandedId`. So the fallback never reaches the user, and never differs
- * between the server render and hydration.
+ * produce — but it never reaches the user. The callers build clipboard text
+ * and downloads, never markup: a row a `?log=` link expands is rendered on
+ * the server, but its copy buttons only read their text when clicked, after
+ * hydration, when this answers with the real origin.
  */
 function proxyOrigin(): string {
   return typeof window !== "undefined"
@@ -118,6 +126,15 @@ function curlFor(log: ApiLogEntry): string {
   });
 }
 
+/**
+ * The absolute link to one recorded call: `?log=<id>`, which narrows the
+ * list to that call and opens it. Absolute because it is for pasting into
+ * another tab, a chat or an issue.
+ */
+function logLink(log: ApiLogEntry): string {
+  return `${proxyOrigin()}${apiLogFilterHref({ log: log.id })}`;
+}
+
 /** Save `text` as a file, the way the diagnostic bundle does (#84). */
 function download(fileName: string, text: string, type: string): void {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -135,14 +152,6 @@ function download(fileName: string, text: string, type: string): void {
 
 /** `freshIds` at rest: one shared empty Set, so clearing it never re-renders. */
 const NO_FRESH: ReadonlySet<string> = new Set();
-
-function pretty(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
-}
 
 /**
  * Plain-language explanation of a failed request, rendered under the
@@ -189,7 +198,7 @@ function Body({ title, text }: { title: string; text: string }) {
         <CopyButton text={text} label="Copy" />
       </div>
       <JsonBlock
-        text={pretty(text)}
+        text={prettyJson(text)}
         label={title}
         className="max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
       />
@@ -222,6 +231,23 @@ function ResponseHeaders({ log }: { log: ApiLogEntry }) {
         {text}
       </pre>
     </section>
+  );
+}
+
+/**
+ * Why a verify-webhook-signature call answered FAILURE (#1268), from the
+ * reason header the row recorded: the header is listed with the others
+ * above, and this says what it means. Nothing for any other row, or for a
+ * code this build does not know.
+ */
+function VerificationReason({ log }: { log: ApiLogEntry }) {
+  const code = log.responseHeaders?.[VERIFICATION_REASON_HEADER] ?? "";
+  if (!isVerificationFailureReason(code)) return null;
+  return (
+    <p className="text-xs text-zinc-300" data-testid="verification-reason">
+      <span className="font-medium text-red-300">Why FAILURE:</span>{" "}
+      {VERIFICATION_FAILURE_TEXT[code]}
+    </p>
   );
 }
 
@@ -609,7 +635,7 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
       {answer &&
         (answer.body ? (
           <JsonBlock
-            text={pretty(answer.body)}
+            text={prettyJson(answer.body)}
             label="Replay response body"
             className="mt-2 max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
           />
@@ -733,7 +759,16 @@ export function RequestsClient({
   /** Matching calls in the whole table, or every recorded call unfiltered. */
   total: number;
 }) {
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  // A `?log=` link names one call: open it, so the response the link was
+  // shared for is on screen. Seeded once; the page keys this component on
+  // `filter.log` so following another `?log=` link seeds afresh (#187's
+  // props-seeded state). A click never writes `?log=` back: the parameter
+  // narrows the list to one call, so a refresh would hide the rest.
+  const [expandedId, setExpandedId] = useState<string | null>(() =>
+    filter.log !== undefined && logs.some((l) => l.id === filter.log)
+      ? filter.log
+      : null,
+  );
   const [replayingId, setReplayingId] = useState<string | null>(null);
   const [addingId, setAddingId] = useState<string | null>(null);
   const [codeId, setCodeId] = useState<string | null>(null);
@@ -1102,6 +1137,11 @@ export function RequestsClient({
                                     text={curlFor(log)}
                                     label="Copy as curl"
                                   />
+                                  <CopyButton
+                                    text={logLink(log)}
+                                    label="Copy link"
+                                    ariaLabel={`Copy link to call ${log.id}`}
+                                  />
                                   <Button
                                     onClick={() =>
                                       setCodeId((prev) =>
@@ -1201,6 +1241,7 @@ export function RequestsClient({
                               <ReplayEditor log={log} />
                             )}
                             <Body title="Request body" text={log.requestBody} />
+                            <VerificationReason log={log} />
                             <Body
                               title="Response body"
                               text={log.responseBody}

@@ -100,6 +100,28 @@ function plan(
   };
 }
 
+function product(partial: Partial<Product> & Pick<Product, "id">): Product {
+  return {
+    name: partial.id,
+    description: "",
+    type: "SERVICE",
+    category: "SOFTWARE",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    ...partial,
+  };
+}
+
+function endpoint(
+  partial: Partial<WebhookEndpoint> & Pick<WebhookEndpoint, "id">,
+): WebhookEndpoint {
+  return {
+    url: "https://app.example.com/hook",
+    events: ["PAYMENT.CAPTURE.COMPLETED"],
+    createdAt: "2026-01-01T00:00:00.000Z",
+    ...partial,
+  };
+}
+
 // ─── Payments ────────────────────────────────────────────────────────────────
 
 describe("setPaymentStatus", () => {
@@ -697,17 +719,6 @@ describe("insertProduct / getProductById", () => {
 // ─── Webhook endpoints ───────────────────────────────────────────────────────
 
 describe("webhook endpoint writers", () => {
-  function endpoint(
-    partial: Partial<WebhookEndpoint> & Pick<WebhookEndpoint, "id">,
-  ): WebhookEndpoint {
-    return {
-      url: "https://app.example.com/hook",
-      events: ["PAYMENT.CAPTURE.COMPLETED"],
-      createdAt: "2026-01-01T00:00:00.000Z",
-      ...partial,
-    };
-  }
-
   it("round-trips an endpoint, event list included", async () => {
     await store.insertWebhookEndpoint(
       endpoint({ id: "WH-1", events: ["*", "PAYMENT.CAPTURE.REFUNDED"] }),
@@ -775,6 +786,8 @@ const CREATED_AT_TABLES = {
   synced_transactions: "row_key",
   subscribers: "id",
   synced_plans: "id",
+  synced_products: "id",
+  synced_webhook_endpoints: "id",
 } as const;
 type CreatedAtTable = keyof typeof CREATED_AT_TABLES;
 
@@ -861,7 +874,7 @@ describe("created_at is written in one fixed-width UTC form (#862)", () => {
     expect(summary?.lastActive).toBe("2026-08-01T10:00:37.500Z");
   });
 
-  it("boundary, same second: subscribers list, position and first seen agree with the instants", async () => {
+  it("boundary, same second: subscribers list and first seen agree with the instants", async () => {
     await store.upsertSubscriber(
       subscriber({ id: "I-OLDER", createdAt: "2026-08-01T10:00:37Z" }),
     );
@@ -873,8 +886,6 @@ describe("created_at is written in one fixed-width UTC form (#862)", () => {
       "I-NEWER",
       "I-OLDER",
     ]);
-    expect(await store.getSubscriberPosition("I-NEWER")).toBe(0);
-    expect(await store.getSubscriberPosition("I-OLDER")).toBe(1);
     expect(
       (await store.getSubscribersByEmail("subscriber@example.com")).firstSeen,
     ).toBe("2026-08-01T10:00:37.000Z");
@@ -940,6 +951,92 @@ describe("created_at is written in one fixed-width UTC form (#862)", () => {
   });
 });
 
+describe("product and webhook endpoint created_at use the same form (#911)", () => {
+  type Row = { id: string; createdAt: string };
+
+  // `write` hands every row to the writer under test: one call per row for
+  // a single-row writer, one call with all of them for a replace, which is
+  // how the seeder hands its `…:00Z` rows over (lib/emulator/seed.ts).
+  const writers = [
+    {
+      title: "insertProduct",
+      table: "synced_products",
+      write: async (rows: readonly Row[]) => {
+        for (const row of rows) await store.insertProduct(product(row));
+      },
+      list: async () => (await store.getSyncedProducts()).map((p) => p.id),
+    },
+    {
+      title: "replaceProducts",
+      table: "synced_products",
+      write: (rows: readonly Row[]) => store.replaceProducts(rows.map(product)),
+      list: async () => (await store.getSyncedProducts()).map((p) => p.id),
+    },
+    {
+      title: "insertWebhookEndpoint",
+      table: "synced_webhook_endpoints",
+      write: async (rows: readonly Row[]) => {
+        for (const row of rows)
+          await store.insertWebhookEndpoint(endpoint(row));
+      },
+      list: async () =>
+        (await store.getSyncedWebhookEndpoints()).map((e) => e.id),
+    },
+    {
+      title: "replaceWebhookEndpoints",
+      table: "synced_webhook_endpoints",
+      write: (rows: readonly Row[]) =>
+        store.replaceWebhookEndpoints(rows.map(endpoint)),
+      list: async () =>
+        (await store.getSyncedWebhookEndpoints()).map((e) => e.id),
+    },
+  ] as const;
+
+  for (const { title, table, write } of writers) {
+    it(`happy path: ${title} stores \`…:37Z\` as \`…:37.000Z\``, async () => {
+      await write([{ id: "ROW-Z", createdAt: "2026-08-01T10:00:37Z" }]);
+      expect(await storedCreatedAt(table, "ROW-Z")).toBe(
+        "2026-08-01T10:00:37.000Z",
+      );
+    });
+
+    it(`boundary, +05:30 offset: ${title} stores the UTC instant`, async () => {
+      await write([{ id: "ROW-IST", createdAt: "2026-08-01T15:30:37+05:30" }]);
+      expect(await storedCreatedAt(table, "ROW-IST")).toBe(
+        "2026-08-01T10:00:37.000Z",
+      );
+    });
+
+    it(`boundary, unparseable: ${title} stores a value Date cannot read unchanged`, async () => {
+      await write([{ id: "ROW-BAD", createdAt: "not a date" }]);
+      expect(await storedCreatedAt(table, "ROW-BAD")).toBe("not a date");
+    });
+  }
+
+  // Both orders, so neither the order the rows arrive in nor a lucky tie
+  // decides the listing.
+  const older: Row = { id: "ROW-OLDER", createdAt: "2026-08-01T10:00:37Z" };
+  const newer: Row = { id: "ROW-NEWER", createdAt: "2026-08-01T10:00:37.500Z" };
+  for (const { title, write, list } of writers) {
+    for (const olderFirst of [true, false]) {
+      it(`boundary, same second: ${title} lists \`…:37.500Z\` before \`…:37Z\` (older written ${olderFirst ? "first" : "second"})`, async () => {
+        await write(olderFirst ? [older, newer] : [newer, older]);
+        expect(await list()).toEqual(["ROW-NEWER", "ROW-OLDER"]);
+      });
+    }
+  }
+
+  it("boundary: the stored raw JSON keeps createdAt as it arrived", async () => {
+    // replaceWebhookEndpoints decides `changed` by comparing raw JSON, so a
+    // normalised raw would report every unchanged endpoint as changed.
+    const sent = endpoint({ id: "WH-RAW", createdAt: "2026-08-01T10:00:37Z" });
+    await store.replaceWebhookEndpoints([sent]);
+    expect(await store.replaceWebhookEndpoints([sent])).toEqual({
+      changed: 0,
+    });
+  });
+});
+
 describe("ensureSchema rewrites timestamps an older build stored (#862)", () => {
   /**
    * A file an older build wrote: each row goes through today's writer and is
@@ -957,6 +1054,11 @@ describe("ensureSchema rewrites timestamps an older build stored (#862)", () => 
     await store.insertPayment(order({ id: "ORD-JUNK" }), "emulator");
     await store.upsertSubscriber(subscriber({ id: "I-OLD" }));
     await store.insertPlan(plan({ id: "P-OLD" }));
+    await store.insertProduct(product({ id: "PROD-OLD" }));
+    await store.insertProduct(
+      product({ id: "PROD-NORM", createdAt: "2026-08-01T10:00:37.500Z" }),
+    );
+    await store.insertWebhookEndpoint(endpoint({ id: "WH-OLD" }));
     await db.batch(
       [
         {
@@ -985,6 +1087,14 @@ describe("ensureSchema rewrites timestamps an older build stored (#862)", () => 
         {
           sql: `UPDATE synced_plans SET created_at = ? WHERE id = ?`,
           args: ["2026-08-01T10:00:37Z", "P-OLD"],
+        },
+        {
+          sql: `UPDATE synced_products SET created_at = ? WHERE id = ?`,
+          args: ["2026-08-01T10:00:37Z", "PROD-OLD"],
+        },
+        {
+          sql: `UPDATE synced_webhook_endpoints SET created_at = ? WHERE id = ?`,
+          args: ["2026-08-01T15:30:37+05:30", "WH-OLD"],
         },
       ],
       "write",
@@ -1021,6 +1131,8 @@ describe("ensureSchema rewrites timestamps an older build stored (#862)", () => 
       ["subscribers", "created_at"],
       ["subscribers", "first_seen_at"],
       ["synced_plans", "created_at"],
+      ["synced_products", "created_at"],
+      ["synced_webhook_endpoints", "created_at"],
     ] as const;
     await db.batch(
       [
@@ -1078,6 +1190,12 @@ describe("ensureSchema rewrites timestamps an older build stored (#862)", () => 
     expect(await storedCreatedAt("synced_plans", "P-OLD")).toBe(
       "2026-08-01T10:00:37.000Z",
     );
+    expect(await storedCreatedAt("synced_products", "PROD-OLD")).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
+    expect(await storedCreatedAt("synced_webhook_endpoints", "WH-OLD")).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
     expect((await store.getSyncedPayments()).map((p) => p.id)).toEqual([
       "ORD-JUNK",
       "TXN-OLD",
@@ -1106,9 +1224,14 @@ describe("ensureSchema rewrites timestamps an older build stored (#862)", () => 
         "ORD-OLD created_at",
         "ORD-OLD first_seen_at",
         "P-OLD created_at",
+        "PROD-OLD created_at",
+        "WH-OLD created_at",
       ]);
     });
     expect(await storedCreatedAt("synced_transactions", "TXN-OLD")).toBe(
+      "2026-08-01T10:00:37.500Z",
+    );
+    expect(await storedCreatedAt("synced_products", "PROD-NORM")).toBe(
       "2026-08-01T10:00:37.500Z",
     );
     expect(await storedFirstSeenAt("synced_transactions", "TXN-OLD")).toBe(

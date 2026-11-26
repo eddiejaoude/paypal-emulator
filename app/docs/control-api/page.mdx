@@ -44,7 +44,7 @@ curl -X POST http://127.0.0.1:2999/api/paypal-emulator/reset
 ```
 
 - `seed`, in the query string, says what an offline store holds afterwards. Absent or `samples` reloads the sample dataset. `none` leaves it empty, and it stays empty across emulator requests, dashboard renders and restarts until the next plain reset or **Reload samples**. A sandbox reset never seeds, so it answers `"seeded": false` whatever `seed` says, plus the `profileId` it emptied.
-- `backup` is the copy of the database the reset saved in the data directory before deleting anything, or `null` when the store held no rows to copy. The two newest copies of each database file are kept. README "Syncing your data" says how to restore one.
+- `backup` is the copy of the database the reset saved in the data directory before deleting anything, or `null` when the store held no rows to copy. The two newest copies of each database file are kept. [Restore a reset from its backup](/docs/modes#restore-a-reset-from-its-backup) says how to restore one.
 - `removedFiles` names database files nothing can open any more (the file of a deleted sandbox profile, a `live.db` from an older release) that the reset deleted from the data directory.
 
 | Answer                              | When                                                                             |
@@ -70,7 +70,7 @@ A database that cannot open answers `503 PAYPAL_EMULATOR_NOT_READY` with the cau
 
 ## Read the wiring
 
-`GET /api/paypal-emulator/wiring` answers the values PayPal Emulator prints when it starts, as JSON: where to point your app, the emulator's base URL, the API target, the webhook forward target, and the dashboard and MCP URLs. It answers on CI too, where the printed block is switched off.
+`GET /api/paypal-emulator/wiring` answers the values PayPal Emulator prints when it starts, as JSON: where to point your app, the emulator's base URL, the API target, the webhook forward target, the webhook id and certificate URL a handler verifies emulator deliveries with, and the dashboard and MCP URLs. It answers on CI too, where the printed block is switched off.
 
 ```bash
 curl http://127.0.0.1:2999/api/paypal-emulator/wiring
@@ -84,6 +84,9 @@ curl http://127.0.0.1:2999/api/paypal-emulator/wiring
   "target": { "kind": "emulator", "pinned": false },
   "forward": null,
   "mcpEnabled": false,
+  "mcpPinned": false,
+  "webhookId": "WH-MOCK-EP-EMULATOR",
+  "certUrl": "http://localhost:2999/api/mock/v1/notifications/certs/CERT-…",
   "dashboardUrl": "http://localhost:2999/dashboard",
   "mcpUrl": "http://localhost:2999/api/mcp",
   "emulatorCredentials": {
@@ -93,7 +96,7 @@ curl http://127.0.0.1:2999/api/paypal-emulator/wiring
 }
 ```
 
-`emulatorCredentials` is the documented pair the emulator accepts, and it is there only while the API target is the emulator. On a sandbox target it is absent: your app uses its own sandbox app's client id and secret, and this route never returns a stored credential. `forward` is `{ "url", "source" }` when a forward target is set, with `source` `"env"` or `"settings"`.
+`emulatorCredentials` is the documented pair the emulator accepts, and it is there only while the API target is the emulator. On a sandbox target it is absent: your app uses its own sandbox app's client id and secret, and this route never returns a stored credential. `forward` is `{ "url", "source" }` when a forward target is set, with `source` `"env"` or `"settings"`. `webhookId` is the `PAYPAL_WEBHOOK_ID` your handler verifies with, by the same rule Connect uses: the emulator's own id on the emulator target, which signs every emulator delivery even while a tunnel registration is kept, and on a sandbox target the tunnel endpoint's id while the tunnel has one, else `null`, where the id to use is that of the endpoint PayPal delivers to. `certUrl` is the `PAYPAL-CERT-URL` those deliveries carry; the emulator serves it only while it is the API target. `mcpEnabled` says whether the [MCP endpoint](/docs/mcp) answers, and `mcpPinned` is `true` when `PAYPAL_EMULATOR_MCP=1` holds it on, so the toolbar cannot turn it off.
 
 ## Read webhook deliveries
 
@@ -130,7 +133,12 @@ curl "http://127.0.0.1:2999/api/paypal-emulator/webhooks?type=PAYMENT.CAPTURE.CO
       "forwardBlockReason": null,
       "processed": true,
       "processedReason": null,
-      "faultCase": null
+      "faultCase": null,
+      "handlerVerification": {
+        "state": "verified",
+        "at": "2026-10-29T16:12:03.015Z",
+        "reason": null
+      }
     }
   ],
   "total": 1,
@@ -150,6 +158,8 @@ Every query parameter is optional:
 | `offset`   | How many matching deliveries to skip, for the next page. Defaults to 0.                                                                                                                                     |
 
 `total` is how many deliveries match, however many the page holds. An event never carries its body or headers: read one delivery's body from the emulator at `GET /api/mock/v1/notifications/webhooks-events/{id}`. In an attempt, `status` is what your handler answered, or `null` when it did not answer, and then `error` says why. `forwarded` is `true` once an attempt was answered with a 2xx.
+
+`handlerVerification` is what PayPal Emulator saw your handler do about the delivery's signature, or `null` when it saw nothing: `state` is `verified` or `failed` from its `verify-webhook-signature` call, or `self-verified` from a certificate fetch while the delivery was in flight; `at` is when; `reason` is why a `failed` failed (one of the [reason codes](/docs/webhooks#why-failure-the-reason-header)), and `null` otherwise or for a sandbox answer. See [which deliveries your handler verified](/docs/webhooks#which-deliveries-your-handler-verified).
 
 | Answer                                  | When                                                                                  |
 | --------------------------------------- | ------------------------------------------------------------------------------------- |

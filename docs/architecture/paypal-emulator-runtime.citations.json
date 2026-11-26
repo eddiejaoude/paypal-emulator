@@ -1,7 +1,7 @@
 {
   "paypal-sandbox": {
     "Sandbox API base": "return \"https://api-m.sandbox.paypal.com\";",
-    "Webhook modes": "### Testing webhooks end-to-end"
+    "Webhook modes": "## Poll mode: pull instead of push"
   },
   "cloudflare-tunnel": {
     "Tunnel lifecycle": "Cloudflare Quick Tunnel manager, with automatic recovery.",
@@ -38,6 +38,6 @@
   },
   "offline-emulator": {
     "Offline mode": "export async function isOffline(): Promise<boolean> {",
-    "Emulator runtime": "A local **PayPal API emulator** is served at"
+    "Emulator runtime": "a stateful **PayPal API emulator** serves"
   }
 }

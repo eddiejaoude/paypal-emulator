@@ -4,6 +4,8 @@ A local developer dashboard for your PayPal integration. Run it alongside your a
 
 > **Not affiliated with PayPal.** PayPal and the PayPal logo are trademarks of PayPal, Inc. This is an independent developer tool that integrates with PayPal's public APIs and is not endorsed by, sponsored by, or associated with PayPal, Inc.
 
+> **Beta.** PayPal Emulator is in beta. Features may change between releases.
+
 > **Runs on your machine.** PayPal Emulator's **API target** is either its **local emulator** or **PayPal's sandbox**. On the emulator no normal operation reaches PayPal at all; on the sandbox your API calls go to PayPal's sandbox (simulated money, never real). Two things reach out whichever target is set, and each is something you ask for: saving a sandbox app verifies it with PayPal first, and tunnel mode routes webhook traffic through Cloudflare. Poll mode calls PayPal on an interval and runs only on the sandbox target. There is no live mode: PayPal Emulator never targets production. The database is a local SQLite file in every mode. Per-target detail: [modes](/docs/modes).
 
 ## Zero-setup quick start
@@ -28,6 +30,8 @@ PAYPAL_CLIENT_SECRET=paypal-emulator-mock
 
 Using `/api/paypal` (the [recording proxy](/docs/api-proxy)) means every call your app makes is captured on the **API Requests** page, and the same base URL keeps working when you switch the API target to PayPal's sandbox, because the proxy follows that target for the destination URL. It forwards your own `Authorization` header unchanged, so on the sandbox you swap the two credential values above for your real sandbox pair; the proxy never signs a call for you. Pointing directly at `/api/mock` works too: it skips the recording, and it only serves while the emulator is the target (on PayPal's sandbox it answers `409 PAYPAL_EMULATOR_LOCAL_EMULATOR_DISABLED`).
 
+For your stack, from PayPal's server SDKs to plain HTTP in any language, [point your app at it](/docs/guides/point-your-app) has the snippet and how to check it worked.
+
 ## What's inside
 
 | Area                   | What you get                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -45,27 +49,48 @@ Using `/api/paypal` (the [recording proxy](/docs/api-proxy)) means every call yo
 
 The sample data isn't filler: it demonstrates every feature. The Payments table leads with ready-to-capture and ready-to-authorize rows, an AUTHORIZED order with live Capture/Void buttons, two magic-amount orders named after what they do, and a EUR order. The webhook feed narrates the data (a failed payment explains the suspended subscriber; dispute events match the seeded disputes), and the Disputes page shows all three outcomes. Reset any time from **Settings → Maintenance → Danger zone**.
 
-## Examples
+## Where to go next
 
-Runnable applications, not snippets: `examples/nextjs-checkout` is a separate Next.js storefront on port 2998 that creates, approves and captures an order through PayPal Emulator's proxy and then verifies the webhook PayPal Emulator forwards back, and `examples/nextjs-subscriptions` is a separate SaaS app on port 2997 that subscribes to a catalog plan and runs its renewals, failed payments and cancellation from verified webhooks. Each is the whole integration seen from outside PayPal Emulator.
+### Get started
+
+- [Modes](/docs/modes): the local emulator and PayPal's sandbox, which control changes which, and what leaves your machine in each
+- [Every feature](/docs/features): the complete inventory, and what PayPal Emulator deliberately does not do
+- [Keyboard shortcuts](/docs/keyboard): the `g`-then-letter, `j`/`k` and `?` bindings the whole dashboard answers to
+
+### Guides
+
+- [Point your app at it](/docs/guides/point-your-app): the base URL and credentials for Node, Next.js, Python, PHP, Java, .NET and curl, and what changes on the sandbox
+- [Test your webhook handler](/docs/guides/test-your-webhook-handler): forward deliveries to your route, verify the signature, fire events and read what your handler answered
+- [Run in CI](/docs/guides/run-in-ci): one shell script for any runner that starts PayPal Emulator, waits until it is ready, runs your tests and saved workflows, and keeps what failed
+- [Troubleshooting](/docs/guides/troubleshooting): what to do, by the error or label you see
+- [VS Code recipe](/docs/guides/vs-code): start PayPal Emulator and your app from one launch in VS Code, then open the dashboard
+- [Phones, simulators and CI](/docs/mobile): reach PayPal Emulator from the Android emulator, an iOS simulator, a device on your LAN or a GitHub Actions job, and what the `403` a device gets means
+
+Runnable applications, not snippets: `examples/nextjs-checkout` is a separate Next.js storefront on port 2998 that creates, approves and captures an order through PayPal Emulator's proxy and then verifies the webhook PayPal Emulator forwards back, `examples/nextjs-subscriptions` is a separate SaaS app on port 2997 that subscribes to a catalog plan and runs its renewals, failed payments and cancellation from verified webhooks, and `examples/nextjs-login` is a separate Next.js app on port 2997 that signs its users in with Log in with PayPal through PayPal Emulator's mock provider. Each is the whole integration seen from outside PayPal Emulator.
 
 - [Next.js checkout](/docs/examples/nextjs-checkout): how to run it, what each step calls, and the failure paths it makes easy to rehearse
 - [Next.js subscriptions](/docs/examples/nextjs-subscriptions): subscribe, approve, renew, fail a payment, collect the balance and cancel, with a webhook handler that finds the subscription the way each event names it
 - [PayPal's v6 web SDK sample](/docs/examples/paypal-v6-sample): run the server half of PayPal's own sample against the emulator with no edit to its code, and click its PayPal button offline by swapping one script tag for PayPal Emulator's SDK shim
+- [Next.js login](/docs/examples/nextjs-login): Log in with PayPal through Better Auth, offline against the mock provider and on PayPal's Sandbox with one setting changed
+- [Supabase Auth with PayPal Sandbox](/docs/examples/supabase-login): configuring PayPal as a Supabase custom OAuth provider, and why Supabase Auth cannot use the mock provider offline today
 
-## Where to go next
+### Reference
 
-- [Every feature](/docs/features): the complete inventory, and what PayPal Emulator deliberately does not do
-- [Modes](/docs/modes): the local emulator and PayPal's sandbox, which control changes which, and what leaves your machine in each
-- [Phones, simulators and CI](/docs/mobile): reach PayPal Emulator from the Android emulator, an iOS simulator, a device on your LAN or a GitHub Actions job, and what the `403` a device gets means
+- [Configuration](/docs/configuration): every environment variable PayPal Emulator reads, where to set it, and the few a command reads from the shell instead
 - [Orders, payments & API coverage](/docs/emulator): served routes, missing PayPal operations, sandbox-only project features, and fidelity limits
-- [Compatibility evidence](/docs/compatibility): what is actually known about each operation the emulator serves, one row each, with what validates the request, which differences are deliberate, and the last sandbox comparison
-- [Tunnel, forwarding & verification](/docs/webhooks): testing your webhook handler for real
+- [Log in with PayPal](/docs/log-in-with-paypal): the mock sign-in provider, walked through with curl, with its request rules, error reference, limits and the switch to PayPal's Sandbox
+- [Tunnel, forwarding & verification](/docs/webhooks): the webhook pipeline, verification states, redelivery, fixtures and the handler coverage report
 - [Recorded journeys](/docs/journeys): record one checkout through the proxy, then read back what each step proves and what it leaves out
 - [Workflows](/docs/workflows): save a create, approve, capture and refund sequence once, with assertions on every answer, and run it again against either target
 - [Command palette](/docs/command-palette): ⌘K reaches every page, developer action and record without touching the sidebar
-- [Keyboard shortcuts](/docs/keyboard): the `g`-then-letter, `j`/`k` and `?` bindings the whole dashboard answers to
 - [Catalog-as-code](/docs/catalog): commit your products and billing plans to your repo, then make any environment match the file
 - [Cassettes](/docs/cassettes): record a real sandbox session and replay it offline, so tests run against your own account's response shapes
 - [MCP server](/docs/mcp): hand the same actions to an AI coding agent over the Model Context Protocol
 - [Control API](/docs/control-api): reset the store, wait until it is ready and read the wiring over HTTP, from a test suite in any language
+
+The emulator's own APIs, [failure simulation](/docs/failure-simulation), [scripted scenarios](/docs/scenarios) and the [API Explorer](/docs/api-explorer) are in the table above, and every page is in the sidebar.
+
+### Internals
+
+- [Compatibility evidence](/docs/compatibility): what is actually known about each operation the emulator serves, one row each, with what validates the request, which differences are deliberate, and the last sandbox comparison
+- [Recording API proxy](/docs/api-proxy): what the proxy records, masks and forwards, and how a call is followed to the payment it made

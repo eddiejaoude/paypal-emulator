@@ -343,10 +343,12 @@ export async function handleCaptureAuthorization(
     createTime: nowIso(),
   };
   recordAuthorizationCapture(order.id, capture);
-  // What the webhook says of this capture: its own id, amount and finality.
+  // What the webhook says of this capture: its own id, amount and finality,
+  // and the intent that makes it name its authorization (#916).
   const resource: EmulatorResource = {
     id: order.id,
     type: "order",
+    intent: "AUTHORIZE",
     amount: capture.amount,
     currency: order.currency,
     customer: order.customer,

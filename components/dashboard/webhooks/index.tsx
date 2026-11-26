@@ -4,11 +4,17 @@
  * The Webhooks page's client root: the forward-policy banners, the numbers,
  * the endpoints, the event feed, and the drawer the feed opens. Each of those
  * lives in its own module beside this one; what is left here is the layout and
- * the single piece of state they share — which event is being inspected.
+ * the single piece of state they share — which event is being inspected,
+ * which is `?event=` in the URL.
  */
 
-import React, { useCallback, useState } from "react";
-import type { WebhookEventSummary, WebhookEndpoint } from "@/types";
+import React, { useCallback, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import type {
+  WebhookEvent,
+  WebhookEventSummary,
+  WebhookEndpoint,
+} from "@/types";
 import type { DeleteWebhookResult } from "@/app/actions/webhook";
 import { ForwardStatus } from "@/components/dashboard/webhooks/forward-status";
 import { CoverageStrip } from "@/components/dashboard/webhooks/coverage-strip";
@@ -19,6 +25,8 @@ import { exportFixtureLibrary } from "@/app/actions/fixtures";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useServerAction } from "@/components/ui/use-server-action";
+import { firstParam } from "@/lib/search-params";
+import { WEBHOOK_EVENT_PARAM } from "@/lib/webhook-event-href";
 
 // ─── Fixture library export ───────────────────────────────────────────────────
 
@@ -136,8 +144,18 @@ interface Props {
   overrideActive: boolean;
   activeTunnelWebhookId: string | null;
   onDeleteEndpoint: (id: string) => Promise<DeleteWebhookResult>;
-  /** Event to preselect in the drawer (from ?event= deep links). */
+  /**
+   * The `?event=` id the page was rendered with: the id `initialEvent`
+   * belongs to. The open drawer itself is read from the URL, not from this.
+   */
   initialEventId?: string | null;
+  /**
+   * That event in full, read on the server with the page so the deep link
+   * opens on its content (`null` when the id names no event). Handed to the
+   * drawer for the open the URL asked for and no other: once that drawer
+   * closes, or a row is picked, every open from the feed fetches.
+   */
+  initialEvent?: WebhookEvent | null;
   /**
    * Set while the feed holds the deliveries behind one count on the Health
    * page (#353): what the list is, how many it holds, and the query that
@@ -165,10 +183,72 @@ export function WebhooksClient({
   activeTunnelWebhookId,
   onDeleteEndpoint,
   initialEventId = null,
+  initialEvent,
   healthFilter = null,
 }: Props) {
-  const [selectedId, setSelectedId] = useState<string | null>(initialEventId);
-  const closeDrawer = useCallback(() => setSelectedId(null), []);
+  const searchParams = useSearchParams();
+  // The open event IS `?event=`, not a copy of it, the same way the
+  // Explorer's selection is `?op=`: window.history.pushState integrates with
+  // the App Router, so useSearchParams re-renders this on an open AND on
+  // Back, and a deep link opens the drawer on the server render. The route
+  // is dynamic (the page awaits searchParams), so the first paint has it.
+  // Read through firstParam, as the page reads it for the seed: trimmed and
+  // bounded, so a padded `?event=%20WH-1%20` opens WH-1 on the page's copy
+  // rather than fetching an id no event has.
+  const selectedId =
+    firstParam(searchParams.get(WEBHOOK_EVENT_PARAM) ?? undefined) ?? null;
+  // Whether the open drawer is the one this page was loaded with. That is
+  // the only drawer with no history entry of its own: every other way in
+  // on this page (a feed row, the sidebar's Activity links, the palette's
+  // router.push) is a same-document navigation that pushed one, so closing
+  // pops it. A landed drawer (a link from another page, a pasted URL) is
+  // closed in place instead, because popping would leave the page. Cleared
+  // on its first close; nothing after that was loaded with the document.
+  const landedWithEvent = useRef(selectedId !== null);
+  // The server's copy is as old as the page load. A Retry forward in the
+  // deep-linked drawer re-reads the event and refreshes the page, but a row
+  // reopened before that refresh lands would remount on the stale copy, and
+  // a mounted drawer reads its seed once. So the seed is spent by the first
+  // close or pick, and from then on the drawer fetches like any other open
+  // (#923). Back to the deep-linked entry after that fetches too.
+  const [seedSpent, setSeedSpent] = useState(false);
+
+  const openEvent = useCallback(
+    (id: string) => {
+      setSeedSpent(true);
+      // Every other parameter (page, health, from, to) is kept.
+      const query = new URLSearchParams(searchParams.toString());
+      query.set(WEBHOOK_EVENT_PARAM, id);
+      window.history.pushState(
+        null,
+        "",
+        `${window.location.pathname}?${query}`,
+      );
+    },
+    [searchParams],
+  );
+
+  // Stable, and reads the ref and the live URL rather than state: the
+  // drawer's focus effect depends on onClose, and re-running it would move
+  // focus back into the dialog mid-close.
+  const closeDrawer = useCallback(() => {
+    setSeedSpent(true);
+    if (!landedWithEvent.current) {
+      // The same as the browser's Back: the feed's URL comes back, and a
+      // later Back leaves the page rather than reopening the drawer.
+      window.history.back();
+      return;
+    }
+    landedWithEvent.current = false;
+    const query = new URLSearchParams(window.location.search);
+    query.delete(WEBHOOK_EVENT_PARAM);
+    const rest = query.toString();
+    window.history.replaceState(
+      null,
+      "",
+      rest ? `${window.location.pathname}?${rest}` : window.location.pathname,
+    );
+  }, []);
 
   const {
     delivered,
@@ -264,7 +344,7 @@ export function WebhooksClient({
             acceptanceNoAnswer={acceptanceNoAnswer}
             seededSamples={seededSamples}
             filterParams={healthFilter?.params}
-            onSelect={setSelectedId}
+            onSelect={openEvent}
           />
         </div>
       </div>
@@ -273,6 +353,11 @@ export function WebhooksClient({
       {selectedId && (
         <EventDrawer
           eventId={selectedId}
+          initialEvent={
+            seedSpent || selectedId !== initialEventId
+              ? undefined
+              : initialEvent
+          }
           onClose={closeDrawer}
           overrideActive={overrideActive}
         />

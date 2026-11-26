@@ -1,0 +1,92 @@
+# VS Code recipe
+
+Building against PayPal Emulator means two dev servers: PayPal Emulator on `127.0.0.1:2999` and your app. This recipe starts both from one launch in VS Code, waits until both are ready, then opens the dashboard. It is two plain VS Code configuration files in your app's folder, with no extension.
+
+## Before you start
+
+- A clone of PayPal Emulator in a folder named `paypal-emulator` beside your app's folder, with `npm ci` run in it once. The recipe starts it with `npm run dev`, the same command as running it by hand.
+- Your app's dev command. The recipe uses `npm run dev`; change the `App` task's `command` if yours differs, and keep your app off port `2999`.
+- Google Chrome, which the launch entry opens. For Microsoft Edge, change its `type` to `msedge`.
+- Your app pointed at PayPal Emulator: [Connect](/dashboard/connect) gives the base URL and credentials for your stack.
+
+## Tasks
+
+Save this as `.vscode/tasks.json` in your app's folder:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "PayPal Emulator",
+      "type": "shell",
+      "command": "npm run dev",
+      "options": { "cwd": "${workspaceFolder}/../paypal-emulator" },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "paypal-emulator",
+        "pattern": { "regexp": "(?!)" },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "next dev",
+          "endsPattern": "Ready in"
+        }
+      }
+    },
+    {
+      "label": "App",
+      "type": "shell",
+      "command": "npm run dev",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "app",
+        "pattern": { "regexp": "(?!)" },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^> ",
+          "endsPattern": "[Rr]eady in"
+        }
+      }
+    },
+    {
+      "label": "PayPal Emulator and app",
+      "dependsOn": ["PayPal Emulator", "App"],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
+    }
+  ]
+}
+```
+
+- **Two background tasks.** A dev server never exits, so each task is marked `isBackground` and VS Code treats it as ready when its output matches `endsPattern`. PayPal Emulator's `npm run dev` prints `✓ Ready in` followed by the start time once it answers, which is the line `Ready in` matches. `activeOnStart` counts each task as active from its start, so a server whose output never matches `beginsPattern` (Django's or Laravel's) is still watched for its ready line. `beginsPattern` only marks a restart, and must never match the ready line, which is why it names a line npm prints as it starts the script.
+- **Your app's ready line.** `[Rr]eady in` matches a Next.js app (`✓ Ready in 1.2s`) and a Vite app (`VITE v6.0.0  ready in 300 ms`). For another server, set `endsPattern` to a regular expression that matches the line it prints once it is listening: `Quit the server with` for Django's `runserver`, `Server running on` for Laravel's `php artisan serve`.
+- **One task for both.** `PayPal Emulator and app` starts the two in parallel and finishes when both are ready. Run it on its own with **Tasks: Run Task** in the command palette.
+- **No problems reported.** The `(?!)` pattern never matches, so neither task adds entries to the Problems panel: the matcher is there only to say when the server is ready.
+
+## Launch
+
+Save this as `.vscode/launch.json` in the same folder:
+
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "PayPal Emulator and app",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:2999/dashboard",
+      "preLaunchTask": "PayPal Emulator and app"
+    }
+  ]
+}
+```
+
+Pick **PayPal Emulator and app** in Run and Debug and press F5. VS Code runs the compound task first, each server in its own terminal, and opens the dashboard in a new browser window once both report ready.
+
+Both servers keep running after you close the browser window. Stop them with **Tasks: Terminate Task**, or by closing their terminals.
+
+## Related
+
+- [Workflows](/docs/workflows): a saved workflow's page shows how to run it in CI.
+- [Control API](/docs/control-api): reset the store and check readiness from a test suite.

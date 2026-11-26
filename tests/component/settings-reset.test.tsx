@@ -9,7 +9,7 @@
  * names the copy the reset wrote.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ResetButton } from "@/components/dashboard/settings-reset";
 import { RESET_CATEGORIES, RESET_KEEPS } from "@/lib/data-reset";
@@ -79,7 +79,13 @@ describe("the confirm strip", () => {
     expect(text).toContain("saves a copy of this environment's database");
     expect(text).toContain(".bak file in the data directory");
     expect(text).toContain("keeps the two newest copies");
-    expect(text).toContain('"Syncing your data"');
+    // The restore steps are a link away, not a heading named in prose.
+    const restore = within(strip).getByRole("link", {
+      name: "Restore a reset from its backup",
+    });
+    expect(restore.getAttribute("href")).toBe(
+      "/docs/modes#restore-a-reset-from-its-backup",
+    );
     // A copy is saved first, so neither claim of irreversibility is true.
     expect(text).not.toMatch(/cannot be undone|permanently/i);
   });

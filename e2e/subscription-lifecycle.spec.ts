@@ -8,12 +8,14 @@ import { focusByTab } from "./support/focus";
 import { waitForSoftNavigation } from "./support/navigation";
 import {
   MOCK,
+  PROXY,
   approveOrder,
   approvedSubscription,
   authed,
   createSubscription,
 } from "./support/api";
 import {
+  SAMPLE_EVENTS,
   SAMPLE_PLANS,
   SAMPLE_PLAN_NAMES,
   SAMPLE_SUBSCRIBERS,
@@ -265,6 +267,7 @@ test.describe("Emulator subscription lifecycle API", () => {
     const row = page.locator(`tr[id="${id}"]`);
     await expect(row).toBeVisible();
     await simulate(row, "Expire term");
+    await row.getByRole("button", { name: "Yes, expire" }).click();
     await expect(row.getByText("EXPIRED", { exact: true })).toBeVisible();
 
     // The emulator reports the status it was given, and every lifecycle
@@ -966,6 +969,20 @@ test.describe("Subscriptions page actions", () => {
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
 
     await simulate(row, "Expire term");
+    // Terminal, like Cancel subscription, so it asks first (#975): Keep
+    // takes focus and backs out with nothing sent.
+    await expect(
+      row.getByText(
+        "Expire the term? The subscription ends and cannot be reactivated.",
+      ),
+    ).toBeVisible();
+    await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
+    await row.getByRole("button", { name: "Keep" }).click();
+    await expect(row.getByRole("button", { name: /Simulate/ })).toBeFocused();
+    expect(await subscriptionStatus(request, id)).toBe("ACTIVE");
+
+    await simulate(row, "Expire term");
+    await row.getByRole("button", { name: "Yes, expire" }).click();
     await expect(row.getByText("EXPIRED", { exact: true })).toBeVisible();
     const announced = page.getByRole("status", { name: "Action updates" });
     await expect(announced).toContainText("Term expired");
@@ -1362,7 +1379,7 @@ test.describe("Subscribers list paging", () => {
 
     // The pager is the last stop on the page, so the walk to it is backwards
     // from the end rather than forwards through 100 rows of actions.
-    const next = pager.getByRole("link", { name: "Next →" });
+    const next = pager.getByRole("link", { name: "Next", exact: true });
     for (let presses = 0; presses < 5; presses += 1) {
       if (await next.evaluate((node) => node === document.activeElement)) {
         break;
@@ -1410,9 +1427,10 @@ test.describe("Subscribers list paging", () => {
     await expect(page.getByText("No subscribers yet.")).toHaveCount(0);
   });
 
-  // A link to one subscriber used to be a bare #<id>, which opened page 1
-  // and found no row for anyone past the first 100 (#586).
-  test("a customer's subscription links open the page that holds the row", async ({
+  // A link to one subscriber used to open the list page that held its row
+  // (#586); every link now opens the subscription's own page (#1218),
+  // whichever page of the list the row is on.
+  test("a customer's subscription links open the subscription's page", async ({
     page,
   }) => {
     await page.goto(
@@ -1421,17 +1439,10 @@ test.describe("Subscribers list paging", () => {
     const link = page.getByRole("link", { name: rowId(101) });
     await focusByTab(page, link);
     await page.keyboard.press("Enter");
-
-    await waitForSoftNavigation(
-      page,
-      `/dashboard/subscriptions?page=2#${rowId(101)}`,
-    );
+    await waitForSoftNavigation(page, `/dashboard/subscriptions/${rowId(101)}`);
     await expect(
-      page
-        .getByRole("navigation", { name: "subscribers pagination" })
-        .getByText("Page 2 of 2"),
+      page.getByRole("heading", { level: 1, name: rowId(101) }),
     ).toBeVisible();
-    await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
 
     // The profile's timeline entry for the same subscription goes the same way.
     await page.goto(
@@ -1440,37 +1451,250 @@ test.describe("Subscribers list paging", () => {
     const entry = page.getByRole("link", { name: "Subscription active" });
     await focusByTab(page, entry);
     await page.keyboard.press("Enter");
-    await waitForSoftNavigation(
-      page,
-      `/dashboard/subscriptions?page=2#${rowId(101)}`,
-    );
-    await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
+    await waitForSoftNavigation(page, `/dashboard/subscriptions/${rowId(101)}`);
   });
 
-  // The same link opened as a document (new tab, pasted, bookmarked). While
-  // the page streamed under the dashboard-wide loading.tsx (until #1200), its
-  // redirect arrived as a meta tag that Next turns into a hard
-  // location.replace(), and that load ended on the right URL and page with
-  // the window still at the top (#716). Now it is a 307 that goto follows;
-  // the URL is still waited for rather than asserted, so either shape of
-  // redirect passes and only the landing is under test (#930).
-  test("a subscriber link opened as a document lands on the row", async ({
+  // Boundary: a subscriber nothing was delivered about and no call named.
+  // These rows were written straight into the table, so both lists are empty
+  // and each says so rather than showing a blank section.
+  test("a row on page 2 opens a page whose empty sections say they are empty", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/subscriptions?page=2");
+    const row = page.locator(`tr[id="${rowId(101)}"]`);
+    await expect(row).toHaveAttribute(
+      "aria-label",
+      `Open subscription ${rowId(101)}`,
+    );
+    // The plan cell is plain text, so a click on it is the row's.
+    await row.getByText(SAMPLE_PLAN_NAMES.proMonthly).click();
+    await waitForSoftNavigation(page, `/dashboard/subscriptions/${rowId(101)}`);
+
+    await expect(
+      page.getByText("No webhook deliveries name this subscription yet."),
+    ).toBeVisible();
+    await expect(
+      page.getByText("No API calls recorded for this id."),
+    ).toBeVisible();
+    await expect(page.getByText("No payments yet.")).toBeVisible();
+  });
+
+  // The address these links used before (#586) still lands, now on the
+  // object page. A 307 that goto follows, so the URL is waited for (#930).
+  test("a ?subscription= link opened as a document lands on the subscription's page", async ({
     page,
   }) => {
     await page.goto(`/dashboard/subscriptions?subscription=${rowId(TOTAL)}`);
-    await page.waitForURL(`/dashboard/subscriptions?page=2#${rowId(TOTAL)}`);
-    await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeInViewport();
+    await page.waitForURL(`/dashboard/subscriptions/${rowId(TOTAL)}`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: rowId(TOTAL) }),
+    ).toBeVisible();
   });
 
-  // Next hands a repeated parameter over as an array, and an array bound into
-  // the position query threw and rendered the error boundary (found in review).
-  test("a repeated subscription parameter opens the first one's row", async ({
+  // Next hands a repeated parameter over as an array (found in review):
+  // firstParam keeps the first.
+  test("a repeated subscription parameter opens the first one's page", async ({
     page,
   }) => {
     await page.goto(
       `/dashboard/subscriptions?subscription=${rowId(TOTAL)}&subscription=${rowId(101)}`,
     );
-    await page.waitForURL(`/dashboard/subscriptions?page=2#${rowId(TOTAL)}`);
-    await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeVisible();
+    await page.waitForURL(`/dashboard/subscriptions/${rowId(TOTAL)}`);
+  });
+});
+
+test.describe("One subscription's page (#1218)", () => {
+  const timeline = (page: Page) =>
+    page.locator("section", {
+      has: page.getByRole("heading", { name: "Lifecycle timeline" }),
+    });
+  const transactions = (page: Page) =>
+    page.locator("section", {
+      has: page.getByRole("heading", { name: "Transactions" }),
+    });
+
+  test("a seeded subscriber's row opens its page: header, actions, activation and the create call", async ({
+    page,
+  }) => {
+    const id = SAMPLE_SUBSCRIBERS.chen;
+    await page.goto("/dashboard/subscriptions");
+    // Opened from the keyboard, the row's own key. `j` moving the cursor
+    // proves the list has hydrated, so the Enter after it is not swallowed.
+    const row = page.locator(`tr[id="${id}"]`);
+    const rows = page.locator("tbody tr[aria-label^='Open subscription ']");
+    await expect(async () => {
+      await page.keyboard.press("j");
+      await expect(rows.nth(1)).toBeFocused({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await row.focus();
+    await page.keyboard.press("Enter");
+    await waitForSoftNavigation(page, `/dashboard/subscriptions/${id}`);
+
+    await expect(
+      page.getByRole("heading", { level: 1, name: id }),
+    ).toBeVisible();
+    await expect(page).toHaveTitle(new RegExp(`Subscription ${id}`));
+    await expect(
+      page.getByRole("button", { name: "Copy subscription ID" }),
+    ).toBeVisible();
+    // The row's own SubscriberActions. Which buttons it holds depends on the
+    // status earlier tests in this file left Sarah's subscription in, so the
+    // check is the note that always sits under them.
+    await expect(
+      page.getByText(/^Simulate runs offline billing events\./),
+    ).toBeVisible();
+    // The seeded activation delivery, by its own id: earlier tests in the
+    // suite re-activate this subscription and add deliveries of their own.
+    await expect(
+      timeline(page).locator(
+        `a[href="/dashboard/webhooks?event=${SAMPLE_EVENTS.subscriptionActivated}"]`,
+      ),
+    ).toHaveText("Subscription activated");
+    // The seeded create call (MOCK-REQ-008) is one of the calls that named
+    // the id; the newest five are listed, so the footer is what is certain.
+    const calls = page.locator("section", {
+      has: page.getByRole("heading", { name: "Recorded API calls" }),
+    });
+    await expect(
+      calls.getByRole("link", { name: /that named this id$/ }),
+    ).toHaveAttribute("href", new RegExp(`resource=${id}`));
+    await expectNoSeriousA11yViolations(page, `/dashboard/subscriptions/${id}`);
+  });
+
+  test("a subscription created through the proxy lists its create call and its activation", async ({
+    page,
+    request,
+  }) => {
+    const created = await createSubscription(request, {
+      base: PROXY,
+      email: "object-page-proxy@test.example.com",
+    });
+    await approveOrder(request, created.id);
+    await page.goto(`/dashboard/subscriptions/${created.id}`);
+    const calls = page.locator("section", {
+      has: page.getByRole("heading", { name: "Recorded API calls" }),
+    });
+    await expect(
+      calls.getByRole("link", {
+        name: "/v1/billing/subscriptions",
+        exact: true,
+      }),
+    ).toHaveAttribute("href", /\/dashboard\/requests\?log=/);
+    await expect(
+      timeline(page).getByRole("link", { name: "Subscription activated" }),
+    ).toHaveAttribute("href", /\/dashboard\/webhooks\?event=/);
+  });
+
+  test("Renew now and Fail payment redraw the page in place", async ({
+    page,
+    request,
+  }) => {
+    const id = await approvedSubscription(request, {
+      email: "object-page@test.example.com",
+    });
+    await page.goto(`/dashboard/subscriptions/${id}`);
+    const header = page
+      .getByRole("heading", { level: 1, name: id })
+      .locator("..");
+    const sales = transactions(page).locator("tbody tr");
+    const saleEntries = timeline(page).getByText(/^PAYMENT\.SALE\.COMPLETED/);
+    // Activation may already have billed the first cycle; Renew now adds one.
+    await expect(transactions(page)).toBeVisible();
+    const salesBefore = await sales.count();
+    const entriesBefore = await saleEntries.count();
+
+    await simulate(page.locator("main"), "Renew now");
+    await expect(saleEntries).toHaveCount(entriesBefore + 1);
+    await expect(sales).toHaveCount(salesBefore + 1);
+    await expect(sales.last()).toContainText("COMPLETED");
+    await expect(page).toHaveURL(`/dashboard/subscriptions/${id}`);
+
+    await simulate(page.locator("main"), "Fail payment");
+    await expect(header.getByText("SUSPENDED", { exact: true })).toBeVisible();
+    await expect(page.getByText("Outstanding balance")).toBeVisible();
+    await expect(
+      timeline(page).getByText(/^BILLING\.SUBSCRIPTION\.PAYMENT\.FAILED/),
+    ).toBeVisible();
+    await expect(
+      timeline(page).getByText(/^BILLING\.SUBSCRIPTION\.SUSPENDED/),
+    ).toBeVisible();
+  });
+
+  test("?tab=json opens the Resource JSON tab, survives a reload, and the tabs follow the ARIA pattern", async ({
+    page,
+  }) => {
+    const id = SAMPLE_SUBSCRIBERS.chen;
+    await page.goto(`/dashboard/subscriptions/${id}?tab=json`);
+    const tabs = page.getByRole("tablist", { name: "Subscription views" });
+    const json = tabs.getByRole("tab", { name: /^Resource JSON/ });
+    const overview = tabs.getByRole("tab", { name: "Overview" });
+    await expect(json).toHaveAttribute("aria-selected", "true");
+    await expect(json).toHaveAttribute(
+      "aria-controls",
+      "subscription-panel-json",
+    );
+    await expect(overview).toHaveAttribute("tabindex", "-1");
+    const body = page.getByRole("group", { name: "Subscription JSON" });
+    await expect(body).toContainText(`"id": "${id}"`);
+    await expect(body).toContainText("/api/paypal/v1/billing/subscriptions/");
+    await expect(page.getByRole("button", { name: "Copy JSON" })).toBeVisible();
+    // The JSON block sits below the fold of the scrolling <main>, where
+    // axe's color-contrast throws instead of checking (#669, fitToViewport).
+    await fitToViewport(page, page.locator("main"));
+    await expectNoSeriousA11yViolations(
+      page,
+      `/dashboard/subscriptions/${id}?tab=json`,
+    );
+
+    await page.reload();
+    await expect(json).toHaveAttribute("aria-selected", "true");
+
+    // Arrows and Home/End move the selection, and it lands in the URL.
+    await json.focus();
+    await page.keyboard.press("Home");
+    await waitForSoftNavigation(page, `/dashboard/subscriptions/${id}`);
+    await expect(overview).toHaveAttribute("aria-selected", "true");
+    await expect(overview).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await waitForSoftNavigation(
+      page,
+      `/dashboard/subscriptions/${id}?tab=json`,
+    );
+    await page.keyboard.press("End");
+    await expect(json).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("an id no subscription has gets a not-found page that links back", async ({
+    page,
+  }) => {
+    const response = await page.goto("/dashboard/subscriptions/I-NO-SUCH-ID");
+    expect(response?.status()).toBe(404);
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "No subscription has the id I-NO-SUCH-ID",
+      }),
+    ).toBeVisible();
+    await page
+      .getByRole("link", { name: "Open the Subscriptions list" })
+      .click();
+    await waitForSoftNavigation(page, "/dashboard/subscriptions");
+  });
+
+  test("a press on a row's own button does not open the row", async ({
+    page,
+    request,
+  }) => {
+    // A fresh ACTIVE subscription, so its row has a Simulate menu whatever
+    // the shared seed's subscriptions were left as.
+    const id = await approvedSubscription(request, {
+      email: "row-button@test.example.com",
+    });
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    const menu = await openSimulateMenu(row);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(page).toHaveURL("/dashboard/subscriptions");
   });
 });

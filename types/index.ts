@@ -5,6 +5,7 @@ import type {
   ForwardBlockReason,
   ForwardAttemptResponse,
   ForwardTrigger,
+  HandlerVerification,
   ProcessedReason,
 } from "@/lib/webhook-policy";
 import type { Money } from "@/lib/money";
@@ -568,6 +569,18 @@ export interface WebhookEvent {
    * test traffic, and keeps it out of the handler's acceptance rate.
    */
   faultCase?: FaultCase | null;
+  /**
+   * What PayPal Emulator saw the developer's handler do about this delivery's
+   * signature (#1268): its verify-webhook-signature verdict, or a
+   * certificate fetch while it was in flight. Null when nothing was seen.
+   */
+  handlerVerification?: HandlerVerification | null;
+  /**
+   * When the handler last fetched the signing certificate, on the drawer's
+   * detail read only: what the drawer says about a delivery that carries no
+   * stamp of its own, because a handler caches the certificate.
+   */
+  certFetchedAt?: string | null;
   timestamp: string;
   /**
    * How many times PayPal Emulator's Retry forward re-sent this delivery. A PayPal
@@ -588,6 +601,11 @@ export interface PaymentTimelineEvent {
   detail?: string;
   timestamp: string;
   type: "info" | "success" | "error" | "webhook";
+  /**
+   * The delivery this entry is, open in the Webhooks drawer. Set on stored
+   * webhook entries only: no other step has a page of its own to open.
+   */
+  href?: string;
 }
 
 /**

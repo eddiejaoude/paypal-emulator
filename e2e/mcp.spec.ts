@@ -4,6 +4,7 @@ import type { DashboardStats, HealthCheck } from "@/types";
 import { OFFLINE_PIN_HINT } from "@/lib/mode-copy";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import pkg from "@/package.json";
 
 /**
  * The MCP endpoint + its toolbar toggle.
@@ -135,6 +136,9 @@ test.describe("MCP endpoint", () => {
     expect(init.status()).toBe(200);
     const initBody = await init.json();
     expect(initBody.result.serverInfo.name).toBe("paypal-emulator");
+    // #1361: the release a client is talking to, read from package.json the
+    // way the server reads it, so a bump cannot leave the reply behind.
+    expect(initBody.result.serverInfo.version).toBe(pkg.version);
     expect(initBody.result.protocolVersion).toBe("2025-06-18");
 
     // The negotiated revision is then accepted as the request header.
@@ -388,6 +392,59 @@ test.describe("MCP endpoint", () => {
       page,
       "/dashboard/requests with an MCP tool's row expanded",
     );
+  });
+
+  test("an agent creates, approves and captures an order with no browser, told how by initialize (#1185)", async ({
+    page,
+    request,
+  }) => {
+    await enableMcp(page);
+
+    // What the agent is told on connecting: the order of operations and
+    // where to point the app under test.
+    const init = await rpc(request, "initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "e2e", version: "0" },
+    });
+    const { instructions } = (await init.json()).result as {
+      instructions: string;
+    };
+    expect(instructions).toContain("Call get_status first");
+    expect(instructions).toMatch(/PAYPAL_API_BASE=http:\/\/\S+\/api\/paypal/);
+    expect(instructions).toContain("approve_order");
+    expect(instructions).toContain("/docs/mcp");
+
+    const created = await callTool<{ meta: { orderId: string } }>(
+      request,
+      "create_order",
+      { amount: "24.00" },
+    );
+    const orderId = created.meta.orderId;
+
+    // A buyer has not approved it yet, so the cancel leg is open: nothing
+    // changes, and there is no cancel_url to send the buyer to.
+    const cancelled = await callTool<{ changed: boolean; cancelUrl: unknown }>(
+      request,
+      "cancel_approval",
+      { token: orderId },
+    );
+    expect(cancelled).toMatchObject({ changed: false, cancelUrl: null });
+
+    const approved = await callTool<{ message: string; returnUrl: unknown }>(
+      request,
+      "approve_order",
+      { orderId },
+    );
+    expect(approved.message).toContain(`order ${orderId} is APPROVED`);
+    expect(approved.returnUrl).toBeNull();
+
+    const captured = await callTool<{ responseBody: { status: string } }>(
+      request,
+      "capture_order",
+      { orderId },
+    );
+    expect(captured.responseBody.status).toBe("COMPLETED");
   });
 
   test.describe("under prefers-reduced-motion", () => {

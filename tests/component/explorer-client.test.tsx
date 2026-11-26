@@ -39,7 +39,7 @@ vi.mock("@/app/actions/explorer", () => ({
   loadExplorerOperation: actions.load,
   sendExplorerRequest: actions.send,
 }));
-// The rail's "Save as a workflow step" form (#361) imports its action.
+// The "Save as a workflow step" form under Send (#361) imports its action.
 vi.mock("@/app/actions/workflow", () => ({
   addStepToWorkflow: vi.fn(),
 }));
@@ -437,6 +437,87 @@ describe("why Send is off", () => {
     ).toHaveProperty("disabled", true);
     const preview = screen.getByRole("region", { name: "Request" });
     expect(preview.textContent).toContain("id is required");
+  });
+});
+
+describe("?id= (#1223)", () => {
+  async function openWithId(id: string) {
+    actions.load.mockResolvedValue({
+      success: true,
+      detail: detail(operation(REQUIRE_EVIDENCE)),
+    } satisfies ExplorerOperationResult);
+    routing.params = new URLSearchParams({ op: REQUIRE_EVIDENCE.id, id });
+    render(<ExplorerClient index={INDEX} target="sandbox" />);
+    await act(async () => {});
+  }
+
+  it("fills the operation's one path parameter with an id-shaped value", async () => {
+    await openWithId("PP-D-123");
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", false);
+    expect(
+      screen.getByRole("region", { name: "Request" }).textContent,
+    ).toContain("/v1/customer/disputes/PP-D-123/require-evidence");
+  });
+
+  it("ignores a value that is not an id, leaving the form as ?op= alone opens it", async () => {
+    await openWithId("../x");
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByRole("region", { name: "Request" }).textContent,
+    ).toContain("id is required");
+  });
+
+  it("drops the id when another operation is picked, because it was for this one", async () => {
+    await openWithId("PP-D-123");
+    const search = screen.getByLabelText("Search operations");
+    fireEvent.focus(search);
+    fireEvent.change(search, { target: { value: "create order" } });
+    fireEvent.mouseDown(screen.getByRole("option", { name: /Create order/ }));
+
+    expect(window.history.pushState).toHaveBeenCalledWith(
+      null,
+      "",
+      "/dashboard/explorer?op=POST+%2Fv2%2Fcheckout%2Forders",
+    );
+  });
+
+  it("fills nothing in an operation with more than one path parameter", async () => {
+    const twoParams: CatalogOperationSummary = {
+      id: "GET /v1/customer/disputes/{id}/evidence/{evidence_id}",
+      family: "customer_disputes_v1",
+      method: "GET",
+      path: "/v1/customer/disputes/{id}/evidence/{evidence_id}",
+      summary: "Show evidence",
+      tags: ["disputes"],
+      emulated: false,
+    };
+    actions.load.mockResolvedValue({
+      success: true,
+      detail: detail(operation(twoParams)),
+    } satisfies ExplorerOperationResult);
+    routing.params = new URLSearchParams({ op: twoParams.id, id: "PP-D-123" });
+    render(
+      <ExplorerClient
+        index={{ ...INDEX, operations: [...INDEX.operations, twoParams] }}
+        target="sandbox"
+      />,
+    );
+    await act(async () => {});
+
+    // Which of the two the id is for cannot be known, so neither is guessed.
+    expect(screen.getByLabelText("id (required)")).toHaveProperty("value", "");
+    expect(screen.getByLabelText("evidence_id (required)")).toHaveProperty(
+      "value",
+      "",
+    );
+    expect(screen.getByRole("button", { name: twoParams.id })).toHaveProperty(
+      "disabled",
+      true,
+    );
   });
 });
 

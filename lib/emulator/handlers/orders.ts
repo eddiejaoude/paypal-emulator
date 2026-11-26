@@ -686,7 +686,7 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
  * PayPal says PAYER_ACTION_REQUIRED when the source makes the buyer act at
  * `payer-action` (awaitsPayerAction), CREATED otherwise.
  */
-function orderWireStatus(
+export function orderWireStatus(
   order: Order,
   source: StoredPaymentSource | null,
 ): OrderWireStatus {

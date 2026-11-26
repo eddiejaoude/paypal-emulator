@@ -132,7 +132,7 @@ export async function register(): Promise<void> {
       console.warn(
         `[paypal-emulator] Ignoring ${name}: PayPal Emulator does not read a ` +
           "variable by that name. Check the spelling against the " +
-          "Configuration table in README.md.",
+          "Configuration page, /docs/configuration.",
       );
     }
 

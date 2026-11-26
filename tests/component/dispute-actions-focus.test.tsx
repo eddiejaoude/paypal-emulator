@@ -4,6 +4,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   acceptClaim,
+  adjudicateDispute,
   escalateDispute,
   makeDisputeOffer,
   provideDisputeEvidence,
@@ -93,6 +94,18 @@ const forms = [
     target: "Keep",
     close: "Keep",
   },
+  {
+    name: "seller-win",
+    trigger: "Win as seller",
+    target: "Keep",
+    close: "Keep",
+  },
+  {
+    name: "buyer-win",
+    trigger: "Buyer wins",
+    target: "Keep",
+    close: "Keep",
+  },
 ] as const;
 
 function focusedControl(name: (typeof forms)[number]["target"]): HTMLElement {
@@ -167,6 +180,38 @@ const successfulForms = [
     mockSuccess: () =>
       vi.mocked(acceptClaim).mockResolvedValueOnce({ success: true }),
     wasCalled: () => expect(acceptClaim).toHaveBeenCalledOnce(),
+    nextProps: { resolved: true },
+    destination: "no actions",
+    findDestination: terminalTarget,
+  },
+  {
+    name: "win as seller",
+    trigger: "Win as seller",
+    field: null,
+    submit: "Yes, settle",
+    mockSuccess: () =>
+      vi.mocked(adjudicateDispute).mockResolvedValueOnce({ success: true }),
+    wasCalled: () =>
+      expect(adjudicateDispute).toHaveBeenCalledExactlyOnceWith(
+        baseProps.disputeId,
+        "SELLER_FAVOR",
+      ),
+    nextProps: { resolved: true },
+    destination: "no actions",
+    findDestination: terminalTarget,
+  },
+  {
+    name: "buyer wins",
+    trigger: "Buyer wins",
+    field: null,
+    submit: "Yes, refund",
+    mockSuccess: () =>
+      vi.mocked(adjudicateDispute).mockResolvedValueOnce({ success: true }),
+    wasCalled: () =>
+      expect(adjudicateDispute).toHaveBeenCalledExactlyOnceWith(
+        baseProps.disputeId,
+        "BUYER_FAVOR",
+      ),
     nextProps: { resolved: true },
     destination: "no actions",
     findDestination: terminalTarget,
@@ -363,19 +408,65 @@ describe("dispute inline form focus", () => {
     await waitFor(() => expect(buyerAnswer.matches(":disabled")).toBe(false));
   });
 
-  it("announces the accept question and associates both answers with it", async () => {
+  it.each([
+    ["Accept claim", "Yes, accept", /refunds the buyer/],
+    ["Win as seller", "Yes, settle", /money stays captured/],
+    ["Buyer wins", "Yes, refund", /refunds the capture/],
+  ] as const)(
+    "announces the %s question and associates both answers with it",
+    async (trigger, confirm, question) => {
+      const user = userEvent.setup();
+      renderActions();
+
+      await user.click(screen.getByRole("button", { name: trigger }));
+
+      const asked = screen.getByText(question);
+      expect(asked.getAttribute("role")).toBe("alert");
+      for (const name of ["Keep", confirm]) {
+        expect(
+          screen.getByRole("button", { name }).getAttribute("aria-describedby"),
+        ).toBe(asked.id);
+      }
+    },
+  );
+
+  it.each(["Win as seller", "Buyer wins"] as const)(
+    "sends nothing when %s is backed out of with Keep or Escape",
+    async (trigger) => {
+      const user = userEvent.setup();
+      renderActions();
+
+      await user.click(screen.getByRole("button", { name: trigger }));
+      await user.click(screen.getByRole("button", { name: "Keep" }));
+      await user.click(screen.getByRole("button", { name: trigger }));
+      await user.keyboard("{Escape}");
+
+      expect(adjudicateDispute).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: trigger })).toBeTruthy();
+    },
+  );
+
+  it("reports a refused adjudication and asks again, with the row still usable", async () => {
+    vi.mocked(adjudicateDispute).mockResolvedValueOnce({
+      success: false,
+      error: "PayPal Emulator could not adjudicate PP-D-FOCUS.",
+    });
     const user = userEvent.setup();
     renderActions();
 
-    await user.click(screen.getByRole("button", { name: "Accept claim" }));
+    await user.click(screen.getByRole("button", { name: "Buyer wins" }));
+    await user.click(screen.getByRole("button", { name: "Yes, refund" }));
 
-    const question = screen.getByText(/refunds the buyer/);
-    expect(question.getAttribute("role")).toBe("alert");
-    for (const name of ["Keep", "Yes, accept"]) {
-      expect(
-        screen.getByRole("button", { name }).getAttribute("aria-describedby"),
-      ).toBe(question.id);
-    }
+    const keep = await screen.findByRole("button", { name: "Keep" });
+    expect(
+      screen.getByRole("alert", { name: "Action errors" }).textContent,
+    ).toContain("PayPal Emulator could not adjudicate PP-D-FOCUS.");
+    expect(document.activeElement).toBe(keep);
+    // Backing out returns the row, every action enabled.
+    await user.click(keep);
+    expect(
+      screen.getByRole("button", { name: "Buyer wins" }).matches(":disabled"),
+    ).toBe(false);
   });
 });
 

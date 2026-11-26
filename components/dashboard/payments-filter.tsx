@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { PAGE_SEARCH_ATTR } from "@/lib/use-key-sequence";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { updateTransactionFilters } from "@/app/actions/sync";
 import {
@@ -12,44 +12,89 @@ import {
   TRANSACTION_TYPE_OPTIONS,
   type TransactionSearchFilters,
 } from "@/lib/transaction-filters";
+import type {
+  PaymentFacets,
+  PaymentFilters,
+  PaymentKind,
+} from "@/lib/sync-store";
 import { useServerAction } from "@/components/ui/use-server-action";
 
+const PAYMENTS_PATH = "/dashboard/payments";
+
+/**
+ * The URL parameters that carry `filters`, in one place for every link that
+ * has to keep them: the chips, the search form, pagination and "Go to page
+ * 1". `kind` travels as `?type=`, the Type column's word for it.
+ */
+export function paymentFilterParams(
+  filters: PaymentFilters,
+): Record<string, string> {
+  const params: Record<string, string> = {};
+  if (filters.q) params.q = filters.q;
+  if (filters.from) params.from = filters.from;
+  if (filters.to) params.to = filters.to;
+  if (filters.status) params.status = filters.status;
+  if (filters.kind) params.type = filters.kind;
+  if (filters.currency) params.currency = filters.currency;
+  return params;
+}
+
+/** The first page of the Payments table under `filters`. */
+export function paymentsHref(filters: PaymentFilters): string {
+  const query = new URLSearchParams(paymentFilterParams(filters)).toString();
+  return query ? `${PAYMENTS_PATH}?${query}` : PAYMENTS_PATH;
+}
+
+const KIND_LABELS: Record<PaymentKind, string> = {
+  order: "Order",
+  transaction: "Transaction",
+};
+
 interface Props {
-  initialQ: string;
-  initialFrom: string;
-  initialTo: string;
+  /** The filters in the URL, already validated by the page. */
+  filters: PaymentFilters;
+  /** The statuses and kinds the table holds, offered as chips. */
+  facets: PaymentFacets;
   /**
    * The PayPal-side Transaction Search filters the next sync will send —
    * stored settings, not URL state, because they narrow what PayPal RETURNS
    * rather than what this table shows.
    */
   syncFilters: TransactionSearchFilters;
-  /** Currencies present in the stored rows, offered beside "any". */
+  /** Currencies present in the stored rows: chips, and sync options. */
   currencies: string[];
+  /** On the emulator there is no sync, so there is no sync scope to set. */
+  offline: boolean;
 }
 
 const INPUT =
   "rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-400 outline-none transition-colors focus:border-zinc-500";
 
+const LABEL = "text-[11px] font-medium text-zinc-400";
+
 /**
- * Search + date-range filters for the Payments table, and the three
+ * Search, date-range and chip filters for the Payments table, and the three
  * Transaction Search filters the next sync sends to PayPal.
  *
  * The two halves are deliberately separated on screen, because they act at
- * different times: `?q=&from=&to=` filter the rows PayPal Emulator already has (in the
- * URL, so they survive a refresh and deep-link), while status / type /
- * currency are sent to PayPal on the NEXT sync and decide which rows PayPal Emulator
- * fetches at all. Presenting them as one set of filters would promise that
- * changing a status hides rows now, which it cannot.
+ * different times: the search, dates and chips filter the rows PayPal
+ * Emulator already has (in the URL, so they survive a refresh and
+ * deep-link), while the sync scope is sent to PayPal on the NEXT sync and
+ * decides which rows PayPal Emulator fetches at all. The sync scope is
+ * therefore folded away under a summary of what is stored, and absent
+ * offline, where nothing is synced (#1193).
  */
 export function PaymentsFilter({
-  initialQ,
-  initialFrom,
-  initialTo,
+  filters,
+  facets,
   syncFilters,
   currencies,
+  offline,
 }: Props) {
   const router = useRouter();
+  const initialQ = filters.q ?? "";
+  const initialFrom = filters.from ?? "";
+  const initialTo = filters.to ?? "";
   const [q, setQ] = useState(initialQ);
   const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState(initialTo);
@@ -69,93 +114,187 @@ export function PaymentsFilter({
     setTo(initialTo);
   }
 
-  const hasActiveFilters = !!(initialQ || initialFrom || initialTo);
+  const hasActiveFilters = Object.keys(paymentFilterParams(filters)).length > 0;
 
   function apply(e: React.FormEvent) {
     e.preventDefault();
-    const params = new URLSearchParams();
-    if (q.trim()) params.set("q", q.trim());
-    if (from) params.set("from", from);
-    if (to) params.set("to", to);
-    const query = params.toString();
-    router.push(`/dashboard/payments${query ? `?${query}` : ""}`);
+    // The chips are links, not inputs, so the form carries them across
+    // from the URL: a search must not silently drop a status the table is
+    // narrowed to.
+    router.push(
+      paymentsHref({
+        ...filters,
+        q: q.trim() || undefined,
+        from: from || undefined,
+        to: to || undefined,
+      }),
+    );
   }
 
   function clear() {
     setQ("");
     setFrom("");
     setTo("");
-    router.push("/dashboard/payments");
+    router.push(PAYMENTS_PATH);
   }
+
+  // The active value is offered even when no stored row holds it any more,
+  // so a deep link to it shows which chip is on and how to turn it off.
+  const withActive = <T extends string>(values: readonly T[], active?: T) =>
+    active && !values.includes(active) ? [...values, active] : [...values];
 
   return (
     <div className="flex flex-col gap-3">
-      <form
-        onSubmit={apply}
-        className="flex flex-wrap items-end gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3"
-      >
-        <div className="flex min-w-[220px] flex-1 flex-col gap-1">
-          <label
-            htmlFor="payments-filter-q"
-            className="text-[11px] font-medium text-zinc-400"
-          >
-            Search
-          </label>
-          <input
-            id="payments-filter-q"
-            type="text"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Payment ID, customer email, or name…"
-            className={INPUT}
-            // `/` from anywhere on the page focuses this box (#102).
-            {...{ [PAGE_SEARCH_ATTR]: "" }}
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="payments-filter-from"
-            className="text-[11px] font-medium text-zinc-400"
-          >
-            From
-          </label>
-          <input
-            id="payments-filter-from"
-            type="date"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-            className={`${INPUT} [color-scheme:dark]`}
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="payments-filter-to"
-            className="text-[11px] font-medium text-zinc-400"
-          >
-            To
-          </label>
-          <input
-            id="payments-filter-to"
-            type="date"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-            className={`${INPUT} [color-scheme:dark]`}
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          <Button type="submit">Apply</Button>
-          {hasActiveFilters && (
-            <Button
-              variant="ghost"
-              onClick={clear}
-              className="border border-zinc-800"
-            >
-              Clear
-            </Button>
-          )}
-        </div>
-      </form>
-      <SyncFilters initial={syncFilters} currencies={currencies} />
+      <div className="flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
+        <form onSubmit={apply} className="flex flex-wrap items-end gap-3">
+          <div className="flex min-w-[220px] flex-1 flex-col gap-1">
+            <label htmlFor="payments-filter-q" className={LABEL}>
+              Search
+            </label>
+            <input
+              id="payments-filter-q"
+              type="text"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Payment ID, customer email, or name…"
+              className={INPUT}
+              // `/` from anywhere on the page focuses this box (#102).
+              {...{ [PAGE_SEARCH_ATTR]: "" }}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="payments-filter-from" className={LABEL}>
+              From
+            </label>
+            <input
+              id="payments-filter-from"
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              className={`${INPUT} [color-scheme:dark]`}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="payments-filter-to" className={LABEL}>
+              To
+            </label>
+            <input
+              id="payments-filter-to"
+              type="date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              className={`${INPUT} [color-scheme:dark]`}
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <Button type="submit">Apply</Button>
+            {hasActiveFilters && (
+              <Button
+                variant="ghost"
+                onClick={clear}
+                className="border border-zinc-800"
+              >
+                Clear
+              </Button>
+            )}
+          </div>
+        </form>
+        <ChipGroup
+          id="payments-chips-status"
+          label="Status"
+          active={filters.status}
+          options={withActive(facets.statuses, filters.status).map((value) => ({
+            value,
+            label: value,
+            href: paymentsHref({ ...filters, status: value }),
+          }))}
+          anyHref={paymentsHref({ ...filters, status: undefined })}
+        />
+        <ChipGroup
+          id="payments-chips-type"
+          label="Type"
+          active={filters.kind}
+          options={withActive(facets.kinds, filters.kind).map((value) => ({
+            value,
+            label: KIND_LABELS[value],
+            href: paymentsHref({ ...filters, kind: value }),
+          }))}
+          anyHref={paymentsHref({ ...filters, kind: undefined })}
+        />
+        <ChipGroup
+          id="payments-chips-currency"
+          label="Currency"
+          active={filters.currency}
+          options={withActive(currencies, filters.currency).map((value) => ({
+            value,
+            label: value,
+            href: paymentsHref({ ...filters, currency: value }),
+          }))}
+          anyHref={paymentsHref({ ...filters, currency: undefined })}
+        />
+      </div>
+      {!offline && (
+        <details>
+          <summary className="w-fit cursor-pointer rounded px-1 py-1 text-xs font-medium text-zinc-300 hover:text-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">
+            PayPal sync scope: {describeTransactionFilters(syncFilters)}
+          </summary>
+          <div className="mt-2">
+            <SyncFilters initial={syncFilters} currencies={currencies} />
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One row of filter chips: "Any", then a link per value. Links rather than
+ * toggles because each chip IS a URL (the Requests page's views, the same
+ * shape), so Back, a new tab and a shared link all work. Exactly one chip is
+ * current. A group with fewer than two values has nothing to choose between
+ * and is left out, unless it is the filter in force, which must stay
+ * visible so it can be cleared.
+ */
+function ChipGroup({
+  id,
+  label,
+  active,
+  options,
+  anyHref,
+}: {
+  id: string;
+  label: string;
+  active: string | undefined;
+  options: { value: string; label: string; href: string }[];
+  anyHref: string;
+}) {
+  if (options.length < 2 && !active) return null;
+  const chips = [{ value: undefined, label: "Any", href: anyHref }, ...options];
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <p id={id} className={`${LABEL} w-16`}>
+        {label}
+      </p>
+      <ul aria-labelledby={id} className="flex flex-wrap items-center gap-2">
+        {chips.map((chip) => {
+          const current = chip.value === active;
+          return (
+            <li key={chip.value ?? ""}>
+              <ButtonLink
+                href={chip.href}
+                variant={current ? "primary" : "default"}
+                pill
+                aria-current={current ? "page" : undefined}
+                // Weight as well as hue marks the current chip, so it does
+                // not rest on color alone.
+                className={`min-h-6 ${current ? "font-semibold" : ""}`}
+              >
+                {chip.label}
+              </ButtonLink>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

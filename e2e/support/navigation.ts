@@ -34,7 +34,10 @@ type UrlMatch = string | RegExp | ((url: URL) => boolean);
  *
  * `timeout` bounds the URL wait only, for the call sites that already named
  * one. A hard navigation (a plain `<a>`) lands here as well: `waitForURL`
- * also waits for its `load`, by which point any skeleton has been replaced.
+ * also waits for its `load`, but that can come before React reveals a page
+ * behind a `loading.tsx` (measured for #923, see {@link gotoDashboard}), so
+ * the skeleton wait below still has the reveal to hold. A hard navigation the
+ * test starts itself goes through {@link gotoDashboard}.
  */
 export async function waitForSoftNavigation(
   page: Page,
@@ -61,6 +64,43 @@ export async function waitForDashboardSkeleton(page: Page): Promise<void> {
     .getByTestId("dashboard-loading")
     .first()
     .waitFor({ state: "detached" });
+}
+
+/**
+ * A hard navigation to a dashboard page, both halves of it: `page.goto`
+ * resolves on the document's `load`, and on a page behind a `loading.tsx`
+ * that can come before React reveals the streamed content. React parks the
+ * finished page in a hidden `<div>` and swaps it for the skeleton from a
+ * `requestAnimationFrame` or a timer (the inline `$RC` script in
+ * react-dom-server), which runs after `load`. Measured for #923: at
+ * /dashboard/disputes the skeleton was still attached and the "Needs
+ * response" chip attached but hidden when `goto` returned, three runs out
+ * of three, and revealed 205-300 ms later on an idle renderer. A loaded
+ * machine stretches that reveal, and the first assertion paid for it out of
+ * its 5s ("locator resolved to <button>… unexpected value hidden").
+ *
+ * The reveal is the rest of the navigation, so it waits on the navigation's
+ * budget as {@link waitForSoftNavigation} does after a click.
+ */
+export async function gotoDashboard(page: Page, url: string): Promise<void> {
+  await page.goto(url);
+  await waitForDashboardSkeleton(page);
+}
+
+/**
+ * Resolves once the dashboard shell has hydrated, so a click or key reaches
+ * its handler rather than server-rendered markup with none: a press before
+ * that is swallowed with no trace. `data-hydrated` on the header's search
+ * trigger is the shell's own report of that (#121, #135), the gate
+ * e2e/search.spec.ts and e2e/payment-actions.spec.ts already wait on.
+ * {@link gotoDashboard} waits for the page to be revealed, not hydrated, so a
+ * test that acts on the page after it calls this as well.
+ */
+export async function waitForShellHydrated(page: Page): Promise<void> {
+  await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+    "data-hydrated",
+    "true",
+  );
 }
 
 /**

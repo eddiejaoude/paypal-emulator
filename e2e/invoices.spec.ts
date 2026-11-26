@@ -5,7 +5,7 @@ import { expectNoSeriousA11yViolations } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { focusByTab } from "./support/focus";
 import { waitForSoftNavigation } from "./support/navigation";
-import { MOCK, authed } from "./support/api";
+import { MOCK, PROXY, authed } from "./support/api";
 import { SAMPLE_INVOICES, SAMPLE_INVOICE_NUMBERS } from "@/lib/sample-ids";
 
 /**
@@ -421,7 +421,7 @@ test.describe("Invoices list paging", () => {
 
     // The pager is the last stop on the page, so the walk to it is backwards
     // from the end rather than forwards through 100 rows.
-    const next = pager.getByRole("link", { name: "Next →" });
+    const next = pager.getByRole("link", { name: "Next", exact: true });
     for (let presses = 0; presses < 5; presses += 1) {
       if (await next.evaluate((node) => node === document.activeElement)) {
         break;
@@ -471,5 +471,78 @@ test.describe("Invoices list paging", () => {
       page.getByRole("row", { name: `Open invoice ${rowNumber(TOTAL)}` }),
     ).toBeVisible();
     await expect(page.getByText("No invoices.")).toHaveCount(0);
+  });
+});
+
+// #1223: the invoice page's object tabs.
+test.describe("Invoice object tabs", () => {
+  test("Resource JSON, Logs and Events for an invoice your app created", async ({
+    page,
+    request,
+  }) => {
+    // Created through the recording proxy, so the create is a call the
+    // Logs tab can list; the emulator fires INVOICING.INVOICE.CREATED.
+    const created = await request.post(`${PROXY}/v2/invoicing/invoices`, {
+      headers: await authed(request),
+      data: {
+        detail: { currency_code: "USD" },
+        primary_recipients: [
+          { billing_info: { email_address: "e2e-tabs@test.example.com" } },
+        ],
+        items: [
+          {
+            name: "Tabs engagement",
+            quantity: "1",
+            unit_amount: { currency_code: "USD", value: "40.00" },
+          },
+        ],
+      },
+    });
+    expect(created.status()).toBe(201);
+    const { id } = (await created.json()) as WireInvoice;
+
+    await page.goto(`/dashboard/invoices/${id}?tab=json`);
+    const tabs = page.getByRole("tablist", { name: "Invoice views" });
+    const json = page.getByRole("group", { name: "Invoice JSON" });
+    await expect(json).toContainText(`"id": "${id}"`);
+    await expect(json).toContainText(`/api/paypal/v2/invoicing/invoices/${id}`);
+    await expect(
+      page.getByRole("link", { name: /^Open in API Explorer/ }),
+    ).toHaveAttribute("href", new RegExp(`&id=${id}$`));
+
+    await tabs.getByRole("tab", { name: "Logs" }).click();
+    await waitForSoftNavigation(page, /\?tab=logs$/);
+    await expect(
+      page.getByRole("link", { name: "/v2/invoicing/invoices", exact: true }),
+    ).toHaveAttribute("href", /\/dashboard\/requests\?log=/);
+
+    await tabs.getByRole("tab", { name: "Events" }).click();
+    await waitForSoftNavigation(page, /\?tab=events$/);
+    await expect(async () => {
+      await page.reload();
+      await expect(
+        page.getByRole("link", { name: "INVOICING.INVOICE.CREATED" }),
+      ).toHaveAttribute("href", /^\/dashboard\/webhooks\?event=/, {
+        timeout: 2_000,
+      });
+    }).toPass({ timeout: 20_000 });
+    await expectNoSeriousA11yViolations(
+      page,
+      `/dashboard/invoices/${id}?tab=events`,
+    );
+  });
+
+  test("Overview stays the default and the row still opens it", async ({
+    page,
+  }) => {
+    await page.goto(`/dashboard/invoices/${SAMPLE_INVOICES.paid}?tab=other`);
+    await expect(
+      page
+        .getByRole("tablist", { name: "Invoice views" })
+        .getByRole("tab", { name: "Overview" }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(
+      page.getByRole("heading", { name: "Line items" }),
+    ).toBeVisible();
   });
 });

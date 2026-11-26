@@ -33,6 +33,12 @@
  *
  * Client-safe: one array of literal strings, no `server-only` import, so the
  * Explorer's pure request builder can read it in the browser.
+ *
+ * One header travels beside this list and is not in it: ORIGIN_HEADER below.
+ * The proxy adds it to a call it forwards to the EMULATOR, and only there,
+ * so the emulator's verify-webhook-signature handler can tell PayPal
+ * Emulator's own senders from the developer's handler before it stamps a
+ * delivery verified (#1268). It is never sent toward the sandbox.
  */
 export const FORWARD_REQUEST_HEADERS = [
   "authorization",
@@ -57,11 +63,23 @@ export type ForwardedRequestHeader = (typeof FORWARD_REQUEST_HEADERS)[number];
 export const LOG_ID_HEADER = "x-paypal-emulator-log-id";
 
 /**
+ * The RESPONSE header naming why a verify-webhook-signature call answered
+ * FAILURE (#1268): one of the VerificationFailureReason codes in
+ * lib/webhook-policy.ts. PayPal's own answer gives no reason, so the body
+ * stays PayPal's `{"verification_status":"FAILURE"}` byte for byte and the
+ * reason rides here, the way `x-paypal-emulator-verified-by` marks a
+ * poll-mode answer. Never on a SUCCESS, and never on a sandbox answer.
+ */
+export const VERIFICATION_REASON_HEADER =
+  "x-paypal-emulator-verification-reason";
+
+/**
  * The RESPONSE headers the proxy records on the API Requests row (#1220):
  * the ones that drive rate-limit, idempotency and cassette debugging after
  * the fact. PayPal's correlation id, its rate-limit wait, and PayPal
  * Emulator's own markers for an idempotent replay, a cassette outcome, an
- * unreadable cassette entry and a poll-mode verification it answered.
+ * unreadable cassette entry, a poll-mode verification it answered and why a
+ * verification answered FAILURE.
  * https://developer.paypal.com/api/rest/responses/
  * https://developer.paypal.com/api/rest/reference/rate-limiting/
  * https://developer.paypal.com/api/rest/reference/idempotency/
@@ -82,6 +100,7 @@ export const RECORDED_RESPONSE_HEADERS = [
   "x-paypal-emulator-cassette",
   "x-paypal-emulator-cassette-unreadable",
   "x-paypal-emulator-verified-by",
+  VERIFICATION_REASON_HEADER,
 ] as const;
 
 /**
@@ -114,11 +133,14 @@ export function recordedResponseHeaders(
  * added there, so PayPal is never told which part of PayPal Emulator sent a call. A
  * call with no header, which is every call the developer's app makes and
  * every row recorded before the column existed, stores NULL and is the
- * developer's.
+ * developer's. The proxy does pass a recognized value on to the EMULATOR
+ * (#1268), which is PayPal Emulator itself: that is how a verify call from
+ * the API Explorer or a workflow is kept from stamping a delivery as
+ * verified by the developer's handler.
  *
  * Any local caller can send it. That is acceptable because the only thing it
- * can do is take the sender's own calls out of the "your app" counts, which
- * is what it is for.
+ * can do is take the sender's own calls out of the "your app" counts, and
+ * out of the handler-verified stamp, which is what it is for.
  */
 export const ORIGIN_HEADER = "x-paypal-emulator-origin";
 

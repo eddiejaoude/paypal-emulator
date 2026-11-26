@@ -9,13 +9,15 @@
  *
  * This module is intentionally pure and transport-agnostic: it takes one parsed
  * JSON-RPC message plus the tool list and returns the reply (or null for a
- * notification). Its one static import is lib/mcp/validate, which is pure too.
- * All the Next.js/HTTP wiring lives in app/api/mcp/route.ts, and all the PayPal
- * wiring lives in lib/mcp/tools.ts — so the protocol logic can be unit-tested
- * against a fake registry with no server and no database.
+ * notification). Its static imports are lib/mcp/validate, which is pure too,
+ * and package.json, which is data. All the Next.js/HTTP wiring lives in
+ * app/api/mcp/route.ts, and all the PayPal wiring lives in lib/mcp/tools.ts —
+ * so the protocol logic can be unit-tested against a fake registry with no
+ * server and no database.
  */
 
 import { rejectUnknownArgs } from "@/lib/mcp/validate";
+import pkg from "@/package.json";
 
 /**
  * The MCP protocol revision PayPal Emulator implements. 2025-06-18 matches the behavior
@@ -44,9 +46,14 @@ export const SUPPORTED_VERSIONS: readonly string[] = [PROTOCOL_VERSION];
  */
 export const ASSUMED_PROTOCOL_VERSION = "2025-03-26";
 
+/**
+ * The version is package.json's, read the way lib/diagnostics.ts and
+ * app/actions/debug-session.ts read it, so `serverInfo.version` cannot drift
+ * from the release a client is talking to (#1361).
+ */
 export const SERVER_INFO = {
   name: "paypal-emulator",
-  version: "0.1.0",
+  version: pkg.version,
 } as const;
 
 // ─── JSON-RPC shapes ──────────────────────────────────────────────────────────
@@ -89,6 +96,19 @@ export interface McpTool {
   /** JSON Schema for the tool's arguments (advertised via tools/list). */
   inputSchema: Record<string, unknown>;
   handler: (args: Record<string, unknown>) => Promise<unknown>;
+}
+
+/**
+ * What the transport hands the dispatcher besides the message and the tools.
+ *
+ * `instructions` is the `InitializeResult.instructions` text (MCP 2025-06-18
+ * lifecycle), a thunk so this module stays pure: the route builds it from
+ * PayPal Emulator's wiring (lib/startup-wiring.ts formatMcpInstructions), and
+ * only `initialize` calls it, so no other method pays for the state read.
+ * Absent, `initialize` answers without the member, as the spec allows.
+ */
+export interface McpContext {
+  instructions?: () => Promise<string>;
 }
 
 // ─── Reply builders ────────────────────────────────────────────────────────────
@@ -174,6 +194,7 @@ function asText(value: unknown): string {
 export async function handleMessage(
   message: unknown,
   tools: McpTool[],
+  context: McpContext = {},
 ): Promise<JsonRpcResponse | null> {
   if (
     typeof message !== "object" ||
@@ -213,11 +234,15 @@ export async function handleMessage(
       const protocolVersion = SUPPORTED_VERSIONS.includes(requested)
         ? requested
         : PROTOCOL_VERSION;
+      const instructions = context.instructions
+        ? await context.instructions()
+        : undefined;
       return reply(
         ok(id, {
           protocolVersion,
           capabilities: { tools: {} },
           serverInfo: SERVER_INFO,
+          ...(instructions ? { instructions } : {}),
         }),
       );
     }

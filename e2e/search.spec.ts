@@ -12,6 +12,7 @@ import { SINK_URL } from "./support/ports";
 import { waitForSoftNavigation } from "./support/navigation";
 import { FOCUSABLE_SELECTOR } from "@/lib/focus-trap";
 import { at } from "@/tests/support/at";
+import { SAMPLE_INVOICES, SAMPLE_ORDERS } from "@/lib/sample-ids";
 
 /**
  * The ⌘K command palette (#95): one test per result kind, plus its headline
@@ -37,7 +38,6 @@ import { at } from "@/tests/support/at";
  * @action startTunnel
  * @action stopTunnel
  * @action sandboxFireMockWebhook
- * @action getWebhookEventDetail
  */
 
 /** Open the palette with ⌘K and wait for its dialog. */
@@ -103,10 +103,11 @@ const ACTION_TIMEOUT_MS = 15_000;
  * the poll verbs are online-only (lib/command-actions.ts), so the chip's
  * interval never arms here. A caller on a server where it can must wait on
  * something narrower than "an action answered". An Enter that opens a record
- * instead of the action breaks it too: the payload drawer loads its event
- * through getWebhookEventDetail, a Server Action on the same path, and the
- * waiter takes that 200 for the action's. runCommand's wait for the intended
- * option is what rules that out.
+ * instead of the action breaks it too: nothing fires the action, so the
+ * waiter reports a POST that never left. (A webhook record's `?event=` link
+ * no longer fires a Server Action of its own for the waiter to mistake for
+ * the action's answer: the page reads that event on the server, #923.)
+ * runCommand's wait for the intended option is what rules that out.
  *
  * 15s, short of the test's 30s budget deliberately: a waiter that dies with
  * the test reports `Test timeout of 30000ms exceeded` and names nothing.
@@ -434,5 +435,64 @@ test.describe("Command palette", () => {
       ).toBeVisible();
       await expect(page.getByText(/npm run tunnel:install/)).toBeVisible();
     });
+  });
+});
+
+// #1223: the fallthrough for a pasted id the palette does not index.
+test.describe("Command palette: inspect a pasted id", () => {
+  test("an id it does not know offers Inspect, and Enter opens the inspector", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    await openPalette(page);
+    // Invoices are not in the palette's index, so the id matches nothing.
+    await runCommand(
+      page,
+      SAMPLE_INVOICES.paid,
+      `Inspect ${SAMPLE_INVOICES.paid}`,
+    );
+    await expect(page.getByRole("option")).toHaveCount(0);
+    // One invoice has the id: the inspector redirects to its JSON.
+    await waitForSoftNavigation(
+      page,
+      `/dashboard/invoices/${SAMPLE_INVOICES.paid}?tab=json`,
+    );
+    await expect(
+      page.getByRole("group", { name: "Invoice JSON" }),
+    ).toContainText(SAMPLE_INVOICES.paid);
+  });
+
+  test("an id no record has lands on the not-found answer", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    await openPalette(page);
+    await runCommand(page, "NO-RECORD-1223", "Inspect NO-RECORD-1223");
+    await waitForSoftNavigation(page, "/dashboard/inspect/NO-RECORD-1223");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "No record has the id NO-RECORD-1223",
+      }),
+    ).toBeVisible();
+  });
+
+  test("a query that matches a record shows the record, and one with a space offers nothing", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    const dialog = await openPalette(page);
+    const input = page.getByRole("combobox", { name: /Search pages/ });
+    await input.fill(SAMPLE_ORDERS.chenCaptured);
+    await expect(page.getByRole("option").first()).toContainText(
+      SAMPLE_ORDERS.chenCaptured,
+    );
+    await expect(page.getByRole("option", { name: /^Inspect / })).toHaveCount(
+      0,
+    );
+
+    await input.fill("no such thing");
+    await expect(dialog.getByText(/No results for/)).toBeVisible();
+    await expect(page.getByRole("option")).toHaveCount(0);
   });
 });
