@@ -308,12 +308,20 @@ test.describe("PayPal API emulator", () => {
   test("gzips an answer only for a client that offers gzip, as PayPal's sandbox does", async ({
     request,
   }) => {
-    // PayPal's sandbox, measured on 2026-11-26 with reads like this one
-    // (#1364): Content-Encoding gzip whenever gzip is on offer, plain JSON
-    // for `identity` and for a lone `br`, and Vary: Accept-Encoding on every
-    // answer. Next.js compresses route handler answers itself from 16.4.6
-    // (vercel/next.js#101280), so a Next.js upgrade or a `compress: false`
-    // that moves the emulator away from PayPal fails here first.
+    // PayPal's sandbox, measured on 2026-11-26 (#1364): 2xx reads like this
+    // one, the token call and a 396-byte 404 come back with Content-Encoding
+    // gzip when gzip is on offer, plain JSON for `identity` and for a lone
+    // `br`, and Vary: Accept-Encoding on every answer. Next.js compresses
+    // route handler answers itself from 16.4.6 (vercel/next.js#101280), so a
+    // Next.js upgrade or a `compress: false` that moves the emulator away
+    // from PayPal fails here first.
+    //
+    // Two differences are deliberate and not pinned, because an assertion
+    // would fail the day Next.js moves toward PayPal: the emulator gzips its
+    // 401s for a client that offers gzip, where PayPal answers them plain
+    // (77 to 244 bytes, measured the same day), and a client that offers only
+    // deflate gets deflate, where PayPal answers plain. A client that offers
+    // gzip has to accept a plain answer as well, so neither breaks one.
     const order = await createOrder(request);
     const bodies: unknown[] = [];
     for (const [acceptEncoding, encoding] of [
