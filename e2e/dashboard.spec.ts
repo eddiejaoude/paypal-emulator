@@ -8,6 +8,7 @@ import {
   waitForShellHydrated,
   waitForSoftNavigation,
 } from "./support/navigation";
+import { expectNotAPayPalProjectAtEndOfMain } from "./support/project-status-copy";
 import {
   collapsibleNavGroups,
   NAV_GROUPS_COOKIE,
@@ -452,13 +453,18 @@ test.describe("Dashboard shell & offline mode", () => {
     ).toEqual([]);
   });
 
-  test("every route titles the tab and renders exactly one h1", async ({
+  test("every route titles the tab, renders exactly one h1, says beta in its description and ends <main> saying it is not a PayPal project", async ({
     page,
   }) => {
     // #7: the header's exact-path title map listed ten of the fourteen
     // dashboard routes and fell back to "Dashboard" for the rest — Connect,
     // Catalog, Accounts and Settings, the first four here. Titles now come
     // from `metadata`, built from the labels in components/layout/nav-items.ts.
+    // #1361: the line at the end of <main> comes from the dashboard layout,
+    // so it reaches every route here, the detail routes the sidebar cannot
+    // link to included; the rail test above proves the rail paid nothing.
+    // The description is the root layout's, which no dashboard page
+    // overrides (the landing page sets its own).
     const routes: Array<[string, string]> = [
       ["/dashboard/connect", "Connect"],
       ["/dashboard/catalog", "Catalog"],
@@ -488,6 +494,11 @@ test.describe("Dashboard shell & offline mode", () => {
       await expect(page).toHaveTitle(`${title} · PayPal Emulator`);
       // Exactly one: the header's copy is gone, so each page ships its own.
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+      await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+        "content",
+        "Local developer dashboard for PayPal integrations, in beta.",
+      );
+      await expectNotAPayPalProjectAtEndOfMain(page, route);
     }
   });
 
