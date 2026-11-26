@@ -1,12 +1,16 @@
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { readFileSync } from "node:fs";
 import { createClient } from "@libsql/client";
 import { PROXY, authed, createOrder, mintToken } from "./support/api";
 import { at } from "@/tests/support/at";
-import { expectNoSeriousA11yViolations } from "./support/axe";
-import { waitForSoftNavigation } from "./support/navigation";
+import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
+import {
+  expectSameDocumentURL,
+  waitForSoftNavigation,
+} from "./support/navigation";
+import { focusByTab } from "./support/focus";
 import {
   NO_CALLS_FOR_ID,
   NO_TIMELINE_FOR_ID,
@@ -28,6 +32,7 @@ import { LOG_ID_HEADER } from "@/lib/proxy-headers";
  * @action replayRecordedRequest
  * @action saveRequestViewAction
  * @action deleteRequestViewAction
+ * @action dismissCredentialHintFor
  * @route /api/paypal/[...path]
  * @route /api/paypal-emulator/requests/seen
  */
@@ -46,6 +51,19 @@ const COLLISION_REPORTED_AT = "2026-09-02T09:00:00.000Z";
  *  the colliding-id fixture writes, and where every proxied call is
  *  recorded. */
 const OFFLINE_DB = `file:${E2E_DATA_DIRS.offline}/offline.db`;
+
+/**
+ * One call through the proxy from the developer's side, which is what
+ * hasDeveloperProxyCall (lib/api-log-store.ts) counts and what folds the
+ * page's setup callout (#1231): no `x-paypal-emulator-origin`, not a seeded
+ * sample, not the credential test.
+ */
+async function recordDeveloperCall(request: APIRequestContext): Promise<void> {
+  const proxied = await request.get(`${PROXY}/v1/reporting/balances`, {
+    headers: await authed(request),
+  });
+  expect(proxied.status()).toBeLessThan(500);
+}
 
 test.describe("Recording API proxy", () => {
   test("forwards to the emulator and behaves identically", async ({
@@ -209,6 +227,154 @@ test.describe("Recording API proxy", () => {
     await expect(
       page.getByText("grant_type=client_credentials&client_secret=••••••••"),
     ).toBeVisible();
+  });
+
+  test("a PayPal sandbox id sent to the emulator raises the hint, and Dismiss holds (#1192)", async ({
+    page,
+    request,
+  }) => {
+    const exchange = (clientId: string) =>
+      request.post(`${PROXY}/v1/oauth2/token`, {
+        headers: {
+          Authorization: `Basic ${Buffer.from(`${clientId}:e2e-1192-secret`).toString("base64")}`,
+        },
+        form: { grant_type: "client_credentials" },
+      });
+    const hint = page.getByTestId("credential-target-hint");
+
+    // Boundary first: the emulator's own pair on the emulator is no mismatch.
+    expect((await exchange("paypal-emulator-mock")).status()).toBe(200);
+    await page.goto("/dashboard/requests");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(hint).toHaveCount(0);
+
+    // An id shaped like PayPal's (80 characters, built here, synthetic):
+    // the emulator still answers 200, which is the problem the hint names.
+    expect((await exchange(`AZ${"q".repeat(78)}`)).status()).toBe(200);
+    const HINT =
+      "Your app's last token request sent a PayPal sandbox client id to the local emulator. The emulator accepts any pair, so it worked, but nothing reached PayPal. To use PayPal's sandbox, switch the API target in the sidebar.";
+
+    await page.goto("/dashboard");
+    await expect(hint.getByRole("status")).toHaveText(HINT);
+
+    await page.goto("/dashboard/requests");
+    await expect(hint.getByRole("status")).toHaveText(HINT);
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with the credentials hint shown",
+    );
+
+    // Keyboard only: Tab reaches Dismiss, Enter hides the hint and parks
+    // focus on the main region.
+    const dismiss = hint.getByRole("button", { name: "Dismiss" });
+    await expect(dismiss).toHaveAttribute("data-hydrated", "true");
+    await focusByTab(page, dismiss);
+    await expect(dismiss).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(hint).toHaveCount(0);
+    await expect(page.locator("#main")).toBeFocused();
+
+    // Held across pages until a newer mismatching exchange.
+    await page.goto("/dashboard");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(hint).toHaveCount(0);
+  });
+
+  test("a call's User-Agent and PayPal-Auth-Assertion are shown, and the assertion's merchant is named (#1243)", async ({
+    page,
+    request,
+  }) => {
+    // PayPal's own documented example assertion: unsigned, payer_id named.
+    const assertion =
+      "ew0KICAiYWxnIjogIm5vbmUiDQp9.ew0KICAiaXNzIjogImNsaWVudF9pZCIsDQogICJwYXllcl9pZCI6ICJtZXJjaGFudF9wYXllcl9pZCINCn0=.";
+    const res = await request.post(`${PROXY}/v2/checkout/orders?e2e-caller=1`, {
+      headers: {
+        ...(await authed(request)),
+        "User-Agent": "PayPal-Node-SDK/1.0",
+        "PayPal-Auth-Assertion": assertion,
+      },
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "12.43" } }],
+      },
+    });
+    expect(res.status()).toBe(201);
+
+    // Reduced motion, so the trace panel is audited at rest rather than
+    // mid-fade (its enter transition is motion-safe gated,
+    // requests-client.tsx), as a11y.spec.ts audits an open row.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders?e2e-caller=1" })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    await expect(
+      page.getByText("User-Agent: PayPal-Node-SDK/1.0"),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "Sent with PayPal-Auth-Assertion for payer_id merchant_payer_id, issued by client_id (unsigned). The proxy does not forward this header, so the call was answered as the account that owns the access token, not as that merchant.",
+      ),
+    ).toBeVisible();
+    // The token itself is nowhere on the page.
+    await expect(page.getByText(assertion)).toHaveCount(0);
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with an assertion row expanded",
+    );
+
+    // Reachable from the keyboard, with a visible focus style.
+    const link = page.getByRole("link", {
+      name: "See which headers are forwarded",
+    });
+    await focusByTab(page, link);
+    await expect(link).toBeFocused();
+    const focusRing = await link.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return `${style.outlineStyle} ${style.boxShadow}`;
+    });
+    expect(focusRing).not.toBe("none none");
+
+    await link.press("Enter");
+    await waitForSoftNavigation(page, /\/docs\/api-proxy#forwarded-headers$/);
+    await expect(
+      page.getByRole("heading", { name: "Forwarded headers" }),
+    ).toBeVisible();
+  });
+
+  test("a long User-Agent wraps inside the drawer at 390px (#1243)", async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const agent = `E2E-Long-Agent/${"x".repeat(200)}`;
+    const res = await request.post(
+      `${PROXY}/v2/checkout/orders?e2e-long-ua=1`,
+      {
+        headers: { ...(await authed(request)), "User-Agent": agent },
+        data: {
+          intent: "CAPTURE",
+          purchase_units: [
+            { amount: { currency_code: "USD", value: "12.44" } },
+          ],
+        },
+      },
+    );
+    expect(res.status()).toBe(201);
+
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders?e2e-long-ua=1" })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    const line = page.getByText(`User-Agent: ${agent}`);
+    await expect(line).toBeVisible();
+    expect(await line.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
   });
 
   test("records the body the caller decoded, for a gzipped answer and a plain one", async ({
@@ -464,18 +630,335 @@ test.describe("Recording API proxy", () => {
     ).toHaveAttribute("href", "/dashboard/requests/errors");
   });
 
-  test("the setup callout shows the one-URL config on PayPal Emulator's own port", async ({
+  test("the setup callout folds once the app has called the proxy, and opens to the one-URL config on PayPal Emulator's own port", async ({
     page,
+    request,
   }) => {
+    // The server is shared, so earlier specs have usually called the proxy
+    // already; this one makes its own call so the folded state is not a
+    // matter of run order (#1231). The same call the Overview's Connect
+    // your app tick reads (e2e/first-session.spec.ts).
+    await recordDeveloperCall(request);
     await page.goto("/dashboard/requests");
+    const setup = page.getByTestId("requests-setup-disclosure");
+    const summary = setup.locator("summary");
+    await expect(summary).toHaveText("Point your app at the proxy");
+    await expect(setup).not.toHaveAttribute("open", /.*/);
     // This server is not on 2999: PAYPAL_EMULATOR_MOCK_URL names its own port
     // (playwright.config.ts), and the callout is composed from it by
     // getProxyBaseUrl (lib/env.ts) rather than written as a literal (#1020).
     const port = new URL(page.url()).port;
     expect(port).not.toBe("2999");
     const snippet = `PAYPAL_API_BASE=http://127.0.0.1:${port}/api/paypal`;
+    await expect(page.getByText(snippet, { exact: true })).toBeHidden();
+
+    // Keyboard first: the summary is the disclosure's control. Focusing it
+    // straight after load works because the page no longer streams behind
+    // app/dashboard/loading.tsx (removed in a41d2431, #1295): it waited in
+    // React's hidden `div#S:0` until its reveal, about 300ms after `load`,
+    // and focus() on an element in a hidden container is a no-op.
+    await summary.focus();
+    await expect(summary).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(setup).toHaveAttribute("open", /.*/);
     await expect(page.getByText(snippet, { exact: true })).toBeVisible();
+    await expect(setup.getByRole("button", { name: "Copy" })).toBeVisible();
     await expect(page.getByText("the emulator", { exact: true })).toBeVisible();
+  });
+
+  test("the filters fold behind one disclosure that opens from the keyboard, and axe passes either way", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests");
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const disclosure = page.getByTestId("requests-filters-disclosure");
+    const summary = disclosure.locator("summary");
+    await expect(summary).toHaveText("Filters");
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+    await expect(filters.getByLabel("Method", { exact: true })).toBeHidden();
+
+    // From the search box, Tab reaches its Search button and then the
+    // summary, and Enter opens it.
+    await filters.getByLabel("Search", { exact: true }).focus();
+    await page.keyboard.press("Tab");
+    await expect(
+      filters.getByRole("button", { name: "Search", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(summary).toBeFocused();
+
+    // Workaround for an axe-core defect (#669, #730): the table's
+    // overflow-x-auto wrapper is a scroll region inside the scrolling
+    // <main>, and color-contrast throws on it below the fold instead of
+    // checking the page. Upstream and the measurement are on fitToViewport.
+    await fitToViewport(page, page.getByRole("main"));
+    await expectNoSeriousA11yViolations(page, "/dashboard/requests");
+
+    await page.keyboard.press("Enter");
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+    await expect(filters.getByLabel("Method", { exact: true })).toBeVisible();
+    await fitToViewport(page, page.getByRole("main"));
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with the filters open",
+    );
+  });
+
+  test("a filter inside the disclosure opens it on arrival, and a search or a lookup alone does not", async ({
+    page,
+  }) => {
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const disclosure = page.getByTestId("requests-filters-disclosure");
+    const summary = disclosure.locator("summary");
+    const chips = filters.getByRole("list", { name: "Active filters" });
+
+    await page.goto("/dashboard/requests?status=failed&target=sandbox");
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+    await expect(summary).toHaveText("Filters (2 active)");
+    await expect(filters.getByLabel("Status", { exact: true })).toHaveValue(
+      "failed",
+    );
+    await expect(filters.getByLabel("Target", { exact: true })).toHaveValue(
+      "sandbox",
+    );
+    await expect(chips.getByRole("listitem")).toHaveCount(2);
+    await expect(chips).toContainText("Status:");
+    await expect(chips).toContainText("Target:");
+
+    await page.goto("/dashboard/requests?q=capture");
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+    await expect(summary).toHaveText("Filters");
+    await expect(filters.getByLabel("Search", { exact: true })).toHaveValue(
+      "capture",
+    );
+    await expect(chips).toContainText("Search:");
+
+    // A resource id is a field inside the disclosure, so it opens it, and
+    // the header card still describes the lookup.
+    await page.goto(`/dashboard/requests?resource=${SAMPLE_ORDERS.euro}`);
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+    await expect(summary).toHaveText("Filters (1 active)");
+    await expect(
+      filters.getByLabel("Resource ID", { exact: true }),
+    ).toHaveValue(SAMPLE_ORDERS.euro);
+    await expect(page.getByText("Calls that named one resource")).toBeVisible();
+
+    // A recorded call's id rides as a hidden input the header describes,
+    // so it leaves the disclosure shut.
+    await page.goto("/dashboard/requests?log=req-not-recorded-1231");
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+    await expect(page.getByText("One recorded call")).toBeVisible();
+  });
+
+  test("a search keeps a filter already set inside the closed disclosure", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests?status=failed");
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const disclosure = page.getByTestId("requests-filters-disclosure");
+    await disclosure.locator("summary").click();
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+
+    const search = filters.getByLabel("Search", { exact: true });
+    await search.fill("capture");
+    await search.press("Enter");
+    await waitForSoftNavigation(
+      page,
+      "/dashboard/requests?q=capture&status=failed",
+    );
+
+    await filters.getByLabel("Search", { exact: true }).fill("orders");
+    await filters.getByRole("button", { name: "Search", exact: true }).click();
+    await waitForSoftNavigation(
+      page,
+      "/dashboard/requests?q=orders&status=failed",
+    );
+  });
+
+  test("the table is on screen without scrolling, and the search shares one row with its button on a phone", async ({
+    page,
+    request,
+  }) => {
+    // The folded setup card is what makes the room, so the state the
+    // criterion names is set up here: one developer call recorded.
+    await recordDeveloperCall(request);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto("/dashboard/requests");
+    const header = page.getByRole("columnheader", {
+      name: "Request",
+      exact: true,
+    });
+    // The whole header cell, not part of it: the row is read without
+    // scrolling.
+    await expect(header).toBeInViewport({ ratio: 1 });
+    const disclosure = page.getByTestId("requests-filters-disclosure");
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    await expect(filters.getByLabel("Method", { exact: true })).toBeHidden();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const search = filters.getByLabel("Search", { exact: true });
+    const button = filters.getByRole("button", { name: "Search", exact: true });
+    const field = await search.boundingBox();
+    const submit = await button.boundingBox();
+    if (!field || !submit) throw new Error("the search row did not render");
+    // One row: the button sits beside the field, its top and bottom edges
+    // on the field's.
+    expect(submit.x).toBeGreaterThan(field.x + field.width - 1);
+    expect(Math.abs(submit.y - field.y)).toBeLessThan(1);
+    expect(Math.abs(submit.height - field.height)).toBeLessThan(1);
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+  });
+
+  test("the duration explanation opens on hover, focus and click, and Escape closes it", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests");
+    const trigger = page.getByRole("button", {
+      name: "How duration is measured",
+    });
+    await expect(trigger).toHaveAccessibleDescription(
+      "Duration is the round trip to that target, and zero when PayPal Emulator answered the call itself: a cassette, a refusal, or a signature it verified on its own. PayPal Emulator's own recording is not counted in it.",
+    );
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    await trigger.hover();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    // The panel opens below the line (side="bottom"), wholly on screen: above
+    // it, it was drawn under the sticky header and banner and lost its first
+    // lines.
+    const panel = page.getByText(/^Duration is the round trip/);
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    const triggerBox = await trigger.boundingBox();
+    const panelBox = await panel.boundingBox();
+    if (!triggerBox || !panelBox)
+      throw new Error("the explanation did not render");
+    expect(panelBox.y).toBeGreaterThanOrEqual(triggerBox.y + triggerBox.height);
+    await page.mouse.move(0, 0);
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    await trigger.focus();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    await trigger.click();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("the keyboard reaches the page's controls in visual order, each with a visible focus and a 24px target", async ({
+    page,
+    request,
+  }) => {
+    await recordDeveloperCall(request);
+    await page.goto("/dashboard/requests");
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const stops = [
+      page.getByRole("button", { name: "How duration is measured" }),
+      page.getByRole("link", { name: "Group recurring errors" }),
+      page.getByRole("link", {
+        name: "Compare sandbox answers with the emulator",
+      }),
+      page.getByTestId("requests-setup-disclosure").locator("summary"),
+      filters.getByLabel("Search", { exact: true }),
+      filters.getByRole("button", { name: "Search", exact: true }),
+      page.getByTestId("requests-filters-disclosure").locator("summary"),
+    ];
+    // The search field draws focus with the shared field border rather than
+    // an outline (components/ui/input.tsx), so its resting border is what a
+    // focused one has to differ from.
+    const restingBorder = await filters
+      .getByLabel("Search", { exact: true })
+      .evaluate((el) => getComputedStyle(el).borderColor);
+    const [first, ...rest] = stops;
+    if (!first) throw new Error("no stops to walk");
+    await first.focus();
+    for (const stop of [first, ...rest]) {
+      if (stop !== first) await page.keyboard.press("Tab");
+      await expect(stop).toBeFocused();
+      const box = await stop.boundingBox();
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+      const focusStyle = () =>
+        stop.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return el.localName === "input"
+            ? style.borderColor
+            : `${style.outlineStyle} ${style.outlineWidth}`;
+        });
+      if (await stop.evaluate((el) => el.localName === "input")) {
+        // Polled: the field's border eases in over a color transition.
+        await expect.poll(focusStyle).not.toBe(restingBorder);
+      } else {
+        expect(await focusStyle()).toBe("solid 2px");
+      }
+    }
+  });
+
+  test("a page past the end of the unfiltered list says how many there are", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests?page=999999");
+    await expect(
+      page.getByText(
+        /^Page 999999 doesn't exist: PayPal Emulator has \d+ recorded calls? across \d+ pages?\.$/,
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Go to page 1" }),
+    ).toHaveAttribute("href", "/dashboard/requests");
+  });
+
+  test("a rate-limited capture keeps its Retry-After and debug id on the row (#1220, #852)", async ({
+    page,
+    request,
+  }) => {
+    // `.29`: the emulator's first capture answers 429 with Retry-After, the
+    // retry succeeds (lib/emulator/failures.ts).
+    const { id } = await createOrder(request, {
+      base: PROXY,
+      amount: "12.29",
+    });
+    expect((await request.get(`${PROXY}/approve?token=${id}`)).status()).toBe(
+      200,
+    );
+    const capturePath = `${PROXY}/v2/checkout/orders/${id}/capture`;
+    const limited = await request.post(capturePath, {
+      headers: await authed(request),
+    });
+    expect(limited.status()).toBe(429);
+    const retried = await request.post(capturePath, {
+      headers: await authed(request),
+    });
+    expect(retried.status()).toBe(201);
+
+    await page.goto(`/dashboard/requests?resource=${id}`);
+    const headersOf = async (status: string) => {
+      const row = page
+        .locator("tbody tr")
+        .filter({ hasText: `/v2/checkout/orders/${id}/capture` })
+        .filter({ has: page.getByText(status, { exact: true }) });
+      await row.getByRole("button", { name: /Expand request POST/ }).click();
+      const block = page
+        .locator("section")
+        .filter({ has: page.getByText("Response headers", { exact: true }) })
+        .locator("pre");
+      await expect(block).toBeVisible();
+      const text = await block.innerText();
+      await row.getByRole("button", { name: /Collapse request POST/ }).click();
+      return text;
+    };
+
+    const limitedHeaders = await headersOf("429");
+    expect(limitedHeaders).toContain("retry-after: 1");
+    // The emulator sends Paypal-Debug-Id on every answer (#852): the body's
+    // debug_id on the 429, a fresh id on the 201, whose body has none.
+    expect(limitedHeaders).toMatch(/^paypal-debug-id: mock-\S{12}$/m);
+    const capturedHeaders = await headersOf("201");
+    expect(capturedHeaders).toContain("content-type: application/json");
+    expect(capturedHeaders).toMatch(/^paypal-debug-id: mock-\S{12}$/m);
   });
 });
 
@@ -611,7 +1094,15 @@ test.describe("Correlating calls with a resource", () => {
       page.getByRole("heading", { name: "Payment timeline" }),
     ).toBeVisible();
 
-    // Timeline → the calls that produced it, reached by keyboard alone.
+    // Timeline → the calls that produced it, reached by keyboard alone: the
+    // payment's Logs tab holds them (#1223), two arrows right of Overview.
+    await page.getByRole("tab", { name: "Overview" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await waitForSoftNavigation(
+      page,
+      new RegExp(`/dashboard/payments/${id}\\?tab=logs$`),
+    );
     const back = page.getByRole("link", {
       name: /Open all 2 calls that named this id/,
     });
@@ -748,10 +1239,10 @@ test.describe("Correlating calls with a resource", () => {
       ).toHaveAttribute("href", `/dashboard/payments/${reportingRowKey}`);
 
       // A SOFT navigation: the panel above only opens once the page has
-      // hydrated, so Enter is the router's, and app/dashboard/loading.tsx
-      // commits the URL with its skeleton before the server has rendered
-      // the page. waitForSoftNavigation waits out both, so the assertions
-      // below measure the page, not the machine (#508).
+      // hydrated, so Enter is the router's, and the URL moves only once the
+      // router has the page's payload, a server round trip.
+      // waitForSoftNavigation waits that out, and any loader after it, so
+      // the assertions below measure the page, not the machine (#508).
       await timeline.press("Enter");
       await waitForSoftNavigation(
         page,
@@ -861,12 +1352,14 @@ test.describe("Correlating calls with a resource", () => {
     );
 
     // The same sentence on the other side of the link, where a payment has
-    // no recorded calls at all.
-    await page.goto(`/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}`);
+    // no recorded calls at all: its Logs tab (#1223).
+    await page.goto(
+      `/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}?tab=logs`,
+    );
     await expect(page.getByText(NO_CALLS_FOR_ID)).toBeVisible();
     await expectNoSeriousA11yViolations(
       page,
-      `/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}`,
+      `/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}?tab=logs`,
     );
   });
 
@@ -908,6 +1401,11 @@ test.describe("Searching and filtering the request log", () => {
   }) => {
     await page.goto("/dashboard/requests");
     const filters = page.getByRole("region", { name: "Search and filter" });
+    // Unfiltered, everything but the search is folded away (#1231).
+    await page
+      .getByTestId("requests-filters-disclosure")
+      .locator("summary")
+      .click();
     await filters.getByLabel("Status", { exact: true }).selectOption("failed");
     await filters
       .getByLabel("Error code", { exact: true })
@@ -994,6 +1492,323 @@ test.describe("Searching and filtering the request log", () => {
       })
       .click();
     await expect(view).toHaveCount(0);
+  });
+
+  // Who sent a call (#1249). Any local caller may name a sender with
+  // x-paypal-emulator-origin (lib/proxy-headers.ts), so this spec sends one
+  // call as the app, one as the API Explorer and one as an MCP tool, each
+  // under its own marker path so the rows are told apart by path alone.
+  const ORIGIN_MARKERS = {
+    app: "/v2/checkout/orders?e2e-origin-app=1",
+    explorer: "/v2/checkout/orders?e2e-origin-explorer=1",
+    mcp: "/v2/checkout/orders?e2e-origin-mcp=1",
+  } as const;
+
+  async function sendAsEachSender(request: APIRequestContext): Promise<void> {
+    for (const [origin, path] of Object.entries(ORIGIN_MARKERS)) {
+      const res = await request.post(`${PROXY}${path}`, {
+        headers: {
+          ...(await authed(request)),
+          ...(origin === "app" ? {} : { "x-paypal-emulator-origin": origin }),
+        },
+        data: {
+          intent: "CAPTURE",
+          purchase_units: [
+            { amount: { currency_code: "USD", value: "12.49" } },
+          ],
+        },
+      });
+      expect(res.status()).toBe(201);
+    }
+  }
+
+  test("My app only, Agent calls and a keyboard-chosen sender each list that sender's calls alone", async ({
+    page,
+    request,
+  }) => {
+    await sendAsEachSender(request);
+    const rows = page.locator("tbody tr");
+    const row = (origin: keyof typeof ORIGIN_MARKERS) =>
+      rows.filter({ hasText: ORIGIN_MARKERS[origin] });
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const chips = filters.getByRole("list", { name: "Active filters" });
+
+    await page.goto("/dashboard/requests");
+    await expect(row("app")).toHaveCount(1);
+    await expect(row("explorer")).toHaveCount(1);
+    await expect(row("mcp")).toHaveCount(1);
+
+    const myApp = filters.getByRole("link", { name: "My app only" });
+    await myApp.click();
+    await waitForSoftNavigation(page, "/dashboard/requests?origin=app");
+    await expect(myApp).toHaveAttribute("aria-current", "page");
+    await expect(chips).toContainText("Sent by: Your app");
+    await expect(row("app")).toHaveCount(1);
+    await expect(row("explorer")).toHaveCount(0);
+    await expect(row("mcp")).toHaveCount(0);
+
+    const agent = filters.getByRole("link", { name: "Agent calls" });
+    await agent.click();
+    await waitForSoftNavigation(page, "/dashboard/requests?origin=mcp");
+    await expect(agent).toHaveAttribute("aria-current", "page");
+    await expect(myApp).not.toHaveAttribute("aria-current", /.*/);
+    await expect(chips).toContainText("Sent by: MCP tool");
+    await expect(row("mcp")).toHaveCount(1);
+    await expect(row("app")).toHaveCount(0);
+    await expect(row("explorer")).toHaveCount(0);
+
+    // Keyboard only: the Filters summary, Enter, the Sent by select, a
+    // typed choice, then Apply filters.
+    await page.goto("/dashboard/requests");
+    const disclosure = page.getByTestId("requests-filters-disclosure");
+    const summary = disclosure.locator("summary");
+    await focusByTab(page, summary);
+    await page.keyboard.press("Enter");
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+    const sentBy = filters.getByLabel("Sent by", { exact: true });
+    await focusByTab(page, sentBy);
+    await expect(sentBy).toHaveValue("");
+    // A closed select picks the option its typed text starts.
+    await page.keyboard.type("API");
+    await expect(sentBy).toHaveValue("explorer");
+    const apply = filters.getByRole("button", { name: "Apply filters" });
+    await focusByTab(page, apply);
+    await page.keyboard.press("Enter");
+    await waitForSoftNavigation(page, "/dashboard/requests?origin=explorer");
+    await expect(chips).toContainText("Sent by: API Explorer");
+    await expect(row("explorer")).toHaveCount(1);
+    await expect(row("app")).toHaveCount(0);
+    await expect(row("mcp")).toHaveCount(0);
+
+    await filters
+      .getByRole("link", { name: "Remove the sent by filter" })
+      .press("Enter");
+    await waitForSoftNavigation(page, "/dashboard/requests");
+    await expect(chips).toHaveCount(0);
+    await expect(row("mcp")).toHaveCount(1);
+  });
+
+  test("a sender chosen in the form is in the URL, survives a refresh and is kept by a saved view", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests?status=failed");
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const chips = filters.getByRole("list", { name: "Active filters" });
+    const sentBy = filters.getByLabel("Sent by", { exact: true });
+    await sentBy.selectOption({ label: "Workflow run" });
+    await filters.getByRole("button", { name: "Apply filters" }).click();
+    // FILTER_KEYS order: the sender straight after the status and target.
+    await waitForSoftNavigation(
+      page,
+      "/dashboard/requests?status=failed&origin=workflow",
+    );
+
+    await page.reload();
+    await expect(sentBy).toHaveValue("workflow");
+    await expect(
+      page.getByTestId("requests-filters-disclosure").locator("summary"),
+    ).toHaveText("Filters (2 active)");
+
+    // Removing one chip keeps the other.
+    await filters
+      .getByRole("link", { name: "Remove the status filter" })
+      .click();
+    await waitForSoftNavigation(page, "/dashboard/requests?origin=workflow");
+    await expect(chips).toContainText("Sent by: Workflow run");
+
+    await filters
+      .getByLabel("Save these filters as a view", { exact: true })
+      .fill("Workflow sends");
+    await filters.getByRole("button", { name: "Save view" }).click();
+    const view = filters.getByRole("link", { name: "Workflow sends" });
+    await expect(view).toHaveAttribute("aria-current", "page");
+
+    await filters.getByRole("link", { name: "Clear all filters" }).click();
+    await waitForSoftNavigation(page, "/dashboard/requests");
+    await view.click();
+    await waitForSoftNavigation(page, "/dashboard/requests?origin=workflow");
+    await expect(sentBy).toHaveValue("workflow");
+
+    await filters
+      .getByRole("button", { name: "Delete the saved view Workflow sends" })
+      .click();
+    await expect(view).toHaveCount(0);
+  });
+
+  test("a sender no filter offers is dropped, and the sender filter passes the audit", async ({
+    page,
+  }) => {
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const chips = filters.getByRole("list", { name: "Active filters" });
+    const disclosure = page.getByTestId("requests-filters-disclosure");
+    for (const origin of ["unlisted", "Explorer", "", "nobody"]) {
+      await page.goto(`/dashboard/requests?origin=${origin}`);
+      await expect(chips, origin).toHaveCount(0);
+      await expect(disclosure.locator("summary"), origin).toHaveText("Filters");
+    }
+
+    await page.goto("/dashboard/requests?origin=app");
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+    await expect(disclosure.locator("summary")).toHaveText(
+      "Filters (1 active)",
+    );
+    // `getByLabel` resolves through the <label for>, so this is the select's
+    // accessible name and not only text beside it.
+    await expect(filters.getByLabel("Sent by", { exact: true })).toHaveValue(
+      "app",
+    );
+    // Workaround for the axe-core scroll-region defect (#669, #730); see the
+    // disclosure test above.
+    await fitToViewport(page, page.getByRole("main"));
+    await expectNoSeriousA11yViolations(page, "/dashboard/requests?origin=app");
+
+    for (const name of ["My app only", "Agent calls"]) {
+      const link = filters.getByRole("link", { name });
+      const box = await link.boundingBox();
+      expect(box?.width ?? 0, name).toBeGreaterThanOrEqual(24);
+      expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(24);
+      await focusByTab(page, link);
+      const focusRing = await link.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return `${style.outlineStyle} ${style.boxShadow}`;
+      });
+      expect(focusRing, name).not.toBe("none none");
+    }
+  });
+});
+
+test.describe("Linking to one recorded call (#1261)", () => {
+  /**
+   * One call through the proxy that answers 404, and the id PayPal Emulator
+   * recorded it under: what a workflow step's link names.
+   */
+  async function recordCall(
+    request: APIRequestContext,
+    path: string,
+  ): Promise<string> {
+    const res = await request.get(`${PROXY}${path}`, {
+      headers: await authed(request),
+    });
+    expect(res.status()).toBe(404);
+    const id = res.headers()["x-paypal-emulator-log-id"] ?? "";
+    expect(id).toMatch(/^req-/);
+    return id;
+  }
+
+  const expander = (page: Page, path: string) =>
+    page.getByRole("button", {
+      name: new RegExp(`^(Expand|Collapse) request GET ${path}$`),
+    });
+
+  test("?log= opens that call with its response, alone or beside another filter", async ({
+    page,
+    request,
+  }) => {
+    const path = `/v2/checkout/orders/LOG-1261-${Date.now()}`;
+    const id = await recordCall(request, path);
+
+    for (const query of [`log=${id}`, `status=failed&log=${id}`]) {
+      await page.goto(`/dashboard/requests?${query}`);
+      await expect(expander(page, path), query).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+      await expect(
+        page.getByText("Response headers", { exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText(/RESOURCE_NOT_FOUND/).first()).toBeVisible();
+    }
+  });
+
+  test("boundary: a ?log= id no row has expands nothing, and the header reads as before", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests?log=req-never-recorded-1261");
+    await expect(page.getByText("One recorded call")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^Collapse request / }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText("Response headers", { exact: true }),
+    ).toHaveCount(0);
+  });
+
+  test("boundary: following another ?log= link from the page opens that call instead", async ({
+    page,
+    request,
+  }) => {
+    const run = Date.now();
+    const first = `/v2/checkout/orders/LOG-1261-A-${run}`;
+    const second = `/v2/checkout/orders/LOG-1261-B-${run}`;
+    const firstId = await recordCall(request, first);
+    const secondId = await recordCall(request, second);
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const viewName = `Second call ${run}`;
+
+    // A saved view is a link on the page to another ?log=, so following it
+    // is a soft navigation that keeps the list mounted (#187).
+    await page.goto(`/dashboard/requests?log=${secondId}`);
+    await filters
+      .getByLabel("Save these filters as a view", { exact: true })
+      .fill(viewName);
+    await filters.getByRole("button", { name: "Save view" }).click();
+    const view = filters.getByRole("link", { name: viewName });
+    await expect(view).toBeVisible();
+
+    await page.goto(`/dashboard/requests?log=${firstId}`);
+    await expect(expander(page, first)).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await view.click();
+    await waitForSoftNavigation(
+      page,
+      (url) => url.searchParams.get("log") === secondId,
+    );
+    await expect(expander(page, second)).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+
+    await filters
+      .getByRole("button", { name: `Delete the saved view ${viewName}` })
+      .click();
+    await expect(view).toHaveCount(0);
+  });
+
+  test("a click expands without writing ?log=, and Copy link copies the absolute ?log= URL", async ({
+    page,
+    context,
+    request,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const path = `/v2/checkout/orders/LOG-1261-COPY-${Date.now()}`;
+    const id = await recordCall(request, path);
+    const listUrl = `/dashboard/requests?q=${encodeURIComponent(path)}`;
+
+    await page.goto(listUrl);
+    await expander(page, path).click();
+    await expect(expander(page, path)).toHaveAttribute("aria-expanded", "true");
+    await expectSameDocumentURL(
+      page,
+      (url) => !url.searchParams.has("log") && url.searchParams.has("q"),
+    );
+
+    const copy = page.getByRole("button", { name: `Copy link to call ${id}` });
+    // Reachable from the keyboard, and it announces what happened.
+    await focusByTab(page, copy);
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("button", { name: "Copied", exact: true }),
+    ).toBeVisible();
+    const clip = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clip).toBe(
+      new URL(`/dashboard/requests?log=${encodeURIComponent(id)}`, page.url())
+        .href,
+    );
+
+    await page.goto(clip);
+    await expect(expander(page, path)).toHaveAttribute("aria-expanded", "true");
   });
 });
 

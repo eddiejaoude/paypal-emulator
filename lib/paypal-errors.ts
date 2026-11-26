@@ -30,12 +30,21 @@
  * explainer, the emulator's own 404 and the API Requests chip all ask it, and
  * three copies of a path rule would disagree about `payouts` sooner or later.
  *
+ * And the one rule for reading PayPal's correlation id off an answer
+ * (`paypalDebugId`, #852): the header first, the error envelope second. The
+ * HTTP client's PayPalApiError, the emulator route's header, the contract
+ * suite's exchanges and the API Requests row (`debugIdFrom` in
+ * lib/api-log-record.ts, which parses the stored raw text when the header is
+ * missing and then asks `paypalDebugId`) all go through it, so none of them
+ * disagrees about an empty header or an empty `debug_id`.
+ *
  * Client-safe and dependency-free: the only import is a TYPE, erased at
  * compile time, and this module renders in a client component.
  */
 
 import type { UnprocessableDetail } from "@/lib/emulator/wire";
 import { MINT_TOKEN_ACTION } from "@/lib/mode-copy";
+import type { CredentialKind } from "@/lib/setup-credentials";
 
 export interface ErrorExplanation {
   /** What matched: an issue, a name, an HTTP status, or the API a path is in. */
@@ -80,6 +89,15 @@ export const PAYPAL_SANDBOX_STATUS_URL =
   "https://www.paypal-status.com/product/sandbox";
 
 /**
+ * The JSON feed behind that page: PayPal's components and their status per
+ * environment. NOT a published API, so it can change without notice, and it
+ * is read only when the developer presses "Check PayPal status"
+ * (lib/paypal-status.ts, #1192); nothing fetches it otherwise.
+ */
+export const PAYPAL_STATUS_FEED_URL =
+  "https://www.paypal-status.com/api/v1/components";
+
+/**
  * Whether a status says PayPal's side failed rather than the request: no
  * answer at all (0, how a call that got no response is recorded) or a 5xx.
  * The one rule the API Requests inspector, the error inbox and the sync
@@ -100,6 +118,44 @@ export function isPayPalSideStatus(status: number): boolean {
  */
 export function linksSandboxStatus(target: string, status: number): boolean {
   return target === "sandbox" && isPayPalSideStatus(status);
+}
+
+/**
+ * PayPal's correlation id for one answer, or null when it carried none.
+ *
+ * The `Paypal-Debug-Id` response header first: PayPal returns it on API
+ * answers, successes included, and it is the id its own support tooling
+ * looks up ("the `debug_id` or `correlation_id` from the response header",
+ * https://developer.paypal.com/api/rest/integration/orders-api/troubleshooting/).
+ * The error envelope's `debug_id` second, so an answer whose header was
+ * dropped on the way still names its id; a success carries no `debug_id`
+ * field, so a success without the header has none. The emulator sends both
+ * on an error, and they agree (app/api/mock/[...path]/route.ts, respond).
+ * Empty strings count as absent, so nothing quotes a blank id.
+ */
+export function paypalDebugId(
+  headers: Headers | Record<string, string>,
+  body: unknown,
+): string | null {
+  const header =
+    headers instanceof Headers
+      ? headers.get("paypal-debug-id")
+      : headers["paypal-debug-id"];
+  return header || bodyDebugId(body);
+}
+
+/**
+ * The `debug_id` a PayPal error envelope carries, or null when the body has
+ * none (a success, an OAuth error, a non-JSON body). The emulator's route
+ * reads it off the body it built, so its `Paypal-Debug-Id` header and log
+ * line quote the id the caller was handed.
+ */
+export function bodyDebugId(body: unknown): string | null {
+  if (typeof body !== "object" || body === null) return null;
+  if (!("debug_id" in body)) return null;
+  return typeof body.debug_id === "string" && body.debug_id !== ""
+    ? body.debug_id
+    : null;
 }
 
 /**
@@ -378,14 +434,14 @@ const CATALOG: Record<string, CatalogEntry> = {
   AUTHENTICATION_FAILURE: {
     meaning: "PayPal rejected the credentials on this request.",
     cause:
-      "Wrong or expired client id/secret, an expired access token, or credentials copied from the wrong tab of the developer dashboard.",
+      "Wrong or expired client id/secret, an expired access token, or credentials copied from the wrong tab of the developer dashboard, or a token the local emulator minted sent to PayPal's sandbox.",
     fix: "Open the sandbox switcher in the header (or Settings → Sandbox profiles) and check the active profile's pair came from the Sandbox tab of your app in developer.paypal.com → Apps & Credentials, then press Test credentials to prove the pair. The next call re-authenticates on its own.",
     docsUrl: AUTH_DOCS,
   },
   invalid_client: {
     meaning: "The OAuth token exchange rejected the client credentials.",
     cause:
-      "Typo'd credentials, or credentials from a production app rather than a sandbox one.",
+      "Typo'd credentials, credentials from a production app rather than a sandbox one, or the emulator's paypal-emulator-mock pair still in your app's .env after switching to the sandbox.",
     fix: "Re-copy both values from developer.paypal.com → Apps & Credentials with the Sandbox tab selected.",
     docsUrl: AUTH_DOCS,
   },
@@ -714,7 +770,22 @@ export interface ExplainedRequest {
   path: string;
   /** Where the call went: `emulator`, `sandbox`, `cassette`. */
   target: string;
+  /**
+   * What kind of client id a token exchange sent (ApiLogEntry's
+   * `credentialKind`), when the row was stamped. Absent on every other call.
+   */
+  credentialKind?: CredentialKind | undefined;
 }
+
+/**
+ * `invalid_client` on a sandbox exchange that sent the emulator's own pair
+ * (#1192): the cause is known, so it is named instead of guessed at.
+ */
+const EMULATOR_PAIR_ON_SANDBOX: Pick<CatalogEntry, "cause" | "fix"> = {
+  cause:
+    "Your app sent PayPal Emulator's paypal-emulator-mock pair, which only the local emulator accepts.",
+  fix: "Put your sandbox app's client id and secret in your app's .env, restart it, and mint a new token through the proxy.",
+};
 
 /**
  * Explain a failed API request. Returns one explanation per recognised
@@ -745,9 +816,14 @@ export function explainPayPalError(
   // Candidates are collected details-first, so specific issues explain
   // before generic top-level names; codes without a catalog entry (like the
   // envelope name UNPROCESSABLE_ENTITY) simply don't match.
+  const emulatorPairOnSandbox =
+    request?.target === "sandbox" && request.credentialKind === "emulator-pair";
   const explanations = errorIdentifiers(responseBody).flatMap((code) => {
     const explanation = catalogExplanation(code);
-    return explanation ? [explanation] : [];
+    if (!explanation) return [];
+    return emulatorPairOnSandbox && code === "invalid_client"
+      ? [{ ...explanation, ...EMULATOR_PAIR_ON_SANDBOX }]
+      : [explanation];
   });
 
   if (explanations.length === 0) {

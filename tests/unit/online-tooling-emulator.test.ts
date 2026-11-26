@@ -839,12 +839,13 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     // WEBHOOK_CREATE_ANY_EVENT_NAME in lib/emulator/compatibility-matrix.ts.
     // #1146 owns the refusal. Beside the measured name: a typo of a real
     // one, and a real PayPal name PayPal Emulator never emits (it is not in
-    // WEBHOOK_EVENTS), which a refusal on PayPal Emulator's own list would wrongly
-    // turn away.
+    // WEBHOOK_EVENTS; CHECKOUT.ORDER.PROCESSED is the Orders v1 and
+    // marketplaces name), which a refusal on PayPal Emulator's own list would
+    // wrongly turn away.
     const names = [
       "NOT.A.REAL.EVENT",
       "PAYMENT.CAPTURE.COMPLETE",
-      "CHECKOUT.ORDER.COMPLETED",
+      "CHECKOUT.ORDER.PROCESSED",
     ];
     const created = await endpoint();
 

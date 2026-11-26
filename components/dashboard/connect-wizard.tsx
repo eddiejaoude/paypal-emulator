@@ -1,16 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { CopyButton } from "@/components/ui/copy-button";
 import { SnippetCard } from "@/components/ui/snippet-card";
 import { Button } from "@/components/ui/button";
 import { onTabKeyDown } from "@/components/ui/tab-keys";
 import {
+  djangoUrls,
+  djangoWebhookHandler,
   envOffline,
   fetchClient,
   forwardEnv,
   httpRecipe,
+  laravelCsrfExempt,
+  laravelServicesConfig,
+  laravelWebhookHandler,
+  nextWebhookHandler,
   pythonSdkOverride,
   sandboxAppEnv,
   sdkInit,
@@ -18,13 +24,18 @@ import {
   sdkShimScriptTag,
   serverAction,
   paypalEmulatorRedirect,
-  webhookHandler,
 } from "@/components/dashboard/connect-snippets";
+import { ForwardTargetForm } from "@/components/dashboard/settings-forward-target";
+import { FireAtHandler } from "@/components/dashboard/connect-fire";
 import { MODE_CONTROL_LABEL, MODE_LABEL } from "@/lib/mode-copy";
 import { navLabel } from "@/components/layout/nav-items";
 import type { PayPalEmulatorMode } from "@/lib/mode-copy";
+// Type-only: lib/env is server-only, and an erased import pulls in nothing at
+// runtime.
+import type { ForwardUrlSource } from "@/lib/env";
 import { Card } from "@/components/ui/card";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
+import type { SnippetLang } from "@/lib/highlight";
 
 interface Props {
   mode: PayPalEmulatorMode;
@@ -35,9 +46,21 @@ interface Props {
   proxyUrl: string;
   /** PayPal Emulator's v6 web SDK shim, the script a page swaps in to click PayPal's button offline. */
   sdkShimUrl: string;
-  forwardUrl: string;
-  /** PayPal webhook id of the tunnel's auto-registered endpoint, if active. */
-  tunnelWebhookId: string | null;
+  /** The forward target in effect and where it came from, or null (#1244). */
+  forward: { url: string; source: ForwardUrlSource } | null;
+  /** A Settings target PAYPAL_EMULATOR_FORWARD_URL is outranking, or null. */
+  shadowedForward: string | null;
+  /**
+   * The `PAYPAL_WEBHOOK_ID` a handler verifies with (`handlerWebhookId`):
+   * the emulator's on the emulator target, tunnel or not; on PayPal's
+   * sandbox the tunnel endpoint's id while the tunnel has one, else null,
+   * because then it is the id of the endpoint PayPal delivers to.
+   */
+  webhookId: string | null;
+  /** Whether `webhookId` is the tunnel's auto-registered endpoint. */
+  tunnelWebhookActive: boolean;
+  /** The `PAYPAL-CERT-URL` on deliveries PayPal Emulator signs. */
+  certUrl: string;
 }
 
 function StepHeading({
@@ -86,6 +109,42 @@ const stepPanelId = (id: number) => `connect-step-panel-${id}`;
 const flavorTabId = (value: Lang) => `connect-flavor-tab-${value}`;
 const flavorPanelId = (value: Lang) => `connect-flavor-panel-${value}`;
 
+type Framework = "next" | "laravel" | "django";
+
+// Step 2's handler frameworks (#1240). Next.js leads, as the one step 1's
+// Fetch client and Server Action flavors already assume.
+const FRAMEWORKS = [
+  ["next", "Next.js"],
+  ["laravel", "Laravel (PHP)"],
+  ["django", "Django (Python)"],
+] as const;
+
+/** The files each framework's handler takes, in the order they are edited. */
+const HANDLER_CARDS: Record<
+  Framework,
+  readonly { code: string; label: string; lang: SnippetLang }[]
+> = {
+  next: [
+    {
+      code: nextWebhookHandler,
+      label: "app/api/webhooks/paypal/route.ts",
+      lang: "ts",
+    },
+  ],
+  laravel: [
+    { code: laravelWebhookHandler, label: "routes/web.php", lang: "php" },
+    { code: laravelServicesConfig, label: "config/services.php", lang: "php" },
+    { code: laravelCsrfExempt, label: "bootstrap/app.php", lang: "php" },
+  ],
+  django: [
+    { code: djangoWebhookHandler, label: "views.py", lang: "python" },
+    { code: djangoUrls, label: "urls.py", lang: "python" },
+  ],
+};
+
+const frameworkTabId = (value: Framework) => `connect-handler-tab-${value}`;
+const frameworkPanelId = (value: Framework) => `connect-handler-panel-${value}`;
+
 // The tablist keyboard layer lives in components/ui/tab-keys.ts — the
 // Settings page is the third tablist to need it (#274).
 
@@ -93,15 +152,21 @@ export function ConnectWizard({
   mode,
   proxyUrl,
   sdkShimUrl,
-  forwardUrl,
-  tunnelWebhookId,
+  forward,
+  shadowedForward,
+  webhookId,
+  tunnelWebhookActive,
+  certUrl,
 }: Props) {
   const [step, setStep] = useState(0);
   const [lang, setLang] = useState<Lang>("sdk");
-
-  // The forward URL the wizard prints when PayPal Emulator has none configured — the
-  // default a fresh Next.js app would receive on.
-  const forward = forwardUrl || "http://localhost:3000/api/webhooks/paypal";
+  // Step 2's handler framework. Held here, not in the step's panel, so
+  // switching step tabs and back keeps it; a reload starts on Next.js. It is
+  // not step 1's flavor: those are client styles, not server frameworks.
+  const [framework, setFramework] = useState<Framework>("next");
+  // The forward target field, so the fire control's no-target refusal can
+  // put focus where the fix is typed (#1248).
+  const forwardField = useRef<HTMLInputElement>(null);
 
   // ── Mode pill ───────────────────────────────────────────────────────────────
 
@@ -401,6 +466,17 @@ export function ConnectWizard({
             </Link>
             .
           </p>
+          <p className="text-xs text-zinc-400">
+            The same snippets, with how to check each one worked and what
+            changes on the sandbox, are in the{" "}
+            <Link
+              href="/docs/guides/point-your-app"
+              className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+            >
+              point your app at it
+            </Link>{" "}
+            guide.
+          </p>
         </div>
       )}
 
@@ -418,15 +494,207 @@ export function ConnectWizard({
             sub="PayPal Emulator delivers events straight to your handler: no tunnel, no public URL, no account."
           />
 
+          {/* The Settings control itself, with its Server Action (#1244): a
+              save applies to the next delivery, every tab's header chip
+              follows, and Settings shows the same value. */}
+          <ForwardTargetForm
+            current={forward?.url ?? ""}
+            source={forward?.source ?? null}
+            shadowed={shadowedForward}
+            fieldRef={forwardField}
+          />
+
+          <p className="text-xs text-zinc-400">
+            Starting PayPal Emulator from a script, or forwarding to another
+            machine (a LAN host or a container)? Set{" "}
+            <code className="font-mono text-zinc-300">
+              PAYPAL_EMULATOR_FORWARD_URL
+            </code>{" "}
+            in PayPal Emulator&apos;s environment instead. It outranks this
+            field.
+          </p>
           <SnippetCard
-            code={forwardEnv(forward)}
-            label=".env (PayPal Emulator)"
+            code={forwardEnv(forward?.url ?? null)}
+            label="PayPal Emulator's environment (alternative)"
             lang="bash"
+            copyAriaLabel="Copy PayPal Emulator's environment (alternative)"
           />
 
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
-            <p className="font-medium text-zinc-200">Two ways to fire events</p>
-            <ul className="mt-2 space-y-1.5">
+            <p className="font-medium text-zinc-200">
+              No PayPal SDK ships a verify method
+            </p>
+            <p className="mt-1.5">
+              POST{" "}
+              <code className="font-mono text-zinc-300">
+                verify-webhook-signature
+              </code>{" "}
+              yourself, with the raw body and your webhook id, as the handler
+              below does. To verify with no API call at all, check the signature
+              against the certificate instead:{" "}
+              <Link
+                href="/docs/webhooks#self-verification-paypals-own-code-unchanged"
+                className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+              >
+                self-verification
+              </Link>
+              .
+            </p>
+          </div>
+
+          {/* Handler framework sub-tabs (#1240): the step 1 tablist's markup
+              and keyboard layer, with state of its own. */}
+          <div
+            role="tablist"
+            aria-label="Handler framework"
+            onKeyDown={onTabKeyDown}
+            className="flex gap-2"
+          >
+            {FRAMEWORKS.map(([value, label]) => (
+              <Button
+                key={value}
+                variant="ghost"
+                size="none"
+                role="tab"
+                id={frameworkTabId(value)}
+                aria-selected={framework === value}
+                aria-controls={
+                  framework === value ? frameworkPanelId(value) : undefined
+                }
+                tabIndex={framework === value ? 0 : -1}
+                onClick={() => setFramework(value)}
+                className={`rounded-md border px-3 py-1.5 text-xs ${
+                  framework === value
+                    ? "border-zinc-600 bg-zinc-800 text-zinc-100!"
+                    : "border-zinc-800"
+                }`}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+
+          <div
+            role="tabpanel"
+            id={frameworkPanelId(framework)}
+            aria-labelledby={frameworkTabId(framework)}
+            className="flex flex-col gap-5"
+          >
+            {HANDLER_CARDS[framework].map((card) => (
+              <SnippetCard
+                key={card.label}
+                code={card.code}
+                label={card.label}
+                lang={card.lang}
+                copyAriaLabel={`Copy ${card.label}`}
+              />
+            ))}
+          </div>
+
+          <p className="text-xs text-zinc-400">
+            The payload has PayPal&apos;s real shape: the capture id in{" "}
+            <code className="font-mono text-zinc-400">resource.id</code> and
+            your order id in{" "}
+            <code className="font-mono text-zinc-400">
+              supplementary_data.related_ids.order_id
+            </code>
+            , a renewal&apos;s subscription in{" "}
+            <code className="font-mono text-zinc-400">
+              billing_agreement_id
+            </code>
+            , so lookups built offline keep resolving after you switch to the
+            real sandbox. The emulator&apos;s{" "}
+            <code className="font-mono text-zinc-400">
+              verify-webhook-signature
+            </code>{" "}
+            recomputes the signature and answers{" "}
+            <code className="font-mono text-zinc-400">SUCCESS</code> only for a
+            delivery nobody changed.
+          </p>
+
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
+            <p className="font-medium text-zinc-200">Verify deliveries</p>
+            <p className="mt-1.5">
+              Your app&apos;s{" "}
+              <code className="font-mono text-zinc-300">.env</code>: the webhook
+              id the handler above sends with each verification.
+            </p>
+            {webhookId === null ? (
+              <p className="mt-2">
+                On PayPal&apos;s sandbox,{" "}
+                <code className="font-mono text-zinc-300">
+                  PAYPAL_WEBHOOK_ID
+                </code>{" "}
+                is the id of the endpoint PayPal delivers to, which PayPal
+                Emulator does not know. Start the tunnel and its endpoint&apos;s
+                id appears here, or use the id of the endpoint you registered in
+                your PayPal app.
+              </p>
+            ) : (
+              <>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <code className="min-w-0 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono break-all text-zinc-200">
+                    PAYPAL_WEBHOOK_ID={webhookId}
+                  </code>
+                  <CopyButton
+                    text={`PAYPAL_WEBHOOK_ID=${webhookId}`}
+                    label="Copy"
+                    ariaLabel="Copy webhook id"
+                  />
+                </div>
+                <p className="mt-1.5">
+                  {tunnelWebhookActive
+                    ? "This is the tunnel's auto-registered endpoint, the one PayPal delivers to and signs as. It is also in the tunnel popover in the header."
+                    : "Deliveries to an endpoint you registered at your forward target with POST /v1/notifications/webhooks are signed as that endpoint's id instead."}
+                </p>
+              </>
+            )}
+            <p className="mt-3">
+              Certificate URL on deliveries PayPal Emulator signs, the{" "}
+              <code className="font-mono text-zinc-300">PAYPAL-CERT-URL</code>{" "}
+              header self-verification downloads:
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <code className="min-w-0 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono break-all text-zinc-200">
+                {certUrl}
+              </code>
+              <CopyButton
+                text={certUrl}
+                label="Copy"
+                ariaLabel="Copy certificate URL"
+              />
+            </div>
+            {mode !== "offline" && (
+              <p className="mt-1.5">
+                Deliveries from PayPal&apos;s sandbox carry PayPal&apos;s own
+                certificate URL. This one is served by the emulator, which is
+                off while the API target is PayPal&apos;s sandbox.
+              </p>
+            )}
+            <p className="mt-3">
+              PayPal Emulator forwards PayPal&apos;s{" "}
+              <code className="font-mono text-zinc-300">paypal-*</code>{" "}
+              verification headers untouched, and verifies every incoming
+              delivery itself, stamping the result on the forwarded request as{" "}
+              <code className="font-mono text-zinc-400">
+                x-paypal-emulator-signature-verification
+              </code>{" "}
+              (verified / paypal-emulator-signed / polled / unverified). A
+              delivery that FAILS verification never reaches your handler at
+              all. PayPal Emulator stores it, shows it on the Webhooks page with
+              the reason, and stops there.
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
+            <p className="font-medium text-zinc-200">Fire an event</p>
+            <div className="mt-2">
+              <FireAtHandler
+                mode={mode}
+                onNoTarget={() => forwardField.current?.focus()}
+              />
+            </div>
+            <ul className="mt-3 space-y-1.5">
               <li>
                 <span className="text-zinc-300">Automatically</span>: capturing
                 an order through the emulator fires{" "}
@@ -444,74 +712,11 @@ export function ConnectWizard({
                 >
                   Test Lab
                 </Link>{" "}
-                and fire any event seeded with that record&apos;s real data.
+                and fire any event seeded with that record&apos;s real data:
+                Renew now and Fail payment on a subscriber reach the renewal and
+                failed payment branches.
               </li>
             </ul>
-          </div>
-
-          <SnippetCard
-            code={webhookHandler}
-            label="app/api/webhooks/paypal/route.ts"
-            lang="ts"
-          />
-
-          <p className="text-xs text-zinc-400">
-            The payload has PayPal&apos;s real shape: the capture id in{" "}
-            <code className="font-mono text-zinc-400">resource.id</code> and
-            your order id in{" "}
-            <code className="font-mono text-zinc-400">
-              supplementary_data.related_ids.order_id
-            </code>
-            , so lookups built offline keep resolving after you switch to the
-            real sandbox. Signature verification also passes: the emulator
-            answers{" "}
-            <code className="font-mono text-zinc-400">
-              verify-webhook-signature
-            </code>{" "}
-            with <code className="font-mono text-zinc-400">SUCCESS</code>.
-          </p>
-
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
-            <p className="font-medium text-zinc-200">
-              Verifying forwarded events
-            </p>
-            <p className="mt-1.5">
-              PayPal Emulator forwards PayPal&apos;s{" "}
-              <code className="font-mono text-zinc-300">paypal-*</code>{" "}
-              verification headers untouched. To verify a forwarded delivery,
-              call{" "}
-              <code className="font-mono text-zinc-300">
-                verify-webhook-signature
-              </code>{" "}
-              with those headers plus the webhook id of the endpoint PayPal
-              delivered to. With the tunnel running, that&apos;s PayPal
-              Emulator&apos;s auto-registered webhook:
-            </p>
-            {tunnelWebhookId ? (
-              <div className="mt-2 flex items-center gap-2">
-                <code className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-zinc-200">
-                  {tunnelWebhookId}
-                </code>
-                <CopyButton text={tunnelWebhookId} label="Copy" />
-              </div>
-            ) : (
-              <p className="mt-2 text-zinc-400">
-                Start the tunnel (with credentials set) and its webhook id
-                appears here. It&apos;s also shown in the tunnel popover in the
-                header.
-              </p>
-            )}
-            <p className="mt-2 text-zinc-400">
-              PayPal Emulator also verifies every incoming delivery itself and
-              stamps the result on the forwarded request as{" "}
-              <code className="font-mono text-zinc-400">
-                x-paypal-emulator-signature-verification
-              </code>{" "}
-              (verified / paypal-emulator-signed / polled / unverified). A
-              delivery that FAILS verification never reaches this endpoint at
-              all. PayPal Emulator stores it, shows it on the Webhooks page with
-              the reason, and stops there.
-            </p>
           </div>
         </div>
       )}

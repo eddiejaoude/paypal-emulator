@@ -1,0 +1,117 @@
+# Phones, simulators and CI
+
+PayPal Emulator runs on your machine and answers your app wherever that app can reach it through a loopback address. This page covers the places that are not a browser tab on the same machine: the Android emulator, an Android or iOS device, another machine, and a CI job.
+
+## Why a device gets a 403
+
+PayPal Emulator has no sign-in, so it answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`, or to a host you list in `PAYPAL_EMULATOR_TRUSTED_HOSTS` ([SECURITY.md](https://github.com/eddiejaoude/paypal-emulator/blob/main/SECURITY.md) explains the threat model). A request that reaches the port under any other name, such as the Android emulator's `http://10.0.2.2:2999`, gets a `403` that says so:
+
+```json
+{
+  "name": "PAYPAL_EMULATOR_FORBIDDEN_HOST",
+  "message": "PayPal Emulator only answers requests addressed to localhost, 127.0.0.1 or [::1], or to a host listed in PAYPAL_EMULATOR_TRUSTED_HOSTS. This request was addressed to 10.0.2.2. PayPal Emulator has no sign-in, so a host you trust gets the same access as localhost. To reach it through a loopback address instead: for an Android emulator or a USB-connected Android phone, run adb reverse tcp:2999 tcp:2999 on this machine and open http://localhost:2999 on the device. An iOS simulator already shares this machine's localhost. To accept this host name as well, add 10.0.2.2 to PAYPAL_EMULATOR_TRUSTED_HOSTS and restart PayPal Emulator. Setup steps: http://localhost:2999/docs/mobile"
+}
+```
+
+A phone, a second machine or a container on your network usually does not get that far: the npm scripts bind `127.0.0.1`, so its connection is refused before PayPal Emulator sees a request at all.
+
+The routes below that go through a loopback address widen nothing, so they come first.
+
+## Android emulator and Android phones
+
+Forward the device's port 2999 to this machine with [adb](https://developer.android.com/tools/adb), then use `http://localhost:2999` everywhere on the device:
+
+```bash
+adb reverse tcp:2999 tcp:2999
+```
+
+That covers your app's own calls, a WebView and Custom Tabs, including the order's `approve` link, which already names `http://localhost:2999`. The reverse is per device, and it is cleared when the device disconnects, so run it again after a reconnect or an emulator restart.
+
+For the Android emulator there is an alternative: set `PAYPAL_EMULATOR_TRUSTED_HOSTS=10.0.2.2` and restart PayPal Emulator. No bind change is needed, because `10.0.2.2` is this machine's loopback interface as the emulator sees it ([Android emulator networking](https://developer.android.com/studio/run/emulator-networking)). It is for server-side calls: the approval page's buttons still refuse a browser on `10.0.2.2`, because the `Origin` check is unchanged, so open the `approve` link through `adb reverse` either way.
+
+Android refuses cleartext HTTP by default, so a debug build needs a [network security configuration](https://developer.android.com/privacy-and-security/security-config) that allows the host you use (`localhost`, or `10.0.2.2`).
+
+## iOS simulator
+
+The iOS simulator shares the Mac's network, so `http://localhost:2999` works with no setup. App Transport Security allows plain HTTP to local addresses when your debug build sets [NSAllowsLocalNetworking](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsallowslocalnetworking).
+
+## A physical iPhone, iPad or other device on your LAN
+
+There is no loopback route from these, so they need two things:
+
+1. A reachable bind: your own start command, with `-H` set to an interface the device can reach, as the [`PAYPAL_EMULATOR_TRUSTED_HOSTS` row](/docs/configuration#variables) and `.env.example` describe. The npm scripts bind `127.0.0.1` and stay that way.
+2. This machine's LAN address in `PAYPAL_EMULATOR_TRUSTED_HOSTS`, for example `PAYPAL_EMULATOR_TRUSTED_HOSTS=192.168.1.20`.
+
+[Reaching PayPal Emulator from a container, emulator or phone](/docs/modes#reaching-paypal-emulator-from-a-container-emulator-or-phone) has the details. Everyone who can reach the port under that address gets the same access as localhost. Browser pages served from that address still fail every change they try, because the `Origin` check is unchanged.
+
+## Another machine without changing the bind
+
+Forward a local port over SSH from the other machine, then use `http://localhost:2999` there:
+
+```bash
+ssh -L 2999:127.0.0.1:2999 you@dev-machine
+```
+
+PayPal Emulator sees an ordinary loopback request, and nothing about its bind or its Host check changes.
+
+## Returning to your app after approval
+
+The approval page sends the buyer back to the order's `payment_source.paypal.experience_context.return_url` (or `cancel_url`) with `?token=` and the order id, then `&PayerID=`, as PayPal does ([Orders v2 create](https://developer.paypal.com/docs/api/orders/v2/#orders_create)). Only `http` and `https` return URLs are followed today: a custom-scheme URL such as `myapp://paid` is not, and the page settles in place. Use an `https` app link or universal link, or an `http://localhost` page your app intercepts. Custom-scheme return URLs are tracked in [#1191](https://github.com/eddiejaoude/paypal-emulator/issues/1191).
+
+## Run PayPal Emulator in your GitHub Actions workflow
+
+A recipe for your own repository: check out PayPal Emulator beside your app, build it, start it offline in the background, and point your tests at it. This repository does not run this workflow; it is a starting point to adapt. For any other runner, [Run in CI](/docs/guides/run-in-ci) has the same steps as one shell script.
+
+```yaml
+# .github/workflows/test.yml in your app's repository
+name: Test against PayPal Emulator
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out PayPal Emulator
+        uses: actions/checkout@v4
+        with:
+          repository: eddiejaoude/paypal-emulator
+          path: paypal-emulator
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: paypal-emulator/.nvmrc
+
+      - name: Build PayPal Emulator
+        working-directory: paypal-emulator
+        run: |
+          npm ci
+          npm run build
+
+      - name: Start PayPal Emulator
+        working-directory: paypal-emulator
+        env:
+          PAYPAL_EMULATOR_OFFLINE: "1"
+        run: |
+          npm start > paypal-emulator.log 2>&1 &
+          curl --fail --silent --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:2999/api/paypal-emulator/ready
+
+      - name: Run your tests
+        env:
+          PAYPAL_API_BASE: http://127.0.0.1:2999/api/paypal
+          PAYPAL_CLIENT_ID: paypal-emulator-mock
+          PAYPAL_CLIENT_SECRET: paypal-emulator-mock
+        run: |
+          npm ci
+          npm test
+```
+
+Before you adapt it:
+
+- The simplest setup runs your app's tests and PayPal Emulator in one network namespace: both as steps on the runner, as above, or both inside the same job `container:`.
+- A `services:` container cannot reach a server bound to `127.0.0.1` on the runner ([About service containers](https://docs.github.com/en/actions/use-cases-and-examples/using-containerized-services/about-service-containers)).
+- If your app has to run in its own container, start PayPal Emulator with a bind that container can reach and list the host name it uses in `PAYPAL_EMULATOR_TRUSTED_HOSTS`, knowing that every container that can reach the port then has the same access as localhost.
+- There is no PayPal Emulator container image: the recipe builds from a source checkout.
+- `PAYPAL_EMULATOR_OFFLINE=1` pins the local emulator, so no step needs a PayPal account and nothing reaches PayPal.
+- The setup-node step uses PayPal Emulator's Node version. If your app needs another one, add a second setup-node step before your tests.

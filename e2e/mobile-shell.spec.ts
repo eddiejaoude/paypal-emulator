@@ -3,7 +3,16 @@ import { dirname } from "node:path";
 import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
+import { holdNavigation } from "./support/hold-navigation";
 import { waitForSoftNavigation } from "./support/navigation";
+import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
+import {
+  SAMPLE_EMAILS,
+  SAMPLE_INVOICES,
+  SAMPLE_ORDERS,
+  SAMPLE_PAYOUT_BATCHES,
+  SAMPLE_SUBSCRIBERS,
+} from "@/lib/sample-ids";
 import { expectNotAPayPalProjectAtEndOfMain } from "./support/project-status-copy";
 import type { Locator, Page } from "@playwright/test";
 
@@ -99,6 +108,64 @@ test.describe("Dashboard shell on a Pixel 7", () => {
     }
   });
 
+  // #1218: the subscription page at a phone's width, on both tabs: no axe
+  // finding a keyboard or screen-reader user cannot work around, and no
+  // sideways scroll from the id, the JSON or the transactions table.
+  for (const tab of ["", "?tab=json"]) {
+    test(`the subscription page${tab} has no serious violations and no sideways scroll`, async ({
+      page,
+    }) => {
+      const route = `/dashboard/subscriptions/${SAMPLE_SUBSCRIBERS.chen}${tab}`;
+      await page.goto(route);
+      await expect(
+        page.getByRole("heading", { level: 1, name: SAMPLE_SUBSCRIBERS.chen }),
+      ).toBeVisible();
+      const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(scrollWidth, `${route} scrolls sideways`).toBeLessThanOrEqual(
+        innerWidth,
+      );
+      // Below the fold of the scrolling <main>, axe's color-contrast throws
+      // on the JSON block instead of checking it (#669, fitToViewport).
+      await fitToViewport(page, page.locator("main"));
+      await expectNoSeriousA11yViolations(page, `${route} on a Pixel 7`);
+    });
+  }
+
+  // #1223: every tab of the payment, invoice, payout and customer pages, and
+  // the object inspector's not-found answer, at a phone's width: no serious
+  // axe finding and no sideways scroll from a long id or the JSON.
+  for (const route of [
+    ...["", "?tab=json", "?tab=logs", "?tab=events"].flatMap((tab) => [
+      `/dashboard/payments/${SAMPLE_ORDERS.chenCaptured}${tab}`,
+      `/dashboard/invoices/${SAMPLE_INVOICES.paid}${tab}`,
+      `/dashboard/payouts/${SAMPLE_PAYOUT_BATCHES.success}${tab}`,
+    ]),
+    ...["", "?tab=logs", "?tab=events"].map(
+      (tab) =>
+        `/dashboard/customers/${encodeURIComponent(SAMPLE_EMAILS.chen)}${tab}`,
+    ),
+    "/dashboard/inspect/NO-RECORD-1223",
+  ]) {
+    test(`${route} has no serious violations and no sideways scroll`, async ({
+      page,
+    }) => {
+      await page.goto(route);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(scrollWidth, `${route} scrolls sideways`).toBeLessThanOrEqual(
+        innerWidth,
+      );
+      await fitToViewport(page, page.locator("main"));
+      await expectNoSeriousA11yViolations(page, `${route} on a Pixel 7`);
+    });
+  }
+
   test("the navigation drawer opens, navigates and closes by touch alone", async ({
     page,
   }) => {
@@ -121,6 +188,35 @@ test.describe("Dashboard shell on a Pixel 7", () => {
     const width = page.viewportSize()!.width;
     await page.touchscreen.tap(width - 12, 420);
     await expect(drawer(page)).toHaveCount(0);
+  });
+
+  test("a slow navigation from the drawer is answered after the drawer closes", async ({
+    page,
+  }) => {
+    // The drawer closes on the tap that navigates, which unmounts the link
+    // before Next reports it pending, so the drawer's rows hand their
+    // navigation to the progress provider instead of reading their own
+    // link status (components/layout/navigation-progress.tsx, #1200).
+    const navigation = await holdNavigation(page, "/dashboard/webhooks");
+    try {
+      await page.goto("/dashboard");
+      await tapOpenDrawer(page);
+      const observe = drawer(page).getByRole("button", { name: /^Observe/ });
+      await observe.tap();
+      await expect(observe).toHaveAttribute("aria-expanded", "true");
+      await drawer(page).getByRole("link", { name: "Webhooks" }).tap();
+
+      await expect(drawer(page)).toHaveCount(0);
+      await expect(page.getByTestId("navigation-progress")).toBeVisible();
+      await expect(page.getByTestId("navigation-progress-label")).toHaveText(
+        "Loading Webhooks",
+      );
+    } finally {
+      navigation.release();
+    }
+    await waitForSoftNavigation(page, /\/dashboard\/webhooks/);
+    await expect(page.getByTestId("navigation-progress")).toBeHidden();
+    await expect(page.getByTestId("navigation-progress-label")).toHaveText("");
   });
 
   test("keeps footer actions reachable by keyboard", async ({ page }) => {

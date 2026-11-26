@@ -34,10 +34,15 @@ import {
 } from "@/lib/emulator/prefer";
 import { isOffline } from "@/lib/env";
 import { snapshotRefusal } from "@/lib/mode-copy";
+import { bodyDebugId } from "@/lib/paypal-errors";
 import { sandboxSnapshotActive } from "@/lib/state-store";
 import { forbiddenLocalControl, forbiddenTunnel } from "@/lib/request-origin";
 import { chaosFailure, getChaosSettings } from "@/lib/emulator/chaos";
-import { serverError, type EmulatorResponse } from "@/lib/emulator/wire";
+import {
+  debugId,
+  serverError,
+  type EmulatorResponse,
+} from "@/lib/emulator/wire";
 import { sleep } from "@/lib/sleep";
 import type { DisputeDocument } from "@/types";
 
@@ -67,7 +72,7 @@ export const runtime = "nodejs";
 //      request is never sent at all.
 //
 // Ahead of both, every verb refuses a request that did not come from this
-// machine: a non-loopback Host or a Cloudflare edge header (#944). proxy.ts
+// machine or a PAYPAL_EMULATOR_TRUSTED_HOSTS host (#1186): any other Host or a Cloudflare edge header (#944). proxy.ts
 // already answers a tunneled request with an empty 404, but that is one gate
 // and not the authorization: a regression in it would otherwise put the
 // emulator, and the signed webhooks it fires, behind the public tunnel URL.
@@ -405,7 +410,7 @@ function declaresBody(req: Request): boolean {
  * Bodyless mutations stay allowed: a capture, a void and a full refund all
  * take no body at real PayPal, and PayPal Emulator's own API client sends none either.
  */
-function refuseContentType(req: Request, path: string): NextResponse | null {
+function refuseContentType(req: Request, path: string): Response | null {
   if (!MUTATING_METHODS.has(req.method)) return null;
   if (FORM_ENCODED_PATHS.has(path)) return null;
   const contentType = req.headers.get("content-type");
@@ -417,16 +422,13 @@ function refuseContentType(req: Request, path: string): NextResponse | null {
   ) {
     return null;
   }
-  return NextResponse.json(
-    {
-      name: "UNSUPPORTED_MEDIA_TYPE",
-      message:
-        "Emulator requests that carry a body must send " +
-        "Content-Type: application/json (PayPal's dispute evidence and " +
-        "message endpoints also accept multipart/form-data).",
-    },
-    { status: 415 },
-  );
+  return respond(415, {
+    name: "UNSUPPORTED_MEDIA_TYPE",
+    message:
+      "Emulator requests that carry a body must send " +
+      "Content-Type: application/json (PayPal's dispute evidence and " +
+      "message endpoints also accept multipart/form-data).",
+  });
 }
 
 /** True for `application/x-www-form-urlencoded`, parameters ignored. */
@@ -444,22 +446,19 @@ function isFormContentType(value: string | null): boolean {
 const MULTIPART_MAX_BYTES = 10 * 1024 * 1024;
 
 /** PayPal's 413, for a multipart body past the emulator's cap. */
-function refuseOversizeBody(req: Request): NextResponse | null {
+function refuseOversizeBody(req: Request): Response | null {
   const declared = Number(req.headers.get("content-length"));
   if (!Number.isFinite(declared) || declared <= MULTIPART_MAX_BYTES) {
     return null;
   }
   if (!isMultipartContentType(req.headers.get("content-type"))) return null;
-  return NextResponse.json(
-    {
-      name: "REQUEST_ENTITY_TOO_LARGE",
-      message:
-        `The request body exceeds the emulator's ` +
-        `${MULTIPART_MAX_BYTES / (1024 * 1024)} MB multipart limit. PayPal Emulator ` +
-        "records a document's name and size and stores no file contents.",
-    },
-    { status: 413 },
-  );
+  return respond(413, {
+    name: "REQUEST_ENTITY_TOO_LARGE",
+    message:
+      `The request body exceeds the emulator's ` +
+      `${MULTIPART_MAX_BYTES / (1024 * 1024)} MB multipart limit. PayPal Emulator ` +
+      "records a document's name and size and stores no file contents.",
+  });
 }
 
 /**
@@ -578,7 +577,8 @@ async function readMultipartBody(req: Request): Promise<ParsedRequest> {
 }
 
 /**
- * One handler answer as an HTTP response.
+ * One emulator answer as an HTTP response. Every answer the route builds
+ * leaves through here, so this is where `Paypal-Debug-Id` is stamped.
  *
  * Four shapes reach this, and the handler's own `content-type` is what tells
  * them apart:
@@ -592,39 +592,45 @@ async function readMultipartBody(req: Request): Promise<ParsedRequest> {
  *   • anything else — JSON, which is every other PayPal response
  *
  * Shared with the idempotent replay path, so a replay answers in the same
- * shape as the original rather than in JSON.
+ * shape as the original rather than in JSON, and a replayed error carries
+ * the stored body's id in its header too.
+ *
+ * The header (#852): PayPal returns its correlation id as a response header
+ * on API answers generally, not only on errors. Its integration checklist
+ * asks for the debug ids of COMPLETED sales and "Are you storing the
+ * Paypal-Debug-Id header returned in the API Response?"
+ * (https://developer.paypal.com/platforms/integration-checklist), and its
+ * Orders troubleshooting table says to quote "the `debug_id` or
+ * `correlation_id` from the response header"
+ * (https://developer.paypal.com/api/rest/integration/orders-api/troubleshooting/).
+ * So the header is the body's `debug_id` where the body has one, which is
+ * the id the caller already holds and the server log is keyed by, and a
+ * freshly minted one otherwise: a 2xx, a 204, a redirect, a PEM or a PNG.
  */
 function respond(
   status: number,
   payload: unknown,
   headers?: Record<string, string>,
 ): Response {
+  const stamped = {
+    ...headers,
+    "paypal-debug-id": bodyDebugId(payload) ?? debugId(),
+  };
   if (status === 204 || (status >= 300 && status < 400)) {
-    return new NextResponse(null, { status, headers });
+    return new NextResponse(null, { status, headers: stamped });
   }
   if (headers?.["content-type"]) {
     if (payload instanceof Uint8Array) {
       // Narrowing from `unknown` widens the buffer type to ArrayBufferLike;
       // BodyInit wants a view over an ArrayBuffer, which these bytes are.
       const bytes = payload as Uint8Array<ArrayBuffer>;
-      return new NextResponse(bytes, { status, headers });
+      return new NextResponse(bytes, { status, headers: stamped });
     }
     if (typeof payload === "string") {
-      return new NextResponse(payload, { status, headers });
+      return new NextResponse(payload, { status, headers: stamped });
     }
   }
-  return NextResponse.json(payload, { status, headers });
-}
-
-/**
- * The `debug_id` an error envelope carries. Read off the built body rather
- * than minted alongside it, so the id in the log line is the id the caller
- * was handed and a bug report quoting one finds the other.
- */
-function debugIdOf(body: unknown): string {
-  if (typeof body !== "object" || body === null) return "unknown";
-  if (!("debug_id" in body)) return "unknown";
-  return typeof body.debug_id === "string" ? body.debug_id : "unknown";
+  return NextResponse.json(payload, { status, headers: stamped });
 }
 
 /**
@@ -673,7 +679,7 @@ async function routerAnswer(
     );
     console.warn(
       `[paypal-emulator] emulator handler threw for ${req.method} /${path} ` +
-        `(debug_id ${debugIdOf(failure.body)})`,
+        `(debug_id ${bodyDebugId(failure.body) ?? "unknown"})`,
       error,
     );
     return failure;
@@ -682,7 +688,10 @@ async function routerAnswer(
 
 async function handle(req: Request): Promise<Response> {
   // Before anything else, and before any body is read: refuse a request from
-  // off this machine, then a drive-by.
+  // off this machine, then a drive-by. This 403 and the OPTIONS preflight
+  // answer below are the local gate every control route shares
+  // (lib/request-origin.ts), not PayPal API answers: they are the two exits
+  // that skip respond() and carry no Paypal-Debug-Id.
   const forbidden = forbiddenLocalControl(req, "emulator");
   if (forbidden) return forbidden;
 
@@ -693,18 +702,15 @@ async function handle(req: Request): Promise<Response> {
   // records out of the snapshot's file; only the sentence differs, because
   // the way out of a snapshot is its own control.
   if (!(await isOffline())) {
-    return NextResponse.json(
-      {
-        name: "PAYPAL_EMULATOR_LOCAL_EMULATOR_DISABLED",
-        message: sandboxSnapshotActive()
-          ? snapshotRefusal("The local emulator")
-          : "PayPal Emulator is showing real PayPal data, so the emulator is disabled " +
-            "to keep sample records out of it. Point your app at PayPal's " +
-            "sandbox (see the Connect tab), or load sample data in PayPal Emulator's " +
-            "settings to switch back to offline mode.",
-      },
-      { status: 409 },
-    );
+    return respond(409, {
+      name: "PAYPAL_EMULATOR_LOCAL_EMULATOR_DISABLED",
+      message: sandboxSnapshotActive()
+        ? snapshotRefusal("The local emulator")
+        : "PayPal Emulator is showing real PayPal data, so the emulator is disabled " +
+          "to keep sample records out of it. Point your app at PayPal's " +
+          "sandbox (see the Connect tab), or load sample data in PayPal Emulator's " +
+          "settings to switch back to offline mode.",
+    });
   }
 
   // Make sure sample data exists even if the dashboard was never opened.
@@ -829,7 +835,7 @@ async function handle(req: Request): Promise<Response> {
       // have to agree. null says exactly that. A scalar body parses, so its
       // 400 comes from the router below and is cached like any other (#707).
       settleReservation?.(null);
-      return NextResponse.json(malformed, { status: 400 });
+      return respond(400, malformed);
     }
     const {
       status,

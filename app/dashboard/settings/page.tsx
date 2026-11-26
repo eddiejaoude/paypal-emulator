@@ -579,7 +579,7 @@ export default async function SettingsPage({
               <section id="danger-zone" className="scroll-mt-6 lg:col-span-2">
                 <SectionLabel
                   title="Danger zone"
-                  description="Destructive actions. Cannot be undone."
+                  description="Destructive actions."
                 />
                 <div className="rounded-lg border border-red-900/30 bg-zinc-900 divide-y divide-red-900/20">
                   <div className="px-4 py-4">

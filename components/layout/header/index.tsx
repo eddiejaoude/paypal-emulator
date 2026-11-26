@@ -5,7 +5,8 @@
  * forward-target chip, the relay toggle and the MCP toggle — each its own
  * module in this directory — plus the SSE stream that re-renders the
  * dashboard's server components. All six controls are seeded by server-read
- * state handed down from app/dashboard/layout.tsx (#94).
+ * state handed down from app/dashboard/layout.tsx (#94). Below 1280px the
+ * last four sit behind one "Status" disclosure (status-group.tsx, #1206).
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -30,6 +31,7 @@ import type { ChaosSettings } from "@/lib/chaos";
 import { SandboxSwitcher } from "@/components/layout/header/sandbox-switcher";
 import type { CredentialProfileSummary } from "@/lib/credential-profiles";
 import { RecordingChip } from "@/components/layout/header/recording-chip";
+import { StatusGroup } from "@/components/layout/header/status-group";
 import {
   parseTransferData,
   streamUrl,
@@ -41,6 +43,7 @@ import {
 
 export function Header({
   initialMcpEnabled = false,
+  mcpPinned = false,
   initialTunnel,
   initialPolling,
   tunnelTarget,
@@ -55,6 +58,8 @@ export function Header({
 }: {
   /** Server-read MCP flag — saves the toggle a mount fetch and a pop-in. */
   initialMcpEnabled?: boolean;
+  /** PAYPAL_EMULATOR_MCP=1: the toggle shows the pin instead of a disable button. */
+  mcpPinned?: boolean;
   /**
    * The rest of the toolbar's state, read on the server the same way (#94).
    * Every chip here used to fetch its own value on mount — four requests per
@@ -167,14 +172,20 @@ export function Header({
 
   return (
     <>
-      {/* The status chips can't fit beside the drawer trigger below md, so the
-          bar wraps them onto their own line(s). Deliberately NOT a horizontal
-          scroller: every chip here opens an absolutely positioned popover,
-          which an overflow container would clip. Wrapping stays enabled at
-          every width — before this, a 768px window pushed the MCP toggle 12px
-          past the viewport and the shell's overflow-hidden cut it off. Above
-          ~1000px everything fits on one line and min-h-14 keeps the bar the
-          same 56px row it always was.
+      {/* Below 1280px the four status chips (sync, forward target, relay,
+          MCP) sit behind one "Status" button (status-group.tsx, #1206): with
+          a forward target set they no longer fit in one row below about
+          1230px, and the bar grew from 56px to 91px. With them collapsed the
+          bar is one 56px row (min-h-14) from 1024px up, and from 1280px up
+          the chips are inline as they always were.
+
+          Deliberately NOT a horizontal scroller: every chip here opens an
+          absolutely positioned popover, which an overflow container would
+          clip, and the Status panel has no overflow-hidden for the same
+          reason. Wrapping stays enabled at every width, for what is left
+          beside the drawer trigger below md — before it, a 768px window
+          pushed the MCP toggle 12px past the viewport and the shell's
+          overflow-hidden cut it off.
 
           No page title in here: every dashboard page renders its own <h1>
           60px below, so the header's copy of it was a second <h1> per page —
@@ -187,8 +198,12 @@ export function Header({
           <NavDrawerTrigger />
         </div>
 
-        {/* Right: search + tunnel */}
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        {/* Right: search, identity, warnings, then the status chips. A test
+            id because a row of controls has no role to select it by. */}
+        <div
+          data-testid="header-controls"
+          className="flex flex-wrap items-center justify-end gap-2"
+        >
           {/* Search trigger */}
           <Button
             variant="ghost"
@@ -226,21 +241,25 @@ export function Header({
               but while one is it must not leave the toolbar (#523) */}
           <RecordingChip recording={recording} />
 
-          {/* Sync status indicator */}
-          <SyncIndicator initialStatus={initialSyncStatus} />
+          {/* The status chips, inline from 1280px and behind "Status" below.
+              Warnings and identity stay outside the group at every width. */}
+          <StatusGroup>
+            {/* Sync status indicator */}
+            <SyncIndicator initialStatus={initialSyncStatus} />
 
-          {/* App reachability indicator */}
-          <AppIndicator initial={initialForwardTarget} />
+            {/* App reachability indicator */}
+            <AppIndicator initial={initialForwardTarget} />
 
-          {/* Tunnel toggle */}
-          <TunnelToggle
-            initialTunnel={initialTunnel}
-            initialPolling={initialPolling}
-            tunnelTarget={tunnelTarget}
-          />
+            {/* Tunnel toggle */}
+            <TunnelToggle
+              initialTunnel={initialTunnel}
+              initialPolling={initialPolling}
+              tunnelTarget={tunnelTarget}
+            />
 
-          {/* MCP endpoint toggle */}
-          <McpToggle initialEnabled={initialMcpEnabled} />
+            {/* MCP endpoint toggle */}
+            <McpToggle initialEnabled={initialMcpEnabled} pinned={mcpPinned} />
+          </StatusGroup>
         </div>
       </header>
 

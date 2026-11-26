@@ -28,6 +28,8 @@ import type * as ApprovalActions from "@/app/actions/approval";
 import type * as DisputeActions from "@/app/actions/dispute";
 import type * as SubscriptionActions from "@/app/actions/subscription";
 import type * as SyncStore from "@/lib/sync-store";
+import type * as Sales from "@/lib/emulator/sales";
+import type * as SubscriptionHandlers from "@/lib/emulator/handlers/subscriptions";
 import { WEBHOOK_EVENTS } from "@/types";
 
 // revalidatePath needs a Next request context; every guard here returns long
@@ -177,7 +179,10 @@ describe("the buyer-approval action refuses outside offline mode", () => {
  */
 const TIME_TRAVEL_ACTIONS = [
   ["fireRenewal", () => subscription.fireRenewal("I-GUARD0001")],
-  ["advanceCycles", () => subscription.advanceCycles("I-GUARD0001", 2)],
+  [
+    "advanceSubscriptionTo",
+    () => subscription.advanceSubscriptionTo("I-GUARD0001", "2026-12-31"),
+  ],
   ["failNextPayment", () => subscription.failNextPayment("I-GUARD0001")],
   ["endTrialNow", () => subscription.endTrialNow("I-GUARD0001")],
   ["startBillingNow", () => subscription.startBillingNow("I-GUARD0001")],
@@ -231,10 +236,12 @@ describe("approveSubscriber refuses outside offline mode", () => {
 // here.
 describe("subscription actions offline", () => {
   let store: typeof SyncStore;
+  let sales: typeof Sales;
 
   beforeAll(async () => {
     await clearStoredProfiles();
     store = await import("@/lib/sync-store");
+    sales = await import("@/lib/emulator/sales");
     await store.upsertSubscriber({
       id: "I-TT0001",
       planId: "P-TT000001",
@@ -266,19 +273,16 @@ describe("subscription actions offline", () => {
     expect(result.href).toBe("/dashboard/webhooks");
   });
 
-  it("advanceCycles chains the interval once per cycle", async () => {
-    const result = await subscription.advanceCycles("I-TT0001", 2);
+  it("advanceSubscriptionTo chains the interval once per cycle", async () => {
+    const result = await subscription.advanceSubscriptionTo(
+      "I-TT0001",
+      "2026-09-15",
+    );
     expect(result.success).toBe(true);
-    // Continues from where fireRenewal left off: Aug → Sep → Oct.
+    // Continues from where fireRenewal left off: Aug and Sep bill, Oct is next.
+    expect(result.cyclesBilled).toBe(2);
+    expect(result.billedThrough).toBe("2026-09-01");
     expect(result.nextBillingDate).toBe("2026-10-01");
-  });
-
-  it("advanceCycles refuses a cycle count outside 1–12", async () => {
-    const result = await subscription.advanceCycles("I-TT0001", 13);
-    expect(result).toEqual({
-      success: false,
-      error: "Cycles must be between 1 and 12.",
-    });
   });
 
   it("endTrialNow refuses a subscription that is not in a trial", async () => {
@@ -356,7 +360,10 @@ describe("subscription actions offline", () => {
 
   it.each([
     ["fireRenewal", () => subscription.fireRenewal("I-TT0881")],
-    ["advanceCycles", () => subscription.advanceCycles("I-TT0881", 2)],
+    [
+      "advanceSubscriptionTo",
+      () => subscription.advanceSubscriptionTo("I-TT0881", "2026-12-31"),
+    ],
     ["endTrialNow", () => subscription.endTrialNow("I-TT0881")],
     ["failNextPayment", () => subscription.failNextPayment("I-TT0881")],
   ])(
@@ -395,7 +402,7 @@ describe("subscription actions offline", () => {
     expect((await store.getSubscriberById("I-TT0003"))?.status).toBe("EXPIRED");
   });
 
-  it("advanceCycles refuses while the trial is still running", async () => {
+  it("boundary, advanceSubscriptionTo a date before the trial ends: refused, nothing moves", async () => {
     await store.upsertSubscriber({
       id: "I-TT0004",
       planId: "P-TT000001",
@@ -408,12 +415,20 @@ describe("subscription actions offline", () => {
     });
     await store.setSubscriberTrialEnd("I-TT0004", "2026-06-20T00:00:00Z");
 
-    const result = await subscription.advanceCycles("I-TT0004", 2);
-    expect(result.success).toBe(false);
-    // Nothing bills during a trial, so the button names the way forward
+    const result = await subscription.advanceSubscriptionTo(
+      "I-TT0004",
+      "2026-06-19",
+    );
+    // Nothing bills during a trial, so the refusal names when it ends
     // rather than silently advancing a date no money moved against.
-    expect(result.error).toMatch(/still in its trial/);
-    expect(result.error).toMatch(/End trial first/);
+    expect(result).toEqual({
+      success: false,
+      error: "The trial runs until 2026-06-20: nothing bills before then.",
+    });
+    expect(await store.getSubscriberById("I-TT0004")).toMatchObject({
+      nextBillingDate: "2026-07-01",
+      trialEndsAt: "2026-06-20T00:00:00Z",
+    });
   });
 
   it("endTrialNow converts the trial at the plan's regular price", async () => {
@@ -431,6 +446,10 @@ describe("subscription actions offline", () => {
     expect((await subscription.endTrialNow("I-TT0004")).error).toMatch(
       /not in a trial/,
     );
+    // End trial bills on the real calendar, not on the trial's end date: the
+    // conversion is "now", so its sale is dated today.
+    const [sale] = await sales.recordedSales("I-TT0004");
+    expect(sale?.time.slice(0, 10)).toBe(new Date().toISOString().slice(0, 10));
   });
 
   it("revising onto a plan that does not exist is refused, not applied", async () => {
@@ -493,6 +512,292 @@ describe("subscription actions offline", () => {
   });
 });
 
+// ─── Advance to date ─────────────────────────────────────────────────────────
+//
+// Still offline: the flip above is one-way. Each case stores its own
+// subscription, so what one bills cannot shift another's dates.
+describe("advanceSubscriptionTo offline", () => {
+  let store: typeof SyncStore;
+  let sales: typeof Sales;
+  let handlers: typeof SubscriptionHandlers;
+
+  const PLANS = [
+    ["P-ADVDAY", "DAY"],
+    ["P-ADVWEEK", "WEEK"],
+    ["P-ADVMONTH", "MONTH"],
+    ["P-ADVYEAR", "YEAR"],
+  ] as const;
+
+  beforeAll(async () => {
+    store = await import("@/lib/sync-store");
+    sales = await import("@/lib/emulator/sales");
+    handlers = await import("@/lib/emulator/handlers/subscriptions");
+    for (const [id, interval] of PLANS) {
+      await store.insertPlan({
+        id,
+        name: `Advance ${interval.toLowerCase()}`,
+        description: "Billed by Advance to date",
+        price: { amount: 10, currency: "USD" },
+        interval,
+        intervalCount: 1,
+        subscribers: 0,
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      });
+    }
+  });
+
+  async function stored(
+    id: string,
+    planId: (typeof PLANS)[number][0],
+    nextBillingDate: string,
+    status: "ACTIVE" | "SUSPENDED" = "ACTIVE",
+  ): Promise<string> {
+    await store.upsertSubscriber({
+      id,
+      planId,
+      planName: "Advance plan",
+      email: `${id.toLowerCase()}@example.com`,
+      status,
+      nextBillingDate,
+      price: { amount: 10, currency: "USD" },
+      createdAt: "2026-06-01T00:00:00Z",
+    });
+    return id;
+  }
+
+  /** The instant each recorded sale is dated, oldest first. */
+  async function saleTimes(id: string): Promise<string[]> {
+    return (await sales.recordedSales(id)).map((sale) => sale.time);
+  }
+
+  it("happy path: a monthly subscription advanced to 2027-02-15 bills four cycles in order, each sale dated its cycle", async () => {
+    const id = await stored("I-ADV0001", "P-ADVMONTH", "2026-11-01");
+    const result = await subscription.advanceSubscriptionTo(id, "2027-02-15");
+    expect(result).toEqual({
+      success: true,
+      firedEvent: WEBHOOK_EVENTS.SALE_COMPLETED,
+      nextBillingDate: "2027-03-01",
+      cyclesBilled: 4,
+      billedThrough: "2027-02-01",
+      href: "/dashboard/webhooks",
+      hrefLabel: "View the webhook feed",
+    });
+    expect(await saleTimes(id)).toEqual([
+      "2026-11-01T00:00:00.000Z",
+      "2026-12-01T00:00:00.000Z",
+      "2027-01-01T00:00:00.000Z",
+      "2027-02-01T00:00:00.000Z",
+    ]);
+    const ids = (await sales.recordedSales(id)).map((sale) => sale.saleId);
+    expect(new Set(ids).size).toBe(4);
+    expect((await store.getSubscriberById(id))?.nextBillingDate).toBe(
+      "2027-03-01",
+    );
+
+    // The transaction list filters on those dates: a January window holds
+    // exactly the January cycle, not four sales dated today.
+    const january = await handlers.handleListSubscriptionTransactions(
+      id,
+      new URLSearchParams({
+        start_time: "2027-01-01T00:00:00Z",
+        end_time: "2027-01-31T23:59:59Z",
+      }),
+    );
+    expect(january.status).toBe(200);
+    expect(january.body).toMatchObject({
+      transactions: [{ id: ids[2], time: "2027-01-01T00:00:00.000Z" }],
+    });
+
+    // The chip's date comes from the same ledger: the latest sale, while it
+    // is after today, and nothing once today has caught up with it.
+    expect(await sales.simulatedBillingDays([id], "2026-10-29")).toEqual(
+      new Map([[id, "2027-02-01"]]),
+    );
+    expect(await sales.simulatedBillingDays([id], "2027-02-01")).toEqual(
+      new Map(),
+    );
+  });
+
+  it("happy path: a trial ending 2026-11-20, advanced to 2027-01-10, converts on its end date and bills the next cycle", async () => {
+    const id = await stored("I-ADV0002", "P-ADVMONTH", "2026-11-20");
+    await store.setSubscriberTrialEnd(id, "2026-11-20");
+    const result = await subscription.advanceSubscriptionTo(id, "2027-01-10");
+    expect(result).toMatchObject({
+      success: true,
+      cyclesBilled: 2,
+      billedThrough: "2026-12-20",
+      nextBillingDate: "2027-01-20",
+    });
+    expect(await saleTimes(id)).toEqual([
+      "2026-11-20T00:00:00.000Z",
+      "2026-12-20T00:00:00.000Z",
+    ]);
+    const after = await store.getSubscriberById(id);
+    expect(after?.trialEndsAt ?? null).toBeNull();
+    expect(after?.nextBillingDate).toBe("2027-01-20");
+  });
+
+  it("happy path: Renew now dates its sale with the cycle it billed", async () => {
+    const id = await stored("I-ADV0003", "P-ADVMONTH", "2026-12-05");
+    expect((await subscription.fireRenewal(id)).nextBillingDate).toBe(
+      "2027-01-05",
+    );
+    expect(await saleTimes(id)).toEqual(["2026-12-05T00:00:00.000Z"]);
+  });
+
+  it("boundary: a target equal to the next billing date bills exactly that one cycle", async () => {
+    const id = await stored("I-ADV0004", "P-ADVMONTH", "2026-11-01");
+    const result = await subscription.advanceSubscriptionTo(id, "2026-11-01");
+    expect(result).toMatchObject({
+      success: true,
+      cyclesBilled: 1,
+      billedThrough: "2026-11-01",
+      nextBillingDate: "2026-12-01",
+    });
+    expect(await saleTimes(id)).toEqual(["2026-11-01T00:00:00.000Z"]);
+  });
+
+  it.each([
+    [
+      "weekly steps 7 days",
+      "P-ADVWEEK",
+      "2026-11-02",
+      "2026-11-20",
+      ["2026-11-02", "2026-11-09", "2026-11-16"],
+      "2026-11-23",
+    ],
+    [
+      "yearly steps a year",
+      "P-ADVYEAR",
+      "2026-11-01",
+      "2028-11-01",
+      ["2026-11-01", "2027-11-01", "2028-11-01"],
+      "2029-11-01",
+    ],
+    // Date's own overflow, as before: a month from Jan 31 is Mar 3.
+    [
+      "a month from the 31st overflows as Date does",
+      "P-ADVMONTH",
+      "2027-01-31",
+      "2027-03-31",
+      ["2027-01-31", "2027-03-03"],
+      "2027-04-03",
+    ],
+  ] as const)(
+    "boundary, %s",
+    async (_name, planId, next, target, billed, nextAfter) => {
+      const id = await stored(`I-ADV-${planId}-${next}`, planId, next);
+      const result = await subscription.advanceSubscriptionTo(id, target);
+      expect(result).toMatchObject({
+        success: true,
+        cyclesBilled: billed.length,
+        nextBillingDate: nextAfter,
+      });
+      expect(await saleTimes(id)).toEqual(
+        billed.map((day) => `${day}T00:00:00.000Z`),
+      );
+    },
+  );
+
+  it("boundary: a weekly cycle across the UK spring clock change stays on its UTC day, in Europe/London", async () => {
+    // Pinned for this case only: on a UTC host local and UTC arithmetic
+    // agree, so the case would pass against the local-zone bug it guards.
+    // Node rereads TZ when it is assigned.
+    const zone = process.env.TZ;
+    process.env.TZ = "Europe/London";
+    try {
+      // The zone really is in force and really changes offset in between.
+      expect(new Date("2027-03-25T00:00:00Z").getTimezoneOffset()).toBe(0);
+      expect(new Date("2027-04-01T00:00:00Z").getTimezoneOffset()).toBe(-60);
+
+      const id = await stored("I-ADV-DST", "P-ADVWEEK", "2027-03-25");
+      const result = await subscription.advanceSubscriptionTo(id, "2027-04-01");
+      expect(result).toMatchObject({
+        success: true,
+        cyclesBilled: 2,
+        nextBillingDate: "2027-04-08",
+      });
+      expect(await saleTimes(id)).toEqual([
+        "2027-03-25T00:00:00.000Z",
+        "2027-04-01T00:00:00.000Z",
+      ]);
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
+  it("boundary: 366 daily cycles bill, the most one advance allows", async () => {
+    const id = await stored("I-ADV0366", "P-ADVDAY", "2026-11-01");
+    const result = await subscription.advanceSubscriptionTo(id, "2027-11-01");
+    expect(result).toMatchObject({
+      success: true,
+      cyclesBilled: 366,
+      billedThrough: "2027-11-01",
+      nextBillingDate: "2027-11-02",
+    });
+  }, 60_000);
+
+  it.each([
+    [
+      "the day before the next billing date",
+      "2026-11-01",
+      "2026-10-31",
+      "Nothing bills by 2026-10-31: the next billing date is 2026-11-01.",
+    ],
+    [
+      "367 daily cycles",
+      "2026-11-01",
+      "2027-11-02",
+      "Advancing to 2027-11-02 would bill 367 cycles, more than the 366 one advance can bill. Choose an earlier date.",
+    ],
+    [
+      "no next billing date",
+      "",
+      "2027-01-01",
+      "This subscription has no next billing date, so there is no cycle to advance from.",
+    ],
+    [
+      "a date the calendar does not have",
+      "2026-11-01",
+      "2027-02-30",
+      "That is not a calendar date. Choose the date to advance billing to as YYYY-MM-DD.",
+    ],
+    [
+      "a malformed date",
+      "2026-11-01",
+      "next friday",
+      "That is not a calendar date. Choose the date to advance billing to as YYYY-MM-DD.",
+    ],
+  ])(
+    "boundary, %s: refused, nothing bills and nothing moves",
+    async (name, next, target, error) => {
+      const id = await stored(`I-ADVNO-${name}`, "P-ADVDAY", next);
+      expect(await subscription.advanceSubscriptionTo(id, target)).toEqual({
+        success: false,
+        error,
+      });
+      expect(await saleTimes(id)).toEqual([]);
+      expect((await store.getSubscriberById(id))?.nextBillingDate).toBe(next);
+    },
+  );
+
+  it("boundary: a subscription that is not ACTIVE is refused, as every billing simulation is", async () => {
+    const id = await stored(
+      "I-ADV0SUS",
+      "P-ADVMONTH",
+      "2026-11-01",
+      "SUSPENDED",
+    );
+    expect(await subscription.advanceSubscriptionTo(id, "2027-01-01")).toEqual({
+      success: false,
+      error: "Only ACTIVE subscriptions bill. This one is SUSPENDED.",
+    });
+    expect(await saleTimes(id)).toEqual([]);
+  });
+});
+
 // The offline halves of the other two files, for the same reason: their
 // refusal branches are asserted above, so without these the success paths
 // they guard would only ever run in the browser.
@@ -540,10 +845,14 @@ describe("dispute and buyer approval offline", () => {
     );
   });
 
-  it("approveOrderAction surfaces the emulator's message for an unknown token", async () => {
-    const result = await approval.approveOrderAction("ORD-NO-SUCH-TOKEN");
-    expect(result.success).toBe(false);
-    expect(typeof result.error).toBe("string");
+  it("approveOrderAction surfaces the emulator's message for an unknown token, naming the id", async () => {
+    // The handler's own sentence, not the generic `details` description,
+    // which names no id (#1185).
+    expect(await approval.approveOrderAction("ORD-NO-SUCH-TOKEN")).toEqual({
+      success: false,
+      error:
+        "Order ORD-NO-SUCH-TOKEN not found. It may have been removed by a data reset: create it again and open its approve link.",
+    });
   });
 
   it("approveOrderAction returns a failed result when the plan read fails", async () => {

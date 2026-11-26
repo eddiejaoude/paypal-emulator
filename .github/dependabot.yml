@@ -4,8 +4,9 @@
 # The version-range policy the groups below encode lives in package.json under
 # the "//version-policy" key — `react`/`react-dom` are pinned exact and move in
 # lockstep, everything else floats on a caret with the lockfile as the pin.
-# That key is PayPal Emulator's alone. examples/nextjs-checkout/package.json and
-# examples/nextjs-login/package.json have none and pin exact instead: their
+# That key is PayPal Emulator's alone. The example apps' package.json files
+# (examples/nextjs-checkout, examples/nextjs-login and
+# examples/nextjs-subscriptions) have none and pin exact instead: their
 # runtime dependencies plus next's eslint config, eslint, prettier, playwright
 # and vitest; only typescript and the @types packages float. So a grouped PR
 # there moves the pins themselves.
@@ -15,14 +16,16 @@ updates:
     # Each example app has its own package.json and lockfile, and a developer
     # following its README installs them, so each is watched like PayPal
     # Emulator itself (#833 for the checkout demo, #983 for the login
-    # example). One entry rather than one per directory so the groups and
-    # exclusions below span all three: a next or react bump lands in PayPal
-    # Emulator and both examples in the same PR, and no example can fall
-    # behind the versions PayPal Emulator runs.
+    # example, #1227 for the subscriptions example). One entry rather than
+    # one per directory so the groups and exclusions below span all four: a
+    # next or react bump lands in PayPal Emulator and every example in the
+    # same PR, and no example can fall behind the versions PayPal Emulator
+    # runs.
     directories:
       - "/"
       - "/examples/nextjs-checkout"
       - "/examples/nextjs-login"
+      - "/examples/nextjs-subscriptions"
     schedule:
       interval: weekly
       day: monday

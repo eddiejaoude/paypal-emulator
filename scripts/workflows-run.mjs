@@ -430,7 +430,9 @@ export async function freePort() {
 }
 
 /**
- * Wait until the run's PayPal Emulator answers, or say why it never will.
+ * Wait until the run's PayPal Emulator is ready, or say why it never will.
+ * Ready is `GET /api/paypal-emulator/ready` answering 200: the database is
+ * open and the offline samples are loaded (#1258).
  *
  * @param {string} base
  * @param {{ exited: () => boolean }} child
@@ -442,7 +444,7 @@ async function waitForPayPalEmulator(base, child) {
   while (Date.now() < deadline) {
     if (child.exited()) return "PayPal Emulator exited before it answered.";
     try {
-      const res = await fetch(`${base}/api/paypal-emulator/workflows`, {
+      const res = await fetch(`${base}/api/paypal-emulator/ready`, {
         signal: AbortSignal.timeout(2_000),
       });
       if (res.ok) return null;

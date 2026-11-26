@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -22,7 +22,12 @@ import { Button } from "@/components/ui/button";
 import { EmptyRow, NoActions } from "@/components/ui/empty-state";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
 import { PaymentActions } from "@/components/dashboard/payment-actions";
-import { PaymentsFilter } from "@/components/dashboard/payments-filter";
+import {
+  paymentFilterParams,
+  paymentsHref,
+  PaymentsFilter,
+} from "@/components/dashboard/payments-filter";
+import type { PaymentFacets, PaymentFilters } from "@/lib/sync-store";
 import type { TransactionSearchFilters } from "@/lib/transaction-filters";
 import { Pagination } from "@/components/ui/pagination";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
@@ -66,6 +71,9 @@ const TIMELINE_LABEL: Record<PaymentTimelineEvent["type"], string> = {
 // ─── Timeline ─────────────────────────────────────────────────────────────────
 
 function PaymentTimeline({ events }: { events: PaymentTimelineEvent[] }) {
+  // Several rows can be expanded at once, so each timeline's detail ids
+  // carry their own prefix.
+  const idPrefix = useId();
   return (
     <div className="px-5 pb-5 pt-3">
       <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
@@ -73,41 +81,57 @@ function PaymentTimeline({ events }: { events: PaymentTimelineEvent[] }) {
           Payment timeline
         </SectionLabel>
         <div className="space-y-0">
-          {withKeys(events, paymentTimelineKey).map(({ key, row: ev }, i) => (
-            <div key={key} className="flex items-start gap-3">
-              {/* Dot + connector */}
-              <div className="flex flex-col items-center">
-                <div
-                  className={`mt-0.5 h-2 w-2 flex-shrink-0 rounded-full ${TIMELINE_DOT[ev.type]}`}
-                />
-                {i < events.length - 1 && (
+          {withKeys(events, paymentTimelineKey).map(({ key, row: ev }, i) => {
+            // Every webhook entry reads "Webhook fired", so its link is
+            // described by its detail line to tell one delivery from the next.
+            const detailId = `${idPrefix}-detail-${i}`;
+            const labelClass = `text-xs font-medium ${TIMELINE_LABEL[ev.type]}`;
+            return (
+              <div key={key} className="flex items-start gap-3">
+                {/* Dot + connector */}
+                <div className="flex flex-col items-center">
                   <div
-                    className="w-px flex-1 bg-zinc-800 mt-1"
-                    style={{ minHeight: "28px" }}
+                    className={`mt-0.5 h-2 w-2 flex-shrink-0 rounded-full ${TIMELINE_DOT[ev.type]}`}
                   />
-                )}
-              </div>
-
-              {/* Text */}
-              <div className="flex-1 min-w-0 pb-4">
-                <div className="flex items-baseline justify-between gap-4">
-                  <span
-                    className={`text-xs font-medium ${TIMELINE_LABEL[ev.type]}`}
-                  >
-                    {ev.label}
-                  </span>
-                  <span className="flex-shrink-0 font-mono text-xs text-zinc-400">
-                    {fmtTimeWithSeconds(ev.timestamp)}
-                  </span>
+                  {i < events.length - 1 && (
+                    <div
+                      className="w-px flex-1 bg-zinc-800 mt-1"
+                      style={{ minHeight: "28px" }}
+                    />
+                  )}
                 </div>
-                {ev.detail && (
-                  <p className="mt-0.5 font-mono text-xs text-zinc-400">
-                    {ev.detail}
-                  </p>
-                )}
+
+                {/* Text */}
+                <div className="flex-1 min-w-0 pb-4">
+                  <div className="flex items-baseline justify-between gap-4">
+                    {ev.href ? (
+                      // py/-my: a 24px tall target without moving the row.
+                      <Link
+                        href={ev.href}
+                        aria-describedby={ev.detail ? detailId : undefined}
+                        className={`${labelClass} -my-1 rounded-sm py-1 transition-colors hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500`}
+                      >
+                        {ev.label}
+                      </Link>
+                    ) : (
+                      <span className={labelClass}>{ev.label}</span>
+                    )}
+                    <span className="flex-shrink-0 font-mono text-xs text-zinc-400">
+                      {fmtTimeWithSeconds(ev.timestamp)}
+                    </span>
+                  </div>
+                  {ev.detail && (
+                    <p
+                      id={detailId}
+                      className="mt-0.5 font-mono text-xs text-zinc-400"
+                    >
+                      {ev.detail}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>
@@ -129,7 +153,7 @@ interface Props {
   /** Payment id that no longer exists — shown as a notice (from ?missing=). */
   missingId?: string | null;
   /** Active URL filters, preserved by pagination links. */
-  filters: { q?: string; from?: string; to?: string };
+  filters: PaymentFilters;
   offline: boolean;
   /** True when rows come from a real Transaction Search sync — the page then
    * says so instead of calling reporting rows "orders". */
@@ -147,6 +171,8 @@ interface Props {
   syncFilters: TransactionSearchFilters;
   /** Currencies present in the stored rows, offered in the currency filter. */
   currencies: string[];
+  /** The statuses and kinds the table holds, offered as filter chips. */
+  facets: PaymentFacets;
 }
 
 export function PaymentsClient({
@@ -164,14 +190,11 @@ export function PaymentsClient({
   emptyHint,
   syncFilters,
   currencies,
+  facets,
 }: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const hasFilters = !!(filters.q || filters.from || filters.to);
-  const filterParams: Record<string, string> = {
-    ...(filters.q ? { q: filters.q } : {}),
-    ...(filters.from ? { from: filters.from } : {}),
-    ...(filters.to ? { to: filters.to } : {}),
-  };
+  const filterParams = paymentFilterParams(filters);
+  const hasFilters = Object.keys(filterParams).length > 0;
 
   /**
    * An observation is a real row even before a sync has ever succeeded: the
@@ -188,10 +211,7 @@ export function PaymentsClient({
     );
 
   /** Back to the first page, keeping whatever filters are in play. */
-  const filterQuery = new URLSearchParams(filterParams).toString();
-  const firstPageHref = filterQuery
-    ? `/dashboard/payments?${filterQuery}`
-    : "/dashboard/payments";
+  const firstPageHref = paymentsHref(filters);
 
   // Which "nothing here" this is. Order matters: a reversed range and a page
   // past the last one are faults in the REQUEST, each with its own way out,
@@ -220,7 +240,7 @@ export function PaymentsClient({
       : hasFilters
         ? {
             message: "No payments match your filters.",
-            hint: "Adjust the search or date range, or clear the filters.",
+            hint: "Adjust the search, dates or chips, or clear the filters.",
           }
         : {
             message: "No payments yet.",
@@ -256,13 +276,13 @@ export function PaymentsClient({
 
       {missingId && <MissingRecordNotice id={missingId} />}
 
-      {/* Search + date filters */}
+      {/* Search, date and chip filters, and the PayPal sync scope */}
       <PaymentsFilter
-        initialQ={filters.q ?? ""}
-        initialFrom={filters.from ?? ""}
-        initialTo={filters.to ?? ""}
+        filters={filters}
+        facets={facets}
         syncFilters={syncFilters}
         currencies={currencies}
+        offline={offline}
       />
 
       {/* Table */}

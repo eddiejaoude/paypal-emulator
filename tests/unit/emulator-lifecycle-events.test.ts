@@ -626,6 +626,110 @@ describe("buildResourcePayload — order approved", () => {
   });
 });
 
+describe("buildResourcePayload — order completed", () => {
+  const resource = {
+    id: "ORD-CMP001",
+    type: "order" as const,
+    amount: 30,
+    currency: "USD",
+    customer: "buyer@example.com",
+    captureId: "CAP-CMP001",
+  };
+
+  /** `purchase_units[0].payments.captures` of an order payload. */
+  function capturesOf(
+    payload: Record<string, unknown>,
+  ): Array<Record<string, unknown>> {
+    const units = payload.purchase_units as Array<{
+      payments: { captures: Array<Record<string, unknown>> };
+    }>;
+    return at(units, 0).payments.captures;
+  }
+
+  it("returns the COMPLETED order, shaped like the Orders v2 capture response", () => {
+    const { resourceType, payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.ORDER_COMPLETED,
+      resource,
+    );
+    expect(resourceType).toBe("checkout-order");
+    expect(payload.id).toBe("ORD-CMP001");
+    expect(payload.status).toBe("COMPLETED");
+    expect(payload.intent).toBe("CAPTURE");
+    expect(payload.create_time).toBeDefined();
+    expect(payload.update_time).toBeDefined();
+    // A completed order offers no next call: `self` alone, as the capture
+    // response's order-level links are.
+    expect((payload.links as Array<{ rel: string }>).map((l) => l.rel)).toEqual(
+      ["self"],
+    );
+    const captures = capturesOf(payload);
+    expect(captures).toHaveLength(1);
+    expect(at(captures, 0)).toMatchObject({
+      id: "CAP-CMP001",
+      status: "COMPLETED",
+      amount: { currency_code: "USD", value: "30.00" },
+    });
+    // The Orders v2 nesting: the order around the capture is its parent, so
+    // the capture repeats no supplementary_data.
+    expect(at(captures, 0).supplementary_data).toBeUndefined();
+  });
+
+  it("carries the capture PAYMENT.CAPTURE.COMPLETED reports: same id, amount and final_capture", () => {
+    for (const finalCapture of [undefined, true, false]) {
+      const input = {
+        ...resource,
+        ...(finalCapture === undefined ? {} : { finalCapture }),
+      };
+      const captureEvent = events.buildResourcePayload(
+        WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+        input,
+      ).payload;
+      const inner = at(
+        capturesOf(
+          events.buildResourcePayload(WEBHOOK_EVENTS.ORDER_COMPLETED, input)
+            .payload,
+        ),
+        0,
+      );
+      for (const field of ["id", "status", "amount", "final_capture"]) {
+        expect(inner[field], `${field}, ${String(finalCapture)}`).toEqual(
+          captureEvent[field],
+        );
+      }
+    }
+  });
+
+  it("boundary: a from-scratch simulation still delivers an order, not a capture", () => {
+    const { resourceType, payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.ORDER_COMPLETED,
+    );
+    expect(resourceType).toBe("checkout-order");
+    expect(payload.status).toBe("COMPLETED");
+    expect(payload.intent).toBe("CAPTURE");
+    expect(at(capturesOf(payload), 0).status).toBe("COMPLETED");
+  });
+
+  it("wraps it in the envelope CHECKOUT.ORDER.APPROVED gets: event 1.0, checkout-order, no resource_version", () => {
+    const envelope = events.buildWebhookEnvelope(
+      WEBHOOK_EVENTS.ORDER_COMPLETED,
+      resource,
+    );
+    expect(envelope.event_type).toBe(WEBHOOK_EVENTS.ORDER_COMPLETED);
+    expect(envelope.event_version).toBe("1.0");
+    expect(envelope.resource_type).toBe("checkout-order");
+    expect(envelope.resource.id).toBe("ORD-CMP001");
+    // resourceVersionFor (lib/emulator/wire.ts) stamps no version on a
+    // checkout-order, which nothing PayPal publishes versions; the sandbox
+    // step in tests/contract/support/scenarios.ts measures it (#1267).
+    const approved = events.buildWebhookEnvelope(
+      WEBHOOK_EVENTS.ORDER_APPROVED,
+      resource,
+    );
+    expect(envelope.resource_version).toBe(approved.resource_version);
+    expect(envelope.resource_version).toBeUndefined();
+  });
+});
+
 describe("buildWebhookEnvelope", () => {
   it("wraps the payload in PayPal's envelope, matching resource_type", () => {
     const envelope = events.buildWebhookEnvelope(
@@ -989,4 +1093,110 @@ describe("emitWebhook with no PAYPAL_EMULATOR_FORWARD_URL", () => {
       }
     },
   );
+});
+
+// ─── fireWebhooks: one change, several events, in order ──────────────────────
+
+describe("fireWebhooks", () => {
+  it("delivers PAYMENT.CAPTURE.COMPLETED to the forward target before CHECKOUT.ORDER.COMPLETED, even when the first is held", async () => {
+    process.env.PAYPAL_EMULATOR_FORWARD_URL = "http://localhost:3100/webhook";
+    const seen: string[] = [];
+    // The capture's delivery hangs until the test lets it answer, so a
+    // second event fired alongside it, rather than after it, overtakes it.
+    const held = Promise.withResolvers<void>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const { event_type: type } = JSON.parse(String(init?.body)) as {
+          event_type: string;
+        };
+        seen.push(`start ${type}`);
+        if (type === WEBHOOK_EVENTS.CAPTURE_COMPLETED) await held.promise;
+        seen.push(`end ${type}`);
+        return new Response(null, { status: 200 });
+      }),
+    );
+
+    try {
+      events.fireWebhooks(
+        events.orderCompletedWebhooks({
+          id: "ORD-CHAIN01",
+          type: "order",
+          amount: 10,
+          currency: "USD",
+        }),
+      );
+      // Fire-and-forget: nothing has been delivered when the call returns.
+      expect(seen).toEqual([]);
+      await vi.waitFor(() =>
+        expect(seen).toEqual([`start ${WEBHOOK_EVENTS.CAPTURE_COMPLETED}`]),
+      );
+
+      // A whole delivery started after the held one runs to its end, which
+      // is the time a racing order event would have needed to overtake it.
+      await events.emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, {
+        id: "I-CHAIN-CONTROL",
+        type: "subscription",
+      });
+      expect(seen).toEqual([
+        `start ${WEBHOOK_EVENTS.CAPTURE_COMPLETED}`,
+        `start ${WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED}`,
+        `end ${WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED}`,
+      ]);
+
+      held.resolve();
+      await vi.waitFor(() => expect(seen).toHaveLength(6));
+      expect(seen.slice(3)).toEqual([
+        `end ${WEBHOOK_EVENTS.CAPTURE_COMPLETED}`,
+        `start ${WEBHOOK_EVENTS.ORDER_COMPLETED}`,
+        `end ${WEBHOOK_EVENTS.ORDER_COMPLETED}`,
+      ]);
+    } finally {
+      held.resolve();
+      delete process.env.PAYPAL_EMULATOR_FORWARD_URL;
+    }
+  });
+
+  it("boundary: a step that throws is logged by ids, and the next step still fires", async () => {
+    const { getEventsForResources } = await import("@/lib/webhook-store");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const broken = {
+      id: "ORD-CHAIN-BROKEN",
+      type: "order" as const,
+      get amount(): number {
+        throw new Error("unreadable amount");
+      },
+    };
+
+    try {
+      events.fireWebhooks([
+        { eventType: WEBHOOK_EVENTS.CAPTURE_COMPLETED, resource: broken },
+        {
+          eventType: WEBHOOK_EVENTS.ORDER_COMPLETED,
+          resource: { id: "ORD-CHAIN-NEXT", type: "order" },
+        },
+      ]);
+
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          "[paypal-emulator] emulated webhook could not be fired",
+          {
+            eventType: WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+            resourceId: "ORD-CHAIN-BROKEN",
+          },
+          expect.any(Error),
+        ),
+      );
+      // PayPal's events are independent notifications: the one that could
+      // not be built does not suppress the next.
+      await vi.waitFor(async () =>
+        expect(await getEventsForResources(["ORD-CHAIN-NEXT"], 5)).toHaveLength(
+          1,
+        ),
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });

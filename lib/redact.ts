@@ -17,6 +17,16 @@
 export const MASK = "••••••••";
 
 /**
+ * What a recorder appends to a body it cut at its storage cap, so a reader
+ * can tell a stored body was truncated before trying to parse it (the
+ * sandbox comparison refuses one by name, lib/emulator/contract-compare.ts).
+ * The recording proxy's API log and a forward attempt's handler answer
+ * (lib/forward.ts) both end a cut body with it. Here, client-safe, because
+ * the webhook drawer reads it to say how much of an answer it is showing.
+ */
+export const TRUNCATED_SUFFIX = "… [truncated]";
+
+/**
  * Keys whose value is a credential — or a person — wherever it turns up in a
  * recorded body.
  *
@@ -129,6 +139,11 @@ function isSecretKey(
 /**
  * Recursively replace credential-bearing values, leaving the shape intact.
  *
+ * A string leaf goes through the loose-text rule as well: a handler's error
+ * object that echoes the request (`{"error":"Authorization: Bearer abc
+ * rejected"}`) carries the credential in a VALUE whose key says nothing
+ * (#1220). Idempotent like the rest, so a masked leaf is left alone.
+ *
  * Copies go through Object.fromEntries, which defines own properties: a
  * parsed `__proto__` field stays data. `out[key] = …` would hit
  * Object.prototype's setter instead and silently drop the field.
@@ -151,6 +166,7 @@ function maskJsonValue(
       ]),
     );
   }
+  if (typeof value === "string") return maskLooseText(value);
   return value;
 }
 
@@ -190,8 +206,23 @@ function maskFormBody(body: string, alsoSecret: string | null): string {
 const SECRET_JSON_PAIR =
   /("(?:access_token|refresh_token|id_token|client_secret|code_verifier|password|security_code|account_number|routing_number|iban|national_number)"\s*:\s*)"[^"]*"/gi;
 
-/** `Authorization: Bearer abc` / `authorization=Basic abc` anywhere in text. */
-const AUTH_CREDENTIAL = /(authorization"?\s*[:=]\s*"?)([\w-]+ +)?[^"'\s&,}]+/gi;
+/**
+ * The same pair with its value cut off by the end of the text: a body
+ * stored as its first few kilobytes can stop inside a secret, and the rule
+ * above needs the closing quote to match. Without this the tail of a token
+ * survives every cap that lands inside it (#1220).
+ */
+const SECRET_JSON_PAIR_OPEN =
+  /("(?:access_token|refresh_token|id_token|client_secret|code_verifier|password|security_code|account_number|routing_number|iban|national_number)"\s*:\s*)"[^"]*$/i;
+
+/**
+ * `Authorization: Bearer abc` / `authorization=Basic abc` anywhere in text.
+ * The value stops at `<` too: an HTML error page prints the token as
+ * `Bearer abc<br>`, and `<` never occurs in a credential, so the markup after
+ * it survives the mask (#1220).
+ */
+const AUTH_CREDENTIAL =
+  /(authorization"?\s*[:=]\s*"?)([\w-]+ +)?[^"'\s&,}<]+/gi;
 
 /**
  * Last line of defence for bodies no parser claimed — a truncated JSON, one
@@ -201,6 +232,7 @@ const AUTH_CREDENTIAL = /(authorization"?\s*[:=]\s*"?)([\w-]+ +)?[^"'\s&,}]+/gi;
 function maskLooseText(text: string): string {
   return text
     .replace(SECRET_JSON_PAIR, `$1"${MASK}"`)
+    .replace(SECRET_JSON_PAIR_OPEN, `$1"${MASK}`)
     .replace(
       AUTH_CREDENTIAL,
       (match: string, prefix: string, scheme?: string) =>
@@ -251,8 +283,11 @@ function maskBody(body: string, rule: BodyRule): string {
   }
 
   // A placeholder the proxy wrote for a body it did not decode ("<binary …>")
-  // holds no credentials and must survive verbatim.
-  if (body.startsWith("<")) return body;
+  // holds no credentials, and an HTML or XML body is not a form: neither may
+  // be split on `&`, so both skip the form rule. Both still get the loose
+  // rule, which leaves a placeholder byte for byte as it was and catches a
+  // credential a handler's error page printed (#1220).
+  if (body.startsWith("<")) return maskLooseText(body);
   if (rule.wholeUnlessJson) return MASK;
   return maskLooseText(
     body.includes("=") ? maskFormBody(body, alsoSecret) : body,
@@ -325,6 +360,26 @@ export function redactForStorage(entry: {
   };
 }
 
+/** `https://user:pass@host/…`: the userinfo of an absolute URL. */
+const URL_USERINFO = /^([a-z][a-z\d+.-]*:\/\/)[^/?#@]*@/i;
+
+/** One `key=value` pair of a query string or a fragment. */
+const URL_PARAM = /([?&#;])([^=&#;]*)=([^&#;]*)/g;
+
+/**
+ * A URL with its credentials masked: the userinfo, and any query or
+ * fragment parameter named like a credential (an implicit-flow redirect's
+ * `#access_token=…`). Everything else keeps its exact bytes, so the
+ * recorded redirect still says where it pointed.
+ */
+function maskUrlCredentials(value: string): string {
+  return value
+    .replace(URL_USERINFO, `$1${MASK}@`)
+    .replace(URL_PARAM, (match: string, separator: string, key: string) =>
+      isSecretKey(key, null) ? `${separator}${key}=${MASK}` : match,
+    );
+}
+
 /**
  * A recorded path or URL with every credential in its query masked: the
  * SECRET_KEYS names, plus `code`, because a query `code` is the one place a
@@ -349,9 +404,122 @@ export function redactUrl(pathOrUrl: string): string {
  * the proxy stored it, or an unmasked value that reached an export some other
  * way. The scheme survives (a handler's auth branch reads it); the secret
  * does not.
+ *
+ * `location` is the other header a credential rides in: a handler that
+ * answers a webhook with a redirect can name a URL with a password or a
+ * token in it, and the forward attempt records that header (#1220).
  */
 export function maskHeaderValue(name: string, value: string): string {
-  if (name.toLowerCase() !== "authorization") return value;
+  const header = name.toLowerCase();
+  if (header === "location") return maskUrlCredentials(value);
+  if (header !== "authorization") return value;
   const scheme = value.trim().split(/\s+/)[0] || "Bearer";
   return `${scheme} ${MASK}`;
+}
+
+/** The longest User-Agent or assertion claim a recorded call keeps. */
+const MAX_CALLER_FIELD = 256;
+
+function cutCallerField(value: string): string {
+  return value.length > MAX_CALLER_FIELD
+    ? `${value.slice(0, MAX_CALLER_FIELD)}${TRUNCATED_SUFFIX}`
+    : value;
+}
+
+/**
+ * The `User-Agent` a caller sent, as a recorded call keeps it (#1243): the
+ * loose credential rule first, because a client can be configured to put
+ * anything there, then cut at 256 characters with the storage truncation's
+ * own suffix. Never forwarded: the proxy forwards FORWARD_REQUEST_HEADERS
+ * only (lib/proxy-headers.ts).
+ */
+export function redactUserAgent(value: string): string {
+  return cutCallerField(maskLooseText(value));
+}
+
+/**
+ * What a recorded call keeps of a `PayPal-Auth-Assertion` (#1243). The token
+ * is a credential-bearing header and is never stored; these named claims
+ * are, because they say which merchant the caller meant to act for, which
+ * PayPal does not treat as secret.
+ * https://developer.paypal.com/api/rest/requests/#paypal-auth-assertion
+ *
+ * A union, so an unreadable assertion cannot also claim a merchant.
+ */
+export type AuthAssertionClaims =
+  | { unreadable: true }
+  | {
+      unreadable?: never;
+      /** The header's `alg`: PayPal recommends `none`. */
+      alg?: string;
+      /** Whether the token carried a signature part. The signature is never kept. */
+      signed: boolean;
+      /** The caller's client id. */
+      iss?: string;
+      /** The merchant the call acts for, by payer id (PayPal's preference). */
+      payer_id?: string;
+      /** The merchant the call acts for, by email. */
+      email?: string;
+    };
+
+/**
+ * One JWT part as a JSON object, or null. Base64url and standard base64 are
+ * both accepted, padded or not: PayPal's own documented example is standard
+ * base64 with `=` padding, and a JWT library writes unpadded base64url.
+ * `atob` and TextDecoder, not Buffer, because this module is client-safe.
+ */
+function jwtPart(part: string): Record<string, unknown> | null {
+  const base64 = part.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
+  if (!base64 || !/^[A-Za-z0-9+/]*$/.test(base64) || base64.length % 4 === 1) {
+    return null;
+  }
+  try {
+    const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const parsed: unknown = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    );
+    return typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    // Not base64, not UTF-8 or not JSON: the caller answers "unreadable".
+    return null;
+  }
+}
+
+/** A claim kept only when it is a string, cut like a User-Agent. */
+function stringClaim(
+  claims: Record<string, unknown>,
+  name: string,
+): string | undefined {
+  const value = claims[name];
+  return typeof value === "string" ? cutCallerField(value) : undefined;
+}
+
+/**
+ * The named claims of a `PayPal-Auth-Assertion`, and nothing else: `alg`,
+ * whether it was signed, `iss`, `payer_id` and `email`. Every other claim is
+ * dropped, and a value that does not decode to two JSON objects is
+ * `{ unreadable: true }`. The input is never returned, logged or echoed.
+ */
+export function readAuthAssertion(value: string): AuthAssertionClaims {
+  const parts = value.trim().split(".");
+  if (parts.length < 2 || parts.length > 3) return { unreadable: true };
+  const header = jwtPart(parts[0] ?? "");
+  const payload = jwtPart(parts[1] ?? "");
+  if (!header || !payload) return { unreadable: true };
+  const alg = stringClaim(header, "alg");
+  const iss = stringClaim(payload, "iss");
+  const payerId = stringClaim(payload, "payer_id");
+  const email = stringClaim(payload, "email");
+  return {
+    ...(alg === undefined ? {} : { alg }),
+    signed: (parts[2] ?? "") !== "",
+    ...(iss === undefined ? {} : { iss }),
+    ...(payerId === undefined ? {} : { payer_id: payerId }),
+    ...(email === undefined ? {} : { email }),
+  };
 }

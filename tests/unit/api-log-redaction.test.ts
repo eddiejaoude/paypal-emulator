@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { redactForStorage, redactUrl } from "@/lib/redact";
+import {
+  maskHeaderValue,
+  readAuthAssertion,
+  redactForStorage,
+  redactUrl,
+  redactUserAgent,
+  TRUNCATED_SUFFIX,
+} from "@/lib/redact";
 
 /**
  * redactForStorage is the one gate between a recorded exchange and the SQLite
@@ -592,6 +599,198 @@ describe("redactUrl", () => {
   it("masks a token in a query, as the body rules would", () => {
     expect(redactUrl("/x?access_token=A21AA-secret&page=2")).toBe(
       `/x?access_token=${MASK}&page=2`,
+    );
+  });
+});
+
+/**
+ * What a webhook handler answers is stored too (#1220), through the same
+ * rule, and it is less tidy than PayPal's answers: an error object that
+ * echoes a header, an HTML error page, a body cut off at the cap.
+ */
+describe("redactForStorage — a handler's answer (#1220)", () => {
+  const stored = (responseBody: string) =>
+    redactForStorage({ path: "", requestBody: "", responseBody }).responseBody;
+
+  it("masks a credential inside a JSON string value", () => {
+    const body = stored(
+      JSON.stringify({ error: "Authorization: Bearer abc.def rejected" }),
+    );
+    expect(body).not.toContain("abc.def");
+    expect(JSON.parse(body)).toEqual({
+      error: `Authorization: Bearer ${MASK} rejected`,
+    });
+  });
+
+  it("masks a credential an HTML error page printed", () => {
+    const body = stored(
+      '<html><pre>Authorization: Basic dXNlcjpwYXNz\n"refresh_token":"r-1"</pre></html>',
+    );
+    expect(body).not.toContain("dXNlcjpwYXNz");
+    expect(body).not.toContain("r-1");
+    expect(body.startsWith("<html>")).toBe(true);
+  });
+
+  it("stops the mask at markup, so the page keeps its structure", () => {
+    expect(
+      stored("<html><pre>Authorization: Bearer abc</pre><p>x=1&y=2</p></html>"),
+    ).toBe(
+      `<html><pre>Authorization: Bearer ${MASK}</pre><p>x=1&y=2</p></html>`,
+    );
+    expect(stored("<r><a>Authorization: Basic zzz</a></r>")).toBe(
+      `<r><a>Authorization: Basic ${MASK}</a></r>`,
+    );
+    expect(stored("Bearer seen: Authorization: Bearer xyz<br>next")).toBe(
+      `Bearer seen: Authorization: Bearer ${MASK}<br>next`,
+    );
+  });
+
+  it("masks a secret whose value the end of the text cut off", () => {
+    const body = stored('{"ok":false,"access_token":"paypal-emulator-mock');
+    expect(body).not.toContain("paypal-emulator-mock");
+    expect(body).toBe(`{"ok":false,"access_token":"${MASK}`);
+    // Idempotent like every other rule here.
+    expect(stored(body)).toBe(body);
+  });
+
+  it("boundary: masks a code_verifier whose value the end of the text cut off", () => {
+    const body = stored('{"code_verifier":"pkce-verifier-tail');
+    expect(body).toBe(`{"code_verifier":"${MASK}`);
+  });
+});
+
+describe("maskHeaderValue", () => {
+  it("keeps an authorization scheme and masks its credential", () => {
+    expect(maskHeaderValue("Authorization", "Bearer abc")).toBe(
+      `Bearer ${MASK}`,
+    );
+  });
+
+  it("masks the userinfo and credential parameters of a location", () => {
+    expect(
+      maskHeaderValue(
+        "location",
+        "https://u:pw@app.test/cb?state=s&access_token=t#id_token=i",
+      ),
+    ).toBe(
+      `https://${MASK}@app.test/cb?state=s&access_token=${MASK}#id_token=${MASK}`,
+    );
+    // An ordinary redirect keeps every byte.
+    expect(maskHeaderValue("Location", "/thanks?order=ORD-1")).toBe(
+      "/thanks?order=ORD-1",
+    );
+  });
+
+  it("leaves every other header alone", () => {
+    expect(maskHeaderValue("retry-after", "30")).toBe("30");
+  });
+});
+
+/** One JWT part, base64url without padding, the way a JWT library writes it. */
+function jwtPart(value: unknown): string {
+  return Buffer.from(JSON.stringify(value)).toString("base64url");
+}
+
+describe("readAuthAssertion (#1243)", () => {
+  // PayPal's own documented example: standard base64, `=` padded, unsigned.
+  // https://developer.paypal.com/api/rest/requests/#paypal-auth-assertion
+  const PAYPAL_EXAMPLE =
+    "ew0KICAiYWxnIjogIm5vbmUiDQp9.ew0KICAiaXNzIjogImNsaWVudF9pZCIsDQogICJwYXllcl9pZCI6ICJtZXJjaGFudF9wYXllcl9pZCINCn0=.";
+  const EXAMPLE_CLAIMS = {
+    alg: "none",
+    signed: false,
+    iss: "client_id",
+    payer_id: "merchant_payer_id",
+  };
+
+  it("reads PayPal's documented example", () => {
+    expect(readAuthAssertion(PAYPAL_EXAMPLE)).toEqual(EXAMPLE_CLAIMS);
+  });
+
+  it("reads an unpadded base64url assertion the same as the padded one", () => {
+    const unpadded = `${jwtPart({ alg: "none" })}.${jwtPart({
+      iss: "client_id",
+      payer_id: "merchant_payer_id",
+    })}.`;
+    expect(unpadded).not.toContain("=");
+    expect(readAuthAssertion(unpadded)).toEqual(EXAMPLE_CLAIMS);
+  });
+
+  it("keeps an email when the assertion names no payer_id", () => {
+    expect(
+      readAuthAssertion(
+        `${jwtPart({ alg: "none" })}.${jwtPart({ iss: "c", email: "m@example.com" })}.`,
+      ),
+    ).toEqual({ alg: "none", signed: false, iss: "c", email: "m@example.com" });
+  });
+
+  it("drops every other claim, and a payer_id that is not a string", () => {
+    const claims = readAuthAssertion(
+      `${jwtPart({ alg: "none", kid: "k1" })}.${jwtPart({
+        iss: "client_id",
+        payer_id: 12345,
+        exp: 1_900_000_000,
+        aud: "https://api-m.sandbox.paypal.com",
+        nested: { payer_id: "hidden" },
+      })}.`,
+    );
+    expect(claims).toEqual({ alg: "none", signed: false, iss: "client_id" });
+  });
+
+  it("marks a signed assertion and keeps its alg, never the signature", () => {
+    const token = `${jwtPart({ alg: "HS256" })}.${jwtPart({ payer_id: "P1" })}.SIGNATURE-BYTES`;
+    const claims = readAuthAssertion(token);
+    expect(claims).toEqual({ alg: "HS256", signed: true, payer_id: "P1" });
+    expect(JSON.stringify(claims)).not.toContain("SIGNATURE-BYTES");
+  });
+
+  it("cuts a long claim at 256 characters", () => {
+    const claims = readAuthAssertion(
+      `${jwtPart({ alg: "none" })}.${jwtPart({ iss: "i".repeat(1_000) })}.`,
+    );
+    expect(claims).toMatchObject({
+      iss: `${"i".repeat(256)}${TRUNCATED_SUFFIX}`,
+    });
+  });
+
+  it.each([
+    ["a single word", "abc"],
+    ["an empty string", ""],
+    [
+      "a payload that is a JSON array",
+      `${jwtPart({ alg: "none" })}.${jwtPart([1, 2])}.`,
+    ],
+    ["two parts of invalid base64", "!!!.@@@"],
+    [
+      "a header that is not JSON",
+      `${Buffer.from("nope").toString("base64url")}.${jwtPart({})}.`,
+    ],
+    ["four parts", `${jwtPart({})}.${jwtPart({})}.sig.extra`],
+  ])("answers unreadable for %s", (_label, value) => {
+    expect(readAuthAssertion(value)).toEqual({ unreadable: true });
+  });
+
+  it("never returns the token it read", () => {
+    expect(JSON.stringify(readAuthAssertion(PAYPAL_EXAMPLE))).not.toContain(
+      PAYPAL_EXAMPLE,
+    );
+  });
+});
+
+describe("redactUserAgent (#1243)", () => {
+  it("keeps an ordinary client name as it was sent", () => {
+    expect(redactUserAgent("PayPal-Node-SDK/1.0")).toBe("PayPal-Node-SDK/1.0");
+  });
+
+  it("cuts a 2,000-character agent at 256 characters with the truncation suffix", () => {
+    expect(redactUserAgent("a".repeat(2_000))).toBe(
+      `${"a".repeat(256)}${TRUNCATED_SUFFIX}`,
+    );
+  });
+
+  it("masks a credential an agent carries", () => {
+    expect(redactUserAgent("client authorization=Bearer xyz")).toBe(
+      `client authorization=Bearer ${MASK}`,
     );
   });
 });

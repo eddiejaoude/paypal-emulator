@@ -20,7 +20,7 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
 });
 
-/** A minimal repository: files by relative path, README table rows by name. */
+/** A minimal repository: files by relative path. */
 function repo(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "paypal-emulator-check-docs-"));
   roots.push(root);
@@ -32,16 +32,21 @@ function repo(files: Record<string, string>): string {
   return root;
 }
 
-/** A README whose Configuration table documents exactly `names`. */
-function readme(names: string[], extra = ""): string {
-  const rows = names.map((n) => `| \`${n}\` | No | Something. |`).join("\n");
-  return `# PayPal Emulator
+/** Where the env checks read the Configuration table (#1275). */
+const CONFIG_PAGE = "app/docs/configuration/page.mdx";
 
-## Configuration
+/**
+ * A Markdown file the toc check is satisfied with: a title, a contents list
+ * of its one `##` section, then that section holding `extra` from line 11.
+ */
+function outlined(title: string, extra = ""): string {
+  return `# ${title}
 
-| Variable | Required | Description |
-| -------- | -------- | ----------- |
-${rows}
+A fixture.
+
+## Contents
+
+- [Next section](#next-section)
 
 ## Next section
 
@@ -49,12 +54,51 @@ ${extra}
 `;
 }
 
+/** A README with a valid contents list and `extra` on line 11. */
+function readme(extra = ""): string {
+  return outlined("PayPal Emulator", extra);
+}
+
+/** A Configuration page whose table documents exactly `names`, from line 7. */
+function configPage(names: string[]): string {
+  const rows = names.map((n) => `| \`${n}\` | No | Something. |`).join("\n");
+  return `# Configuration
+
+## Variables
+
+| Variable | Required | Description |
+| -------- | -------- | ----------- |
+${rows}
+`;
+}
+
+/** The README and the Configuration page, as `repo()` entries. */
+function docs(names: string[], extra = ""): Record<string, string> {
+  return { "README.md": readme(extra), [CONFIG_PAGE]: configPage(names) };
+}
+
+/**
+ * A lib/env-names.mjs listing exactly `names`, in the shape the real one
+ * has: the env-known check reads its double-quoted literals as text.
+ */
+function envNames(names: string[]): string {
+  return [
+    "export const PAYPAL_EMULATOR_ENV_NAMES = Object.freeze([",
+    ...names.map((name) => `  "${name}",`),
+    "]);",
+  ].join("\n");
+}
+
 const problemsOf = (root: string) => checkDocs({ root }).problems;
 
 describe("check:docs — env table", () => {
   it("reports an undocumented process.env read at its file and line", () => {
     const root = repo({
-      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      ...docs(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames([
+        "PAYPAL_EMULATOR_WIDGET_URL",
+        "PAYPAL_EMULATOR_NEW_KNOB",
+      ]),
       // Read inside a function: a module-scope read is what the env-lazy
       // check refuses, and each case here is about one check.
       "lib/thing.ts": [
@@ -71,15 +115,15 @@ describe("check:docs — env table", () => {
       file: "lib/thing.ts",
       line: 2,
     });
-    expect(problems[0].message).toContain("PAYPAL_EMULATOR_NEW_KNOB");
+    expect(problems[0].message).toBe(
+      "PAYPAL_EMULATOR_NEW_KNOB is read here but missing from the Configuration table in app/docs/configuration/page.mdx. Document it or allowlist it in scripts/check-docs.mjs with a reason.",
+    );
   });
 
   it("reports a documented variable nothing reads any more", () => {
     const root = repo({
-      "README.md": readme([
-        "PAYPAL_EMULATOR_WIDGET_URL",
-        "PAYPAL_EMULATOR_GONE",
-      ]),
+      ...docs(["PAYPAL_EMULATOR_WIDGET_URL", "PAYPAL_EMULATOR_GONE"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "lib/thing.ts":
         "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
     });
@@ -89,7 +133,7 @@ describe("check:docs — env table", () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatchObject({
       check: "env",
-      file: "README.md",
+      file: CONFIG_PAGE,
       line: 8,
     });
     expect(problems[0].message).toContain("PAYPAL_EMULATOR_GONE");
@@ -97,7 +141,8 @@ describe("check:docs — env table", () => {
 
   it("accepts bracket reads and platform variables from the allowlist", () => {
     const root = repo({
-      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      ...docs(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "lib/thing.ts":
         'export const a = () => process.env["PAYPAL_EMULATOR_WIDGET_URL"];',
       "scripts/gate.mjs": "const s = process.env.GITHUB_STEP_SUMMARY;",
@@ -112,7 +157,8 @@ describe("check:docs — env table", () => {
     // Configuration table would be a lie in the other direction, so a
     // comment is prose about a variable and not a read of it.
     const root = repo({
-      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      ...docs(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "e2e/support/thing.ts": [
         "/**",
         " * The package reads process.env.SOMEBODY_ELSES_KNOB itself.",
@@ -120,6 +166,122 @@ describe("check:docs — env table", () => {
         "// and process.env.NOR_THIS_ONE",
         "const a = process.env.PAYPAL_EMULATOR_WIDGET_URL;",
       ].join("\n"),
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("reads the table on the Configuration page, not a README section", () => {
+    // The table moved out of README.md (#1275). A row left behind in a
+    // README "Configuration" heading documents nothing: the reference a
+    // reader is sent to is /docs/configuration.
+    const root = repo({
+      "README.md": readme(
+        [
+          "| Variable | Required | Description |",
+          "| -------- | -------- | ----------- |",
+          "| `PAYPAL_EMULATOR_WIDGET_URL` | No | Something. |",
+        ].join("\n"),
+      ),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/thing.ts":
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "env",
+      file: "lib/thing.ts",
+      line: 1,
+    });
+    expect(problems[0].message).toContain(CONFIG_PAGE);
+  });
+
+  it("ignores a variable named inside a fence on the Configuration page", () => {
+    const root = repo({
+      "README.md": readme(),
+      [CONFIG_PAGE]: [
+        configPage(["PAYPAL_EMULATOR_WIDGET_URL"]),
+        "```md",
+        "| `PAYPAL_EMULATOR_EXAMPLE_ONLY` | No | An example row. |",
+        "```",
+      ].join("\n"),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/thing.ts":
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+});
+
+describe("check:docs — env-known", () => {
+  it("reports a PAYPAL_EMULATOR_* read missing from lib/env-names.mjs", () => {
+    const root = repo({
+      ...docs(["PAYPAL_EMULATOR_WIDGET_URL", "PAYPAL_EMULATOR_NEW_KNOB"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/thing.ts": [
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+        "export const b = () => process.env.PAYPAL_EMULATOR_NEW_KNOB;",
+      ].join("\n"),
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "env-known",
+      file: "lib/thing.ts",
+      line: 2,
+    });
+    expect(problems[0].message).toBe(
+      "PAYPAL_EMULATOR_NEW_KNOB is read here but missing from lib/env-names.mjs, so startup would warn that it is unknown. Add it to PAYPAL_EMULATOR_ENV_NAMES.",
+    );
+  });
+
+  it("reports a listed name nothing reads", () => {
+    const root = repo({
+      ...docs(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames([
+        "PAYPAL_EMULATOR_WIDGET_URL",
+        "PAYPAL_EMULATOR_GONE",
+      ]),
+      "lib/thing.ts":
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "env-known",
+      file: "lib/env-names.mjs",
+      line: 3,
+    });
+    expect(problems[0].message).toContain("PAYPAL_EMULATOR_GONE");
+  });
+
+  it("treats a missing list as an empty one", () => {
+    const root = repo({
+      ...docs(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/thing.ts":
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+    });
+
+    expect(problemsOf(root).map((p: { check: string }) => p.check)).toEqual([
+      "env-known",
+    ]);
+  });
+
+  it("passes when the list and the reads agree, and ignores other prefixes", () => {
+    const root = repo({
+      ...docs(["PAYPAL_EMULATOR_WIDGET_URL", "E2E_PORT"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/thing.ts":
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+      "e2e/support/ports.ts": "export const p = Number(process.env.E2E_PORT);",
     });
 
     expect(problemsOf(root)).toEqual([]);
@@ -134,7 +296,7 @@ describe("check:docs — env-lazy", () => {
    * database, and only on the machines that had one.
    */
   const lazyRepo = (files: Record<string, string>) =>
-    repo({ "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]), ...files });
+    repo({ ...docs(["PAYPAL_EMULATOR_WIDGET_URL"]), ...files });
 
   it("reports a module-scope read at its file and line", () => {
     const root = lazyRepo({
@@ -294,7 +456,7 @@ describe("check:docs — env-lazy", () => {
 describe("check:docs — links, routes and anchors", () => {
   it("reports a relative link to a file that does not exist", () => {
     const root = repo({
-      "README.md": readme([], "See [security](./SECURITY.md) for details."),
+      "README.md": readme("See [security](./SECURITY.md) for details."),
     });
 
     const problems = problemsOf(root);
@@ -310,10 +472,7 @@ describe("check:docs — links, routes and anchors", () => {
 
   it("reports an anchor that no heading in the target file produces", () => {
     const root = repo({
-      "README.md": readme(
-        [],
-        "See [versions](./SECURITY.md#supported-versions).",
-      ),
+      "README.md": readme("See [versions](./SECURITY.md#supported-versions)."),
       "SECURITY.md": "# Security\n\n## Reporting\n",
     });
 
@@ -326,10 +485,7 @@ describe("check:docs — links, routes and anchors", () => {
 
   it("accepts an anchor once the heading exists, backticks and all", () => {
     const root = repo({
-      "README.md": readme(
-        [],
-        "See [versions](./SECURITY.md#supported-versions).",
-      ),
+      "README.md": readme("See [versions](./SECURITY.md#supported-versions)."),
       "SECURITY.md": "# Security\n\n## Supported versions\n",
     });
 
@@ -338,7 +494,7 @@ describe("check:docs — links, routes and anchors", () => {
 
   it("reports a landing-page feature card pointing at a missing route", () => {
     const root = repo({
-      "README.md": readme([]),
+      "README.md": readme(),
       "app/docs/emulator/page.mdx": "# Emulator\n",
       "app/page.tsx": [
         "const FEATURES = [",
@@ -361,7 +517,7 @@ describe("check:docs — links, routes and anchors", () => {
 
   it("follows the card inventory into lib/, not just the page that renders it", () => {
     const root = repo({
-      "README.md": readme([]),
+      "README.md": readme(),
       "app/docs/emulator/page.mdx": "# Emulator\n",
       "lib/features.ts": [
         "export const FEATURES = [",
@@ -383,7 +539,7 @@ describe("check:docs — links, routes and anchors", () => {
 
   it("resolves dynamic segments, route groups and metadata routes", () => {
     const root = repo({
-      "README.md": readme([]),
+      "README.md": readme(),
       "app/icon.tsx": "export default function Icon() {}",
       "app/(marketing)/pricing/page.tsx": "export default function P() {}",
       "app/dashboard/payments/[id]/page.tsx": "export default function P() {}",
@@ -398,7 +554,7 @@ describe("check:docs — links, routes and anchors", () => {
 
   it("checks a route named in prose, not just linked ones", () => {
     const root = repo({
-      "README.md": readme([], "Sync failures are recorded on /dashboard/logs."),
+      "README.md": readme("Sync failures are recorded on /dashboard/logs."),
       "app/dashboard/page.tsx": "export default function P() {}",
     });
 
@@ -416,7 +572,6 @@ describe("check:docs — links, routes and anchors", () => {
   it("does not read API base URLs or filesystem paths as page references", () => {
     const root = repo({
       "README.md": readme(
-        [],
         [
           "Point your client at http://localhost:2999/api/mock and append paths.",
           "Read node_modules/next/dist/docs/01-app before editing.",
@@ -431,7 +586,6 @@ describe("check:docs — links, routes and anchors", () => {
   it("checks PayPal Emulator's own localhost examples but leaves the reader's app alone", () => {
     const root = repo({
       "README.md": readme(
-        [],
         [
           "See [the docs](http://localhost:2999/docs/webhooks).",
           "Forward to [your handler](http://localhost:3000/api/webhooks/paypal).",
@@ -444,10 +598,7 @@ describe("check:docs — links, routes and anchors", () => {
     expect(problemsOf(root)).toEqual([]);
 
     const broken = repo({
-      "README.md": readme(
-        [],
-        "See [the docs](http://localhost:2999/docs/gone).",
-      ),
+      "README.md": readme("See [the docs](http://localhost:2999/docs/gone)."),
       "app/docs/webhooks/page.mdx": "# Webhooks\n",
     });
 
@@ -462,7 +613,6 @@ describe("check:docs — links, routes and anchors", () => {
     // a page that exists as a route nothing answers.
     const root = repo({
       "README.md": readme(
-        [],
         "Chaos lives on [Settings](/dashboard/settings?tab=testing).",
       ),
       "app/dashboard/settings/page.tsx": "export default function P() {}",
@@ -476,7 +626,7 @@ describe("check:docs — links, routes and anchors", () => {
     // front of it still fails, or the check would have stopped auditing
     // every href that grew a parameter.
     const typo = repo({
-      "README.md": readme([]),
+      "README.md": readme(),
       "app/dashboard/settings/page.tsx": "export default function P() {}",
       "components/chip.tsx":
         'const chip = { href: "/dashboard/setting?tab=testing" };',
@@ -495,7 +645,6 @@ describe("check:docs — links, routes and anchors", () => {
     // names.
     const badAnchor = repo({
       "README.md": readme(
-        [],
         "See [chaos](/docs/failure-simulation?from=readme#no-such-heading).",
       ),
       "app/docs/failure-simulation/page.mdx":
@@ -516,7 +665,7 @@ describe("the app's own route list", () => {
    */
   it("lists the pages a navigation could miss, and nothing that is not a page", () => {
     const root = repo({
-      "README.md": readme([]),
+      "README.md": readme(),
       "app/page.tsx": "export default function P() {}",
       "app/setup/page.tsx": "export default function P() {}",
       "app/docs/emulator/page.mdx": "# Emulator\n",
@@ -541,7 +690,7 @@ describe("the app's own route list", () => {
 
   it("leaves dynamic routes out, because they have no URL until a spec picks a record", () => {
     const root = repo({
-      "README.md": readme([]),
+      "README.md": readme(),
       "app/dashboard/payments/page.tsx": "export default function P() {}",
       "app/dashboard/payments/[id]/page.tsx": "export default function P() {}",
       "app/docs/[...slug]/page.tsx": "export default function P() {}",
@@ -554,14 +703,13 @@ describe("the app's own route list", () => {
 describe("check:docs — placeholders", () => {
   it("reports an unstamped placeholder inside a command a reader would run", () => {
     const root = repo({
-      "README.md": readme([]),
-      "CONTRIBUTING.md": [
-        "# Contributing",
-        "",
-        "```bash",
-        "git clone <repo-url> && cd paypal-emulator",
-        "```",
-      ].join("\n"),
+      "README.md": readme(),
+      "CONTRIBUTING.md": outlined(
+        "Contributing",
+        ["```bash", "git clone <repo-url> && cd paypal-emulator", "```"].join(
+          "\n",
+        ),
+      ),
     });
 
     const problems = problemsOf(root);
@@ -570,15 +718,17 @@ describe("check:docs — placeholders", () => {
     expect(problems[0]).toMatchObject({
       check: "placeholders",
       file: "CONTRIBUTING.md",
-      line: 4,
+      line: 12,
     });
   });
 
   it("ignores a placeholder discussed as a term in prose", () => {
     const root = repo({
-      "README.md": readme([]),
-      "CONTRIBUTING.md":
-        "# Contributing\n\nThe check rejects `<repo-url>` and `OWNER/REPO`.\n",
+      "README.md": readme(),
+      "CONTRIBUTING.md": outlined(
+        "Contributing",
+        "The check rejects `<repo-url>` and `OWNER/REPO`.",
+      ),
     });
 
     expect(problemsOf(root)).toEqual([]);
@@ -586,7 +736,7 @@ describe("check:docs — placeholders", () => {
 
   it("reports a placeholder left in publishing metadata", () => {
     const root = repo({
-      "README.md": readme([]),
+      "README.md": readme(),
       "package.json": JSON.stringify(
         {
           name: "paypal-emulator",
@@ -610,7 +760,7 @@ describe("check:docs — placeholders", () => {
 describe("check:docs — the project tree", () => {
   /** A README whose "Project structure" fence draws `rows`. */
   const withTree = (rows: string[]) =>
-    readme([], ["```", "paypal-emulator/", ...rows, "```"].join("\n"));
+    readme(["```", "paypal-emulator/", ...rows, "```"].join("\n"));
 
   it("reports a path the tree draws that the repository does not have", () => {
     const root = repo({
@@ -682,7 +832,6 @@ describe("check:docs — the project tree", () => {
     // (`└──cancel──▶ CANCELLED`), and those are transitions, not paths.
     const root = repo({
       "README.md": readme(
-        [],
         [
           "```text",
           "DRAFT ──send──▶ SENT",
@@ -705,7 +854,6 @@ describe("check:docs — the project tree", () => {
     // today, which is why the failure has to name it.
     const root = repo({
       "README.md": readme(
-        [],
         ["```", ".paypal-emulator/", "└── offline.db", "```"].join("\n"),
       ),
     });
@@ -716,6 +864,31 @@ describe("check:docs — the project tree", () => {
     expect(problems[0]).toMatchObject({ check: "tree", line: 13 });
     expect(problems[0].message).toContain(".paypal-emulator/");
   });
+
+  it("reads the tree where CONTRIBUTING.md draws it", () => {
+    // The project tree moved from README.md to CONTRIBUTING.md (#1275). A
+    // stale row there fails exactly as it did in the README.
+    const root = repo({
+      "README.md": readme(),
+      "CONTRIBUTING.md": outlined(
+        "Contributing",
+        ["```", "paypal-emulator/", "├── proxy.ts", "└── gone.ts", "```"].join(
+          "\n",
+        ),
+      ),
+      "proxy.ts": "",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "tree",
+      file: "CONTRIBUTING.md",
+      line: 14,
+    });
+    expect(problems[0].message).toContain("gone.ts");
+  });
 });
 
 describe("check:docs — counted claims", () => {
@@ -725,7 +898,6 @@ describe("check:docs — counted claims", () => {
   it("reports a number the tree no longer answers", () => {
     const root = repo({
       "README.md": readme(
-        [],
         "The tree has 3 Server Action modules, one per page's mutations.",
       ),
       "app/actions/sync.ts": action("syncAll"),
@@ -745,7 +917,7 @@ describe("check:docs — counted claims", () => {
 
   it("accepts the number the tree does answer", () => {
     const root = repo({
-      "README.md": readme([], "Two of them: 2 Server Action modules."),
+      "README.md": readme("Two of them: 2 Server Action modules."),
       "app/actions/sync.ts": action("syncAll"),
       "app/actions/order.ts": action("createOrder"),
     });
@@ -758,7 +930,7 @@ describe("check:docs — counted claims", () => {
     // `server-only`: it lives there and is not a Server Action, so a number
     // that counted it would not mean what the sentence says.
     const root = repo({
-      "README.md": readme([], "One action: 1 Server Action modules."),
+      "README.md": readme("One action: 1 Server Action modules."),
       "app/actions/sync.ts": action("syncAll"),
       "app/actions/result.ts":
         'import "server-only";\n\nexport type ActionResult = { ok: boolean };\n',
@@ -772,7 +944,7 @@ describe("check:docs — counted claims", () => {
     // next author writes it down. So a trailing `// …` on the directive, or
     // an inline block before it, must not hide it.
     const root = repo({
-      "README.md": readme([], "Both count: 2 Server Action modules."),
+      "README.md": readme("Both count: 2 Server Action modules."),
       "app/actions/sync.ts": '"use server"; // the sync actions\n',
       "app/actions/order.ts": '/* eslint-disable */ "use server";\n',
     });
@@ -782,7 +954,7 @@ describe("check:docs — counted claims", () => {
 
   it("counts the pages under app/docs, and not a metadata route beside them", () => {
     const root = repo({
-      "README.md": readme([], "The docs are an index plus 2 pages."),
+      "README.md": readme("The docs are an index plus 2 pages."),
       "app/docs/page.mdx": "# Docs\n",
       "app/docs/webhooks/page.mdx": "# Webhooks\n",
       "app/docs/modes/page.mdx": "# Modes\n",
@@ -793,6 +965,159 @@ describe("check:docs — counted claims", () => {
 
     expect(problemsOf(root)).toEqual([]);
   });
+
+  it("checks a number CONTRIBUTING.md states, now that the tree lives there", () => {
+    const root = repo({
+      "README.md": readme(),
+      "CONTRIBUTING.md": outlined(
+        "Contributing",
+        "The docs are an index plus 3 pages.",
+      ),
+      "app/docs/page.mdx": "# Docs\n",
+      "app/docs/modes/page.mdx": "# Modes\n",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "counts",
+      file: "CONTRIBUTING.md",
+      line: 11,
+    });
+    expect(problems[0].message).toContain("there are 1");
+  });
+});
+
+describe("check:docs — contents lists", () => {
+  /** A file whose contents list links `entries`, followed by `sections`. */
+  const file = (entries: string[], sections: string[]) =>
+    [
+      "# Title",
+      "",
+      "## Contents",
+      "",
+      ...entries.map((slug) => `- [${slug}](#${slug})`),
+      "",
+      ...sections.flatMap((heading) => [`## ${heading}`, "", "Text.", ""]),
+    ].join("\n");
+
+  const tocProblems = (files: Record<string, string>) =>
+    problemsOf(repo(files)).filter((p: { check: string }) => p.check === "toc");
+
+  it("accepts a list that links every ## section in order", () => {
+    expect(
+      tocProblems({
+        "README.md": file(["start", "two-words"], ["Start", "Two words"]),
+        "CONTRIBUTING.md": file(["setup"], ["Setup"]),
+      }),
+    ).toEqual([]);
+  });
+
+  it("reports a file with no contents list", () => {
+    const problems = tocProblems({
+      "README.md": readme(),
+      "CONTRIBUTING.md": "# Contributing\n\n## Setup\n\nText.\n",
+    });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ file: "CONTRIBUTING.md", line: 1 });
+    expect(problems[0].message).toContain('"## Contents"');
+  });
+
+  it("reports a ## section the list leaves out, at the section", () => {
+    const problems = tocProblems({
+      "README.md": file(["start"], ["Start", "Testing"]),
+    });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ file: "README.md", line: 11 });
+    expect(problems[0].message).toContain("#testing");
+  });
+
+  it("reports an entry that is not a ## section after the list", () => {
+    const problems = tocProblems({
+      "README.md": file(["start", "gone"], ["Start"]),
+    });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ file: "README.md", line: 6 });
+    expect(problems[0].message).toContain("#gone");
+  });
+
+  it("reports the right entries in the wrong order", () => {
+    const problems = tocProblems({
+      "README.md": file(["testing", "start"], ["Start", "Testing"]),
+    });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ file: "README.md", line: 3 });
+    expect(problems[0].message).toContain("#start, #testing");
+  });
+
+  it("reports anything in the list that is not one link to a section", () => {
+    const listed = file(["start"], ["Start"]).replace(
+      "- [start](#start)\n",
+      [
+        "- [start](#start)",
+        "Read these in order.",
+        "- [Docs](https://example.com/docs)",
+        "- [start](#start) and [start](#start)",
+        "",
+      ].join("\n"),
+    );
+    const problems = tocProblems({ "README.md": listed });
+
+    expect(problems.map((p: { line: number }) => p.line)).toEqual([6, 7, 8]);
+    expect(problems[0].message).toContain("only list items");
+  });
+});
+
+describe("check:docs — line length", () => {
+  const lengthProblems = (files: Record<string, string>) =>
+    problemsOf(repo(files)).filter(
+      (p: { check: string }) => p.check === "line-length",
+    );
+
+  it("accepts a line of exactly 1000 characters", () => {
+    expect(
+      lengthProblems({
+        "README.md": readme("x".repeat(1000)),
+        "CONTRIBUTING.md": outlined("Contributing", "x".repeat(1000)),
+      }),
+    ).toEqual([]);
+  });
+
+  it("reports a line of 1001 characters, in either file", () => {
+    const problems = lengthProblems({
+      "README.md": readme("x".repeat(1001)),
+      "CONTRIBUTING.md": outlined("Contributing", "x".repeat(1001)),
+    });
+
+    expect(problems).toHaveLength(2);
+    expect(problems.map((p: { file: string }) => p.file).sort()).toEqual([
+      "CONTRIBUTING.md",
+      "README.md",
+    ]);
+    expect(problems[0]).toMatchObject({ line: 11 });
+    expect(problems[0].message).toContain("1001 characters");
+  });
+
+  it("counts characters, not UTF-16 code units", () => {
+    // An arrow or an emoji in a docs line is one character to a reader.
+    expect(
+      lengthProblems({ "README.md": readme("→".repeat(999) + "😀") }),
+    ).toEqual([]);
+  });
+
+  it("leaves other docs alone", () => {
+    expect(
+      lengthProblems({
+        "README.md": readme(),
+        "app/docs/modes/page.mdx": `# Modes\n\n${"x".repeat(1500)}\n`,
+      }),
+    ).toEqual([]);
+  });
 });
 
 describe("check:docs — .env.example", () => {
@@ -801,7 +1126,8 @@ describe("check:docs — .env.example", () => {
   // scripts/check-docs.mjs rather than the check.
   it("reports a documented variable the example file never offers", () => {
     const root = repo({
-      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      ...docs(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "lib/thing.ts":
         "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
       ".env.example": "# Nothing to see here.\n",
@@ -812,7 +1138,7 @@ describe("check:docs — .env.example", () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatchObject({
       check: "env-example",
-      file: "README.md",
+      file: CONFIG_PAGE,
       line: 7,
     });
     expect(problems[0].message).toContain("PAYPAL_EMULATOR_WIDGET_URL");
@@ -820,7 +1146,8 @@ describe("check:docs — .env.example", () => {
 
   it("reports a variable the example file offers with no row of its own", () => {
     const root = repo({
-      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      ...docs(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "lib/thing.ts":
         "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
       ".env.example":
@@ -843,7 +1170,8 @@ describe("check:docs — .env.example", () => {
     // what makes PayPal Emulator run offline — so a row is "offered" when the reader
     // can find and uncomment it.
     const root = repo({
-      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      ...docs(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "lib/thing.ts":
         "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
       ".env.example":
@@ -858,8 +1186,9 @@ describe("check:docs — .env.example", () => {
     // .env.contract.local: neither is copied to .env.local, and both carry a
     // reason in the allowlist.
     const root = repo({
-      "README.md": readme(["PAYPAL_EMULATOR_URL"]),
+      ...docs(["PAYPAL_EMULATOR_URL"]),
       "scripts/catalog.mjs": "const u = process.env.PAYPAL_EMULATOR_URL;",
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_URL"]),
       ".env.example": "# PAYPAL_CONTRACT_CLIENT_ID=\n",
     });
 
@@ -870,8 +1199,9 @@ describe("check:docs — .env.example", () => {
 describe("check:docs — the audited env surface", () => {
   it("reads e2e/ and the root configs, not only lib, app and scripts", () => {
     const root = repo({
-      "README.md": readme([]),
+      "README.md": readme(),
       "e2e/support/ports.ts": "export const p = Number(process.env.E2E_PORT);",
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_NEW_KNOB"]),
       "playwright.config.ts": "const c = process.env.PAYPAL_EMULATOR_NEW_KNOB;",
     });
 
@@ -919,7 +1249,7 @@ describe("check:docs — architecture citations", () => {
     },
   ) =>
     repo({
-      "README.md": readme([]),
+      "README.md": readme(),
       "lib/env.ts": ENV_TS,
       [SPEC]: JSON.stringify(
         { components: [{ id: "sandbox", sources }] },

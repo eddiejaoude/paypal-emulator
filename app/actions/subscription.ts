@@ -44,11 +44,13 @@ import {
   cancelPayPalSubscription,
   activatePayPalSubscription,
 } from "@/lib/paypal-api";
+import { recordedEmulatorCall } from "@/lib/api-log-record";
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
+import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { emitWebhook } from "@/lib/emulator/events";
 import { lastRecordedSale, nextSaleSequence } from "@/lib/emulator/sales";
 import { SUBSCRIPTION_STATUSES, WEBHOOK_EVENTS } from "@/types";
-import type { Subscriber, SubscriptionStatus } from "@/types";
+import type { BillingPlan, Subscriber, SubscriptionStatus } from "@/types";
 import { nowIso } from "@/lib/now";
 import { errorBodyMessage } from "@/lib/paypal-errors";
 import { roundMinorUnits, type Money } from "@/lib/money";
@@ -67,6 +69,10 @@ export type SubscriberActionResult = ActionResult<{
   firedEvent?: string;
   /** The new next-billing date (ISO yyyy-mm-dd) after time travel. */
   nextBillingDate?: string;
+  /** How many billing cycles an advance billed, one sale each. */
+  cyclesBilled?: number;
+  /** The date (ISO yyyy-mm-dd) the last of those cycles billed on. */
+  billedThrough?: string;
   /**
    * Where the event this action fired can be read. Time travel's whole
    * output is a webhook — "PAYMENT.SALE.COMPLETED sent" names it and the
@@ -83,7 +89,8 @@ export type SubscriberActionResult = ActionResult<{
  * The webhook feed, as the toast link for an action whose result is an
  * event. The feed rather than one event's drawer: `emitWebhook` reports no
  * id for a recorded-but-unforwarded delivery, and a multi-event simulation
- * (failNextPayment, advanceCycles) has no single event to anchor on anyway.
+ * (failNextPayment, advanceSubscriptionTo) has no single event to anchor on
+ * anyway.
  */
 const FEED_LINK = {
   href: "/dashboard/webhooks",
@@ -129,6 +136,34 @@ const LIFECYCLE: Record<
   },
 };
 
+/**
+ * One Subscriptions v1 write on the emulator, recorded as the POST it stands
+ * in for (#1239): the handler is called in-process, so this is where the
+ * write passes through. Online the same action goes through paypalRequest,
+ * which records it there. Callers wrap it in handlerAnswer, outside the
+ * recording, so the log keeps a throw's own message while the reader gets
+ * a reference (#1164).
+ */
+function subscriptionCall(
+  subscriptionId: string,
+  action: string,
+  body: Record<string, unknown>,
+): Promise<EmulatorResponse> {
+  return recordedEmulatorCall(
+    {
+      method: "POST",
+      path: `/v1/billing/subscriptions/${encodeURIComponent(subscriptionId)}/${action}`,
+      body,
+    },
+    () =>
+      handleEmulatorRequest(
+        "POST",
+        ["v1", "billing", "subscriptions", subscriptionId, action],
+        body,
+      ),
+  );
+}
+
 async function lifecycleAction(
   subscriptionId: string,
   action: "suspend" | "cancel" | "activate",
@@ -139,11 +174,9 @@ async function lifecycleAction(
       // developer's SDK call would hit, including the `reason` PayPal
       // requires on suspend and cancel (mirrors lib/paypal-api's defaults).
       const res = await handlerAnswer(() =>
-        handleEmulatorRequest(
-          "POST",
-          ["v1", "billing", "subscriptions", subscriptionId, action],
-          { reason: LIFECYCLE[action].reason },
-        ),
+        subscriptionCall(subscriptionId, action, {
+          reason: LIFECYCLE[action].reason,
+        }),
       );
       if (res.status !== 204) {
         return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
@@ -189,11 +222,7 @@ export async function reviseSubscriber(
   try {
     if (await isOffline()) {
       const res = await handlerAnswer(() =>
-        handleEmulatorRequest(
-          "POST",
-          ["v1", "billing", "subscriptions", subscriptionId, "revise"],
-          { plan_id: planId },
-        ),
+        subscriptionCall(subscriptionId, "revise", { plan_id: planId }),
       );
       if (res.status !== 200) {
         return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
@@ -325,31 +354,63 @@ const NOT_BILLING_YET = "Only ACTIVE subscriptions bill";
 const PRICE_UNKNOWN =
   "PayPal Emulator does not know this subscription's price, so it cannot simulate a charge for it. Its price is set once an event states one.";
 
-/** Advance an ISO date by one plan billing interval (defaults to a month). */
+/** The parts of a plan its billing schedule steps by. */
+type PlanInterval = Pick<BillingPlan, "interval" | "intervalCount">;
+
+/**
+ * The plan a subscription bills on, or null when the store does not hold it
+ * (a plan PayPal Emulator never synced): {@link addPlanInterval} then steps a
+ * month, the emulator's default cycle.
+ */
+async function planIntervalOf(planId: string): Promise<PlanInterval | null> {
+  const plans = await getSyncedPlans().catch(() => []);
+  return plans.find((p) => p.id === planId) ?? null;
+}
+
+/**
+ * One plan billing interval after `fromMs` (defaults to a month). Pure date
+ * arithmetic on the stored date, in UTC: a billing date is a UTC calendar
+ * day (`toISOString().slice(0, 10)` everywhere it is written), so stepping
+ * it in the server's local zone moved a cycle that crossed a daylight-saving
+ * change onto the previous day. A month from the 31st overflows the way
+ * `Date` does (Jan 31 → Mar 3), as it always has.
+ */
+function addPlanInterval(plan: PlanInterval | null, fromMs: number): number {
+  const at = new Date(fromMs);
+  const count = plan?.intervalCount ?? 1;
+  switch (plan?.interval ?? "MONTH") {
+    case "DAY":
+      at.setUTCDate(at.getUTCDate() + count);
+      break;
+    case "WEEK":
+      at.setUTCDate(at.getUTCDate() + 7 * count);
+      break;
+    case "YEAR":
+      at.setUTCFullYear(at.getUTCFullYear() + count);
+      break;
+    default:
+      at.setUTCMonth(at.getUTCMonth() + count);
+  }
+  return at.getTime();
+}
+
+/** The ISO calendar day (yyyy-mm-dd, UTC) of an instant. */
+function utcDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/**
+ * Advance an ISO date by one plan billing interval. With no date stored the
+ * interval runs from now, the only clock any simulation here reads.
+ */
 async function advanceByPlanInterval(
   planId: string,
   fromIso: string,
 ): Promise<string> {
-  const plans = await getSyncedPlans().catch(() => []);
-  const plan = plans.find((p) => p.id === planId);
   const from = nextBillingTime(fromIso);
-  const base = from === null ? new Date() : new Date(from);
-
-  const count = plan?.intervalCount ?? 1;
-  switch (plan?.interval ?? "MONTH") {
-    case "DAY":
-      base.setDate(base.getDate() + count);
-      break;
-    case "WEEK":
-      base.setDate(base.getDate() + 7 * count);
-      break;
-    case "YEAR":
-      base.setFullYear(base.getFullYear() + count);
-      break;
-    default:
-      base.setMonth(base.getMonth() + count);
-  }
-  return base.toISOString().slice(0, 10);
+  return utcDay(
+    addPlanInterval(await planIntervalOf(planId), from ?? Date.now()),
+  );
 }
 
 /**
@@ -357,16 +418,28 @@ async function advanceByPlanInterval(
  * interval from `fromIso` and fire PAYMENT.SALE.COMPLETED (a v1 sale
  * referencing the subscription via billing_agreement_id, exactly like
  * production — each call is its own sale with its own id, counted from the
- * sales already recorded). Returns the new next-billing date so consecutive
- * cycles chain.
+ * sales already recorded). The sale is dated the cycle it pays for:
+ * `fromIso` itself, as an RFC-3339 instant, or now when nothing was stored.
+ * That date is what `GET …/transactions` filters on, so cycles advanced
+ * together still land in the windows they billed in. Returns the new
+ * next-billing date so consecutive cycles chain.
+ *
+ * `endsTrial` makes it the trial converting to paid at `fromIso`: the trial
+ * window is cleared before the first regular sale fires. **End trial**
+ * passes now; **Advance to date…** passes the trial's own end date.
  */
 async function renewOnce(
   sub: Subscriber,
   price: Money,
   fromIso: string,
+  plan: PlanInterval | null,
+  endsTrial = false,
 ): Promise<string> {
-  const nextBilling = await advanceByPlanInterval(sub.planId, fromIso);
+  const from = nextBillingTime(fromIso);
+  const billedAt = from ?? Date.now();
+  const nextBilling = utcDay(addPlanInterval(plan, billedAt));
   await updateSubscriberStatus(sub.id, "ACTIVE", nextBilling);
+  if (endsTrial) await setSubscriberTrialEnd(sub.id, null);
 
   await emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
     id: sub.id,
@@ -376,6 +449,7 @@ async function renewOnce(
     planId: sub.planId,
     planName: sub.planName,
     saleSequence: await nextSaleSequence(sub.id),
+    saleTime: from === null ? nowIso() : new Date(from).toISOString(),
   });
   return nextBilling;
 }
@@ -405,6 +479,7 @@ export async function fireRenewal(
       sub,
       sub.price,
       sub.nextBillingDate,
+      await planIntervalOf(sub.planId),
     );
     refreshDashboard();
     return {
@@ -418,18 +493,92 @@ export async function fireRenewal(
   }
 }
 
+/** The most cycles one advance bills: a daily plan over a leap year. */
+const MAX_ADVANCE_CYCLES = 366;
+
+/** A calendar date as the date picker sends it. */
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
- * Time-travel several billing cycles at once: PAYMENT.SALE.COMPLETED fires
- * once per cycle IN ORDER — each sale with its own id, exactly the stream a
- * handler sees over months — and the next-billing date advances one plan
- * interval per cycle.
+ * The cycles an advance to `targetEnd` bills, worked out before anything
+ * bills so every refusal leaves the subscription exactly as it was. Each
+ * entry is the instant one cycle bills at; `trial` says the first of them is
+ * the trial converting.
  */
-export async function advanceCycles(
+function advanceSchedule(
+  sub: Subscriber,
+  plan: PlanInterval | null,
+  target: string,
+  targetEnd: number,
+): { error: string } | { cycles: number[]; trial: boolean } {
+  let first: number | null;
+  const trialEnd = sub.trialEndsAt ? nextBillingTime(sub.trialEndsAt) : null;
+  if (trialEnd !== null) {
+    if (trialEnd > targetEnd) {
+      return {
+        error: `The trial runs until ${utcDay(trialEnd)}: nothing bills before then.`,
+      };
+    }
+    first = trialEnd;
+  } else {
+    first = nextBillingTime(sub.nextBillingDate);
+    if (first === null) {
+      return {
+        error:
+          "This subscription has no next billing date, so there is no cycle to advance from.",
+      };
+    }
+    if (first > targetEnd) {
+      return {
+        error: `Nothing bills by ${target}: the next billing date is ${utcDay(first)}.`,
+      };
+    }
+  }
+
+  // Counted to the end even past the cap, so the refusal names the number.
+  // A daily plan to year 9999 is under three million steps of arithmetic.
+  const cycles: number[] = [];
+  let count = 0;
+  for (let at = first; at <= targetEnd;) {
+    count++;
+    if (count <= MAX_ADVANCE_CYCLES) cycles.push(at);
+    const next = addPlanInterval(plan, at);
+    // A plan whose interval does not move the date forward would loop here
+    // for ever; PayPal refuses an interval_count below 1 at plan create.
+    if (next <= at) {
+      return {
+        error:
+          "This subscription's plan has a billing interval that does not move the date forward, so PayPal Emulator cannot advance it.",
+      };
+    }
+    at = next;
+  }
+  if (count > MAX_ADVANCE_CYCLES) {
+    return {
+      error: `Advancing to ${target} would bill ${count} cycles, more than the ${MAX_ADVANCE_CYCLES} one advance can bill. Choose an earlier date.`,
+    };
+  }
+  return { cycles, trial: trialEnd !== null };
+}
+
+/**
+ * Time-travel a subscription's billing to the end of `targetDate`
+ * (yyyy-mm-dd, UTC): every cycle due on or before it bills IN ORDER, one
+ * PAYMENT.SALE.COMPLETED each, each sale with its own id and dated the cycle
+ * it pays for, exactly the stream a handler sees over those months. A trial
+ * that ends by then converts first, on its own end date.
+ *
+ * No clock moves: every date involved comes from the subscription's stored
+ * next billing date (or trial end), so two subscriptions advanced to
+ * different dates never disagree about what "now" is. Sandbox has no
+ * equivalent; there a renewal happens on the real calendar.
+ */
+export async function advanceSubscriptionTo(
   subscriptionId: string,
-  cycles: number,
+  targetDate: string,
 ): Promise<SubscriberActionResult> {
   await assertLocalRequest(SURFACE);
-  const frozen = refuseInSnapshot("Advancing billing cycles");
+  const frozen = refuseInSnapshot("Advancing a subscription's billing");
   if (frozen) return frozen;
   const checked = await requireOfflineSubscriber(
     subscriptionId,
@@ -441,32 +590,47 @@ export async function advanceCycles(
   const { price } = sub;
   if (!price) return fail(PRICE_UNKNOWN);
 
-  if (sub.trialEndsAt) {
+  // A date the calendar has: 2027-02-30 matches the pattern, and Date would
+  // quietly roll it into March.
+  const targetStart = CALENDAR_DATE.test(targetDate)
+    ? Date.parse(`${targetDate}T00:00:00Z`)
+    : NaN;
+  if (Number.isNaN(targetStart) || utcDay(targetStart) !== targetDate) {
     return fail(
-      "This subscription is still in its trial: nothing bills until it ends. Use End trial first.",
+      "That is not a calendar date. Choose the date to advance billing to as YYYY-MM-DD.",
     );
   }
-  const count = Math.floor(cycles);
-  if (!Number.isFinite(count) || count < 1 || count > 12) {
-    return fail("Cycles must be between 1 and 12.");
-  }
+  const targetEnd = targetStart + 86_400_000 - 1;
 
   try {
-    let from = sub.nextBillingDate;
-    for (let i = 0; i < count; i++) {
-      from = await renewOnce(sub, price, from);
+    const plan = await planIntervalOf(sub.planId);
+    const schedule = advanceSchedule(sub, plan, targetDate, targetEnd);
+    if ("error" in schedule) return fail(schedule.error);
+
+    let nextBillingDate = sub.nextBillingDate;
+    for (const [i, at] of schedule.cycles.entries()) {
+      nextBillingDate = await renewOnce(
+        sub,
+        price,
+        new Date(at).toISOString(),
+        plan,
+        i === 0 && schedule.trial,
+      );
     }
     refreshDashboard();
-    // One event name for `count` deliveries — the caller knows how many
-    // cycles it asked for and says so.
+    const last = schedule.cycles[schedule.cycles.length - 1];
+    // One event name for every delivery: the count and the last date say
+    // how many fired and how far billing now runs.
     return {
       success: true,
       firedEvent: WEBHOOK_EVENTS.SALE_COMPLETED,
-      nextBillingDate: from,
+      nextBillingDate,
+      cyclesBilled: schedule.cycles.length,
+      ...(last === undefined ? {} : { billedThrough: utcDay(last) }),
       ...FEED_LINK,
     };
   } catch (err) {
-    return failThrown("advance that subscription's billing cycles", err);
+    return failThrown("advance that subscription's billing", err);
   }
 }
 
@@ -496,20 +660,13 @@ export async function endTrialNow(
   }
 
   try {
-    const nextBilling = await advanceByPlanInterval(sub.planId, nowIso());
-    await updateSubscriberStatus(sub.id, "ACTIVE", nextBilling);
-    await setSubscriberTrialEnd(sub.id, null);
-
-    await emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
-      id: sub.id,
-      type: "subscription",
-      ...sub.price,
-      customer: sub.email,
-      planId: sub.planId,
-      planName: sub.planName,
-      saleSequence: await nextSaleSequence(sub.id),
-    });
-
+    const nextBilling = await renewOnce(
+      sub,
+      sub.price,
+      nowIso(),
+      await planIntervalOf(sub.planId),
+      true,
+    );
     refreshDashboard();
     return {
       success: true,

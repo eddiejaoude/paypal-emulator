@@ -44,11 +44,15 @@ import {
   FAULT_CASES,
   type EventVerification,
   type FaultCase,
+  type ForwardAttemptResponse,
 } from "@/lib/webhook-policy";
 
 import { PAYPAL_AUTH_ALGO, signCertDelivery } from "@/lib/emulator/signature";
 import { certificateUrl, EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
-import { getPaymentSource } from "@/lib/emulator/payment-source";
+import {
+  getPaymentSource,
+  paymentSourceWire,
+} from "@/lib/emulator/payment-source";
 import { getForwardUrl } from "@/lib/env";
 import { isDocumentedSubscriptionStatus } from "@/lib/subscription-status";
 import {
@@ -77,6 +81,8 @@ import {
   saleRefundIdFor,
   vaultCustomerIdFor,
   vaultTokenWireInput,
+  type CaptureStatus,
+  type CaptureView,
   type WebhookEnvelope,
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
@@ -177,6 +183,15 @@ export interface EmulatorResource {
    * first payment — so a simulated sale still names a plausible cycle.
    */
   saleSequence?: number;
+  /**
+   * When a subscription sale billed (RFC-3339), for PAYMENT.SALE.COMPLETED:
+   * the sale's `create_time`. A renewal is dated the cycle it pays for, so a
+   * run of cycles advanced in one click still lands in the transaction
+   * windows they billed in. Defaults to now. The delivery itself (its
+   * envelope `create_time`, `transmission_time`, received time) stays on the
+   * real clock: that records when the emulator sent it.
+   */
+  saleTime?: string;
   /**
    * The sale a refund or reversal is against, for PAYMENT.SALE.REFUNDED and
    * PAYMENT.SALE.REVERSED. It is the only id those resources carry, exactly
@@ -295,6 +310,46 @@ export function buildResourcePayload(
         currency,
         payerEmail: customer,
         createTime: now,
+      }),
+    };
+  }
+
+  // ── Checkout order completed ─────────────────────────────────────────────
+  // The order a capture completed, shaped like the Orders v2 order read:
+  // `id` is the order, it states its intent and amount, and its purchase
+  // unit carries the capture the PAYMENT.CAPTURE.COMPLETED sent with it
+  // reports (eventCapture, so the two cannot disagree on its id, amount or
+  // final_capture). A card order names no `payer` and carries its
+  // `payment_source`, as the capture response and the read do
+  // (lib/emulator/handlers/orders.ts, payerEmailOf). PayPal publishes no
+  // sample for this event; the trigger is "A checkout order is processed."
+  // https://developer.paypal.com/api/rest/webhooks/event-names/#orders-v2
+  // Shape: https://developer.paypal.com/docs/api/orders/v2/#orders_get
+  if (eventType === WEBHOOK_EVENTS.ORDER_COMPLETED) {
+    const source = getPaymentSource(id);
+    return {
+      resourceType: "checkout-order",
+      payload: buildOrder({
+        id,
+        status: "COMPLETED",
+        intent: resource?.intent ?? "CAPTURE",
+        amount,
+        currency,
+        ...(source?.type === "CARD" ? {} : { payerEmail: customer }),
+        ...(source ? { paymentSource: paymentSourceWire(source) } : {}),
+        createTime: now,
+        updateTime: now,
+        captures: [
+          eventCapture({
+            orderId: id,
+            status: "COMPLETED",
+            amount,
+            currency,
+            createTime: now,
+            view: "order",
+            resource,
+          }),
+        ],
       }),
     };
   }
@@ -482,7 +537,7 @@ export function buildResourcePayload(
         ...(isSubscription
           ? { billingAgreementId: id }
           : { parentPayment: id }),
-        createTime: now,
+        createTime: resource?.saleTime ?? now,
       }),
     };
   }
@@ -552,34 +607,65 @@ export function buildResourcePayload(
   // capture of an AUTHORIZE order names its authorization, as its read does
   // (captureFor in lib/emulator/handlers/payment-objects.ts).
   const isPending = eventType === WEBHOOK_EVENTS.CAPTURE_PENDING;
-  const captureId = resource?.captureId ?? captureIdFor(id);
 
   return {
     resourceType: "capture",
-    payload: buildCapture({
-      captureId,
+    payload: eventCapture({
       orderId: id,
-      ...(resource?.intent === "AUTHORIZE"
-        ? { authorizationId: authorizationIdFor(id) }
-        : {}),
       status:
         eventType.includes("DECLINED") || eventType.includes("DENIED")
           ? "DECLINED"
           : isPending
             ? "PENDING"
             : "COMPLETED",
-      ...(isPending ? { statusReason: "ECHECK" } : {}),
-      // A card capture is NOT_ELIGIBLE on every surface (buildCapture in
-      // lib/emulator/wire.ts says which card fields the event carries).
-      ...(getPaymentSource(id)?.card ? { fundedByCard: true } : {}),
-      ...(resource?.finalCapture !== undefined
-        ? { finalCapture: resource.finalCapture }
-        : {}),
       amount,
       currency,
       createTime: now,
+      view: "payments",
+      resource,
     }),
   };
+}
+
+/**
+ * The capture an event reports: the whole resource of a PAYMENT.CAPTURE.*
+ * event (`view: "payments"`), and the one inside the order a
+ * CHECKOUT.ORDER.COMPLETED carries (`view: "order"`, the Orders v2 nesting,
+ * which has no `supplementary_data`; see CaptureView). One builder for both,
+ * so the two events sent for one capture name the same id, amount and
+ * `final_capture`. A capture of an AUTHORIZE order names its authorization,
+ * which its `up` link then points at, as its read does (#916).
+ */
+function eventCapture(input: {
+  orderId: string;
+  status: CaptureStatus;
+  amount: number;
+  currency: string;
+  createTime: string;
+  view: CaptureView;
+  resource: EmulatorResource | undefined;
+}): Record<string, unknown> {
+  const { orderId, status, amount, currency, createTime, view, resource } =
+    input;
+  return buildCapture({
+    captureId: resource?.captureId ?? captureIdFor(orderId),
+    orderId,
+    status,
+    view,
+    ...(status === "PENDING" ? { statusReason: "ECHECK" } : {}),
+    ...(resource?.intent === "AUTHORIZE"
+      ? { authorizationId: authorizationIdFor(orderId) }
+      : {}),
+    // A card capture is NOT_ELIGIBLE on every surface (buildCapture in
+    // lib/emulator/wire.ts says which card fields the event carries).
+    ...(getPaymentSource(orderId)?.card ? { fundedByCard: true } : {}),
+    ...(resource?.finalCapture !== undefined
+      ? { finalCapture: resource.finalCapture }
+      : {}),
+    amount,
+    currency,
+    createTime,
+  });
 }
 
 /**
@@ -791,6 +877,12 @@ export interface DeliveryOutcome {
   error?: string;
   eventId: string;
   targetUrl: string;
+  /**
+   * What the handler answered (#1220), as the attempt stored it: absent when
+   * no answer arrived. Connect's "Fire at my handler" shows it beside the
+   * status (#1248), so the developer reads it without opening the drawer.
+   */
+  response?: ForwardAttemptResponse;
 }
 
 /**
@@ -919,6 +1011,7 @@ async function deliverOnce(
     error: result.attempt.error,
     eventId: envelope.id,
     targetUrl: forwardUrl,
+    ...(result.attempt.response ? { response: result.attempt.response } : {}),
   };
 }
 
@@ -1232,15 +1325,72 @@ export function fireWebhook(
   eventType: string,
   resource: EmulatorResource,
 ): void {
-  emitWebhook(eventType, resource).catch((error: unknown) => {
-    // Fire-and-forget keeps the API answer independent of the delivery, but
-    // a delivery that never happened still says so in the server log. The
-    // envelope (and so its id) may not exist yet; the resource id says which
-    // change it was for. Ids only, never the body (#869).
-    console.warn(
-      "[paypal-emulator] emulated webhook could not be fired",
-      { eventType, resourceId: resource.id },
-      error,
-    );
-  });
+  emitWebhook(eventType, resource).catch((error: unknown) =>
+    warnUnfired(eventType, resource, error),
+  );
+}
+
+/** One event of a fireWebhooks chain. */
+export interface WebhookStep {
+  eventType: string;
+  resource: EmulatorResource;
+}
+
+/**
+ * What an Orders v2 capture that completes sends, in order: the capture's
+ * PAYMENT.CAPTURE.COMPLETED, then the order's CHECKOUT.ORDER.COMPLETED. The
+ * one rule the capture call, the create-call charge and the eCheck Settle
+ * share. An authorization's capture (Payments v2) sends the first alone:
+ * it can be captured in parts, and the order-level event is the Orders
+ * API's (https://developer.paypal.com/api/rest/webhooks/event-names/#orders-v2).
+ */
+export function orderCompletedWebhooks(
+  resource: EmulatorResource,
+): WebhookStep[] {
+  return [
+    { eventType: WEBHOOK_EVENTS.CAPTURE_COMPLETED, resource },
+    { eventType: WEBHOOK_EVENTS.ORDER_COMPLETED, resource },
+  ];
+}
+
+/**
+ * Fire several webhooks for one emulator-side change, in order: each is
+ * recorded (and delivered, with a forward target) before the next starts.
+ * Two fireWebhook calls race, so a capture's PAYMENT.CAPTURE.COMPLETED and
+ * CHECKOUT.ORDER.COMPLETED would reach the feed and the forward target in
+ * either order; this chain fixes it. Fire-and-forget like fireWebhook: the
+ * API response still returns first.
+ *
+ * The chain fixes the order and nothing else: a step that throws is logged
+ * by ids and the next step still fires, because PayPal's events are
+ * independent notifications and one that never arrives does not suppress
+ * another. The Test Lab's out-of-order delivery mode (lib/forward.ts) stays
+ * the way to exercise the reverse order.
+ */
+export function fireWebhooks(steps: readonly WebhookStep[]): void {
+  void (async () => {
+    for (const { eventType, resource } of steps) {
+      try {
+        await emitWebhook(eventType, resource);
+      } catch (error) {
+        warnUnfired(eventType, resource, error);
+      }
+    }
+  })();
+}
+
+function warnUnfired(
+  eventType: string,
+  resource: EmulatorResource,
+  error: unknown,
+): void {
+  // Fire-and-forget keeps the API answer independent of the delivery, but
+  // a delivery that never happened still says so in the server log. The
+  // envelope (and so its id) may not exist yet; the resource id says which
+  // change it was for. Ids only, never the body (#869).
+  console.warn(
+    "[paypal-emulator] emulated webhook could not be fired",
+    { eventType, resourceId: resource.id },
+    error,
+  );
 }

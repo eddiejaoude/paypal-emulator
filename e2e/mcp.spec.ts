@@ -1,8 +1,9 @@
 import { test, expect } from "./support/coverage-fixture";
 import type { APIRequestContext, Page } from "@playwright/test";
-import type { DashboardStats, HealthCheck, WebhookEvent } from "@/types";
+import type { DashboardStats, HealthCheck } from "@/types";
 import { OFFLINE_PIN_HINT } from "@/lib/mode-copy";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 import pkg from "@/package.json";
 
 /**
@@ -77,19 +78,6 @@ async function callTool<T>(
   const [content] = body.result.content;
   if (!content) throw new Error(`${name} answered with no content block`);
   return JSON.parse(content.text) as T;
-}
-
-/**
- * The seeded delivery with this id, or a failure that names it. A lookup
- * that throws rather than `?.` on every line: a missing row has to fail
- * here, not pass every assertion below it vacuously.
- */
-function seededDelivery(events: WebhookEvent[], id: string): WebhookEvent {
-  const row = events.find((e) => e.id === id);
-  if (!row) {
-    throw new Error(`seeded delivery ${id} is not in list_webhook_events`);
-  }
-  return row;
 }
 
 test.afterEach(async ({ page, request }) => {
@@ -340,49 +328,123 @@ test.describe("MCP endpoint", () => {
     // only a running server proves: the tool really hands an agent one row
     // per currency.
 
-    // list_webhook_events rather than list_webhook_endpoints: the endpoints
-    // tool hands back the registry PayPal Emulator already stores, while this one is
-    // the only read that DERIVES a delivery status from three independent
-    // stored facts (forwarded, attempts, block reason) and attaches the body
-    // the handler was actually sent. That derivation is what an agent quotes
-    // when it is asked why a handler never ran.
-    // limit 200 is the tool's max: earlier specs in this project deliver
-    // their own events to this shared database, and the seeded rows are the
-    // oldest of the newest-first list.
-    const events = await callTool<WebhookEvent[]>(
+    // What list_webhook_events tells an agent about the seeded deliveries'
+    // outcomes (DELIVERED with no retry, a handler 500 as FAILED with no
+    // block reason, 503 then 200 as one retry) is held at the tool boundary
+    // in tests/unit/mcp-tool-contracts.test.ts, on a data dir no other spec
+    // writes to (#1267): this shared database's newer deliveries push the
+    // seeded rows (the oldest) off the tool's newest-200 page. The running
+    // server's half is the same outcomes read by id from the Webhooks
+    // page's drawer: forwarded and answered 2xx once; refused by the handler
+    // with a 500; 503 then 200, two attempts.
+    for (const [id, attempts] of [
+      [SAMPLE_EVENTS.captureCompleted, ["HTTP 200"]],
+      [SAMPLE_EVENTS.captureDenied, ["HTTP 500"]],
+      [SAMPLE_EVENTS.subscriptionCancelled, ["HTTP 503", "HTTP 200"]],
+    ] as const) {
+      await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
+      const drawer = page.getByRole("dialog");
+      await expect(drawer).toContainText(id);
+      await expect(drawer).toContainText(
+        `Delivery attempts (${attempts.length})`,
+      );
+      for (const status of attempts) {
+        await expect(drawer.getByText(status, { exact: true })).toHaveCount(
+          attempts.filter((s) => s === status).length,
+        );
+      }
+    }
+  });
+
+  test("an MCP tool's write is listed on API Requests as sent by an MCP tool (#1239)", async ({
+    page,
+    request,
+  }) => {
+    await enableMcp(page);
+    const created = await callTool<{ meta: { orderId: string } }>(
       request,
-      "list_webhook_events",
-      { limit: 200 },
+      "create_order",
+      { amount: "73.19" },
     );
+    const orderId = created.meta.orderId;
 
-    // Forwarded, handler answered 2xx, one attempt: DELIVERED, no retry.
-    const delivered = seededDelivery(events, SAMPLE_EVENTS.captureCompleted);
-    expect(delivered.status).toBe("DELIVERED");
-    expect(delivered.retries).toBe(0);
+    // The order's own create, found by the id its answer carries: the MCP
+    // tool sends no HTTP through the proxy, so this row exists only because
+    // the call was recorded where PayPal Emulator sent it. Reduced motion,
+    // so the trace panel is audited at rest rather than mid-fade (its enter
+    // transition is motion-safe gated, requests-client.tsx), as a11y.spec.ts
+    // audits an open row.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/dashboard/requests?q=${encodeURIComponent(orderId)}`);
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders" })
+      .filter({ hasText: "POST" })
+      .first();
+    await expect(row.getByText("201", { exact: true })).toBeVisible();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    await expect(
+      page.getByText(
+        "Sent by PayPal Emulator (MCP tool), not by your app, so Health and the Overview's first session card do not count it.",
+      ),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with an MCP tool's row expanded",
+    );
+  });
 
-    // Forwarded and refused by the handler (500) is FAILED, not BLOCKED:
-    // PayPal Emulator did relay it, so blockReason stays null. Reporting a handler's
-    // own 500 as "PayPal Emulator refused to forward this" sends the developer to the
-    // wrong end of the wire.
-    const failed = seededDelivery(events, SAMPLE_EVENTS.captureDenied);
-    expect(failed.status).toBe("FAILED");
-    expect(failed.blockReason).toBeNull();
+  test("an agent creates, approves and captures an order with no browser, told how by initialize (#1185)", async ({
+    page,
+    request,
+  }) => {
+    await enableMcp(page);
 
-    // 503 then 200: the outcome is the LAST attempt's, and `retries` counts
-    // retries rather than attempts, so two attempts is one retry.
-    const retried = seededDelivery(events, SAMPLE_EVENTS.subscriptionCancelled);
-    expect(retried.status).toBe("DELIVERED");
-    expect(retried.retries).toBe(1);
-    expect(retried.attempts.map((a) => a.httpStatus)).toEqual([503, 200]);
+    // What the agent is told on connecting: the order of operations and
+    // where to point the app under test.
+    const init = await rpc(request, "initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "e2e", version: "0" },
+    });
+    const { instructions } = (await init.json()).result as {
+      instructions: string;
+    };
+    expect(instructions).toContain("Call get_status first");
+    expect(instructions).toMatch(/PAYPAL_API_BASE=http:\/\/\S+\/api\/paypal/);
+    expect(instructions).toContain("approve_order");
+    expect(instructions).toContain("/docs/mcp");
 
-    // The other states stay independent of that outcome: a seeded delivery
-    // is paypal-emulator-signed and never reported as PayPal-verified, it was applied
-    // to PayPal Emulator's own tables, and it carries its OWN body — the envelope ids
-    // match the row, which is what a positional body lookup would break.
-    expect(delivered.verification).toBe("paypal-emulator-signed");
-    expect(delivered.processed).toBe(true);
-    expect(delivered.payload.id).toBe(SAMPLE_EVENTS.captureCompleted);
-    expect(delivered.payload.event_type).toBe(delivered.type);
+    const created = await callTool<{ meta: { orderId: string } }>(
+      request,
+      "create_order",
+      { amount: "24.00" },
+    );
+    const orderId = created.meta.orderId;
+
+    // A buyer has not approved it yet, so the cancel leg is open: nothing
+    // changes, and there is no cancel_url to send the buyer to.
+    const cancelled = await callTool<{ changed: boolean; cancelUrl: unknown }>(
+      request,
+      "cancel_approval",
+      { token: orderId },
+    );
+    expect(cancelled).toMatchObject({ changed: false, cancelUrl: null });
+
+    const approved = await callTool<{ message: string; returnUrl: unknown }>(
+      request,
+      "approve_order",
+      { orderId },
+    );
+    expect(approved.message).toContain(`order ${orderId} is APPROVED`);
+    expect(approved.returnUrl).toBeNull();
+
+    const captured = await callTool<{ responseBody: { status: string } }>(
+      request,
+      "capture_order",
+      { orderId },
+    );
+    expect(captured.responseBody.status).toBe("COMPLETED");
   });
 
   test.describe("under prefers-reduced-motion", () => {

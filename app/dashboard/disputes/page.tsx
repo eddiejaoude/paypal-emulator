@@ -6,6 +6,9 @@ import { disputeStateFor } from "@/lib/emulator/wire";
 import { fmtCurrency, fmtDateTimeMedium } from "@/lib/format";
 import { DisputeActions } from "@/components/dashboard/dispute-actions";
 import { SimulateDisputeForm } from "@/components/dashboard/simulate-dispute";
+import { ClickableTr } from "@/components/ui/clickable-tr";
+import { RovingRowsProvider } from "@/components/ui/roving-rows";
+import { RowActionCell } from "@/components/ui/row-action-cell";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
 import { Explanation } from "@/components/ui/explanation";
@@ -212,57 +215,72 @@ export default async function DisputesPage({
                   }
                 />
               )}
-              {disputes.map((dispute) => (
-                <tr
-                  key={dispute.id}
-                  id={dispute.id}
-                  className="transition-colors hover:bg-zinc-800/40"
-                >
-                  <td className="px-5 py-4">
-                    <span className="font-mono text-xs font-medium text-zinc-300">
-                      {dispute.id}
-                    </span>
-                    <p className="mt-0.5 text-[11px] text-zinc-400">
-                      {dispute.customer}
-                    </p>
-                  </td>
-                  <td className="px-5 py-4">
-                    <Link
-                      href={`/dashboard/payments/${encodeURIComponent(dispute.orderId)}`}
-                      className="font-mono text-xs text-zinc-400 transition-colors hover:text-blue-400"
-                    >
-                      {dispute.transactionId}
-                    </Link>
-                  </td>
-                  <td className="px-5 py-4 text-xs text-zinc-400">
-                    {REASON_LABELS[dispute.reason]}
-                  </td>
-                  <MoneyCell>
-                    {fmtCurrency(dispute.amount, dispute.currency)}
-                  </MoneyCell>
-                  <td className="px-5 py-4">
-                    <StageChip stage={dispute.lifeCycleStage} />
-                  </td>
-                  <td className="px-5 py-4">
-                    <StatusChip dispute={dispute} />
-                  </td>
-                  <td className="px-5 py-4 text-xs text-zinc-400">
-                    {fmtDateTimeMedium(dispute.updatedAt)}
-                  </td>
-                  <td className="px-5 py-4">
-                    <DisputeActions
-                      disputeId={dispute.id}
-                      resolved={dispute.status === "RESOLVED"}
-                      stage={dispute.lifeCycleStage}
-                      awaitingSeller={
-                        dispute.status === "WAITING_FOR_SELLER_RESPONSE"
-                      }
-                      offerPending={pendingOffers[dispute.id] === true}
-                      amount={dispute.amount}
-                    />
-                  </td>
-                </tr>
-              ))}
+              {/* A row opens the disputed payment until a dispute has a
+                  page of its own (#1218); its action buttons stay its own
+                  (components/ui/roving-rows.tsx). */}
+              <RovingRowsProvider count={disputes.length}>
+                {disputes.map((dispute, index) => (
+                  <ClickableTr
+                    key={dispute.id}
+                    id={dispute.id}
+                    index={index}
+                    href={`/dashboard/payments/${encodeURIComponent(dispute.orderId)}`}
+                    label={`Open the payment disputed in ${dispute.id}`}
+                    className="transition-colors hover:bg-zinc-800/40"
+                  >
+                    <td className="px-5 py-4">
+                      <span className="font-mono text-xs font-medium text-zinc-300">
+                        {dispute.id}
+                      </span>
+                      <p className="mt-0.5 text-[11px] text-zinc-400">
+                        {dispute.customer}
+                      </p>
+                    </td>
+                    <td className="px-5 py-4">
+                      <Link
+                        href={`/dashboard/payments/${encodeURIComponent(dispute.orderId)}`}
+                        className="font-mono text-xs text-zinc-400 transition-colors hover:text-blue-400"
+                      >
+                        {dispute.transactionId}
+                      </Link>
+                    </td>
+                    <td className="px-5 py-4 text-xs text-zinc-400">
+                      {REASON_LABELS[dispute.reason]}
+                    </td>
+                    <MoneyCell>
+                      {fmtCurrency(dispute.amount, dispute.currency)}
+                    </MoneyCell>
+                    <td className="px-5 py-4">
+                      <StageChip stage={dispute.lifeCycleStage} />
+                    </td>
+                    <td className="px-5 py-4">
+                      <StatusChip dispute={dispute} />
+                    </td>
+                    <td className="px-5 py-4 text-xs text-zinc-400">
+                      {fmtDateTimeMedium(dispute.updatedAt)}
+                    </td>
+                    <td className="px-5 py-4">
+                      {/* The whole cell is the cell's (#346): a confirm
+                          question and the text around the Offer and Evidence
+                          inputs are not controls, so without this a click on
+                          them opened the payment and dropped the form.
+                          `contents` keeps DisputeActions' own layout. */}
+                      <RowActionCell className="contents">
+                        <DisputeActions
+                          disputeId={dispute.id}
+                          resolved={dispute.status === "RESOLVED"}
+                          stage={dispute.lifeCycleStage}
+                          awaitingSeller={
+                            dispute.status === "WAITING_FOR_SELLER_RESPONSE"
+                          }
+                          offerPending={pendingOffers[dispute.id] === true}
+                          amount={dispute.amount}
+                        />
+                      </RowActionCell>
+                    </td>
+                  </ClickableTr>
+                ))}
+              </RovingRowsProvider>
             </tbody>
           </table>
         </div>

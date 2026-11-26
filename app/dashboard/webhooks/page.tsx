@@ -88,8 +88,17 @@ export default async function WebhooksPage({
     to?: string;
   }>;
 }) {
-  // ?event=<id> deep-links straight into the payload drawer (used by Cmd+K
-  // search results). Reading searchParams also keeps this page dynamic.
+  // `?event=<id>` (the open drawer) is the client's to read: WebhooksClient
+  // takes it from useSearchParams so opening, closing and Back keep it in
+  // step (#1261). Reading searchParams here keeps this page dynamic, and on
+  // a dynamic route useSearchParams answers during the server render
+  // (node_modules/next/dist/docs, use-search-params.md, "Dynamic Rendering"),
+  // so a deep link paints with its drawer open. No Suspense boundary around
+  // the client: a "Loading" fallback was seen streaming in place of that
+  // first paint, and nothing here is prerendered for a boundary to protect.
+  // The page reads `?event=` too, for one thing only: the deep-linked
+  // event's content, so that open drawer paints it rather than a loading
+  // state (#923).
   const {
     event: rawEvent,
     page: pageParam,
@@ -180,7 +189,8 @@ export default async function WebhooksPage({
         blocked,
         heldForVerification,
         acceptanceRate: health.rate,
-        acceptanceOf: health.attempted,
+        acceptanceOf: health.answered,
+        acceptanceNoAnswer: health.noAnswer,
         seededSamples: health.skippedSeeded,
       }}
       overrideActive={override}

@@ -117,33 +117,6 @@ export function parseBody(rawText: string): unknown {
 }
 
 /**
- * PayPal's correlation id for one response — the value a support ticket (or
- * an emulator bug report) has to quote.
- *
- * Two places carry it and neither is reliable alone: the `paypal-debug-id`
- * response header (the name lib/paypal-http.ts reads) is present on sandbox
- * responses but not on the emulator's, and the `debug_id` field is present on
- * an error envelope but not on a success. Header first, because on a sandbox
- * error the two agree and the header is the one PayPal's own support tooling
- * indexes.
- */
-export function extractDebugId(
-  headers: Headers | Record<string, string>,
-  body: unknown,
-): string | null {
-  const header =
-    headers instanceof Headers
-      ? headers.get("paypal-debug-id")
-      : (headers["paypal-debug-id"] ?? null);
-  if (header !== null && header !== "") return header;
-  if (typeof body === "object" && body !== null && "debug_id" in body) {
-    const id: unknown = body.debug_id;
-    if (typeof id === "string" && id !== "") return id;
-  }
-  return null;
-}
-
-/**
  * `GET /v2/checkout/orders/ORD-1 [sandbox] debug id 8a4f…` — the prefix every
  * assertion failure and every drift line starts with, so a message names the
  * call and the surface without the reader guessing.

@@ -1,10 +1,17 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { authed, MOCK } from "./support/api";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
+import { focusByTab } from "./support/focus";
 import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
 import { settingsUrl } from "./support/settings";
-import { SAMPLE_EMAILS } from "@/lib/sample-ids";
+import {
+  MOCK_EVENT_ID_PREFIX,
+  SAMPLE_EMAILS,
+  SAMPLE_ORDERS,
+} from "@/lib/sample-ids";
 import {
   FORWARD_TARGET_ENV_LOCKED,
   shadowedTargetNotice,
@@ -28,6 +35,9 @@ import { at } from "@/tests/support/at";
  * @action resetAllData
  * @action updateSyncDays
  * @action loadMockData
+ * @action sandboxFireMockWebhook
+ * @route /api/paypal-emulator/webhooks
+ * @route /api/paypal-emulator/webhooks/fire
  */
 
 /** This server's data dir — its own, which is why it may delete everything. */
@@ -132,6 +142,112 @@ test.describe("Forward target that is configured but down", () => {
       );
     }
   });
+
+  // #1181: the newcomer who fires a webhook before their app is running. The
+  // forward gets no answer at all, and no surface may blame the handler for
+  // it or print a status nobody sent. Before the Reset cases below, which
+  // delete the delivery this case reads.
+  test("a delivery nothing answered reads as no answer, never as a rejection or HTTP 0", async ({
+    page,
+  }) => {
+    // A real POST to the dead forward target (a WH-MOCK-* delivery counts).
+    await page.goto("/dashboard/sandbox?tab=webhooks");
+    await page
+      .getByLabel("Event type")
+      .selectOption("PAYMENT.CAPTURE.COMPLETED");
+    await page.getByRole("button", { name: "Send mock event" }).click();
+    await expect(
+      page.getByText(/Your app did not answer that delivery\./),
+    ).toBeVisible({ timeout: 30_000 });
+
+    // Health warns, names the target, and never says "rejected".
+    await page.goto("/dashboard/health");
+    const deliveries = page.locator("div.rounded-lg.border").filter({
+      has: page.getByText("Recent webhook deliveries", { exact: true }),
+    });
+    await expect(deliveries).toContainText(
+      `got no answer from 127.0.0.1:${DEAD_FORWARD_PORT}`,
+    );
+    await expect(deliveries).not.toContainText("rejected by your handler");
+    await expect(deliveries).toContainText("Warning");
+    await expect(deliveries).not.toContainText("Fail");
+    await expect(
+      deliveries.getByRole("link", { name: "Check the forward target" }),
+    ).toHaveAttribute(
+      "href",
+      "/dashboard/settings?tab=webhooks#forward-target",
+    );
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/health with a delivery nothing answered",
+    );
+
+    // The Overview headline says "No answer", not 0%, and the first-session
+    // row stays to do: a target is set, and nothing has accepted a delivery.
+    await page.goto("/dashboard");
+    const acceptance = page.getByTestId("stat-card").filter({
+      has: page.getByText("Handler Acceptance"),
+    });
+    await expect(acceptance).toContainText("No answer");
+    await expect(acceptance).toContainText(
+      /Last \d+ real deliver(y|ies) got no answer/,
+    );
+    await expect(acceptance).not.toContainText("%");
+    const forward = page.locator(
+      '[data-testid="first-session-step"][data-step="forward"]',
+    );
+    await expect(forward).toHaveAttribute("data-done", "false");
+    await expect(forward.getByRole("link")).toHaveAccessibleName(
+      "To do: Forward webhooks to your handler",
+    );
+    await expect(forward.getByRole("link")).toHaveAccessibleDescription(
+      "A forward target is set. This ticks when your handler answers 2xx to a delivery: send one from the Test Lab.",
+    );
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard with a delivery nothing answered",
+    );
+
+    // The feed's rate line is the same no-answer state, and the drawer,
+    // opened from the keyboard, reads "No response" beside the transport
+    // error rather than "HTTP 0".
+    await page.goto("/dashboard/webhooks");
+    await expect(
+      page.getByText(
+        /^No answer · last \d+ real deliver(y|ies) got no answer$/,
+      ),
+    ).toBeVisible();
+    const row = page.getByRole("row", { name: /event WH-MOCK-/ }).first();
+    await focusByTab(page, row);
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    const noResponse = dialog.getByText("No response", { exact: true });
+    await expect(noResponse).toBeVisible();
+    // The transport's own words stay under it (undici reports a refused
+    // connection as "fetch failed").
+    await expect(
+      dialog.getByText("fetch failed", { exact: true }),
+    ).toBeVisible();
+    await expect(dialog).not.toContainText("HTTP 0");
+    // The drawer is a modal, so Tab cycles inside it: the retry, the control
+    // a developer uses once their app is running, is one of its stops.
+    await focusByTab(
+      page,
+      dialog.getByRole("button", { name: /^Retry forward/ }),
+    );
+    // The attempt row fades in on arrival (attempt-timeline.tsx): audited at
+    // rest, not half way through the fade.
+    await expect(
+      noResponse.locator(
+        "xpath=ancestor::div[contains(@class,'items-start')][1]",
+      ),
+    ).toHaveCSS("opacity", "1");
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/webhooks with the no-answer delivery's drawer open",
+    );
+  });
 });
 
 test.describe("Sync window", () => {
@@ -190,15 +306,32 @@ test.describe("Reset all data", () => {
     await page.getByRole("button", { name: "Reset all data" }).click();
     // The confirm names the environment whose file is about to be deleted.
     await expect(
-      page.getByRole("alert").filter({ hasText: /permanently delete/ }),
+      page.getByRole("alert").filter({ hasText: /This will delete the/ }),
     ).toContainText("offline environment's data");
     await page
       .getByRole("button", { name: "Yes, delete offline data" })
       .click();
 
-    await expect(page.getByText("Offline data cleared.")).toBeVisible({
-      timeout: 30_000,
-    });
+    const done = page
+      .getByRole("status")
+      .filter({ hasText: "Offline data cleared." });
+    await expect(done).toBeVisible({ timeout: 30_000 });
+
+    // The panel names the copy the reset saved first (#1258), and the copy
+    // is really there, beside the database it was taken from. `-<n>` appears
+    // only when the clock repeats a stamp (the frozen evidence clock).
+    const backup = /offline\.db\.\d{8}T\d{6}\.\d{3}Z(?:-\d+)?\.bak/.exec(
+      (await done.textContent()) ?? "",
+    )?.[0];
+    expect(backup, "the done panel names a .bak file").toBeDefined();
+    expect(existsSync(`${DATA_DIR}/${backup}`)).toBe(true);
+    // It stays until dismissed, and the keyboard lands on the dismissal.
+    const dismiss = done.getByRole("button", { name: "Dismiss" });
+    await expect(dismiss).toBeFocused();
+    await dismiss.click();
+    await expect(
+      page.getByRole("button", { name: "Reset all data" }),
+    ).toBeVisible();
 
     // The stored delivery is gone — this is the claim the danger zone makes.
     await page.goto("/dashboard/webhooks");
@@ -242,7 +375,7 @@ test.describe("Reset all data", () => {
 
     const confirm = page
       .getByRole("alert")
-      .filter({ hasText: /permanently delete/ });
+      .filter({ hasText: /This will delete the/ });
     await expect(confirm).toContainText("live.db");
     await expect(confirm).not.toContainText("other environments");
     // The refusal is stated before the click, not discovered after it.
@@ -261,6 +394,140 @@ test.describe("Reset all data", () => {
     expect(existsSync(`${live}-wal`)).toBe(false);
     // And the one it would have had to guess about is exactly where it was.
     expect(existsSync(unattributed)).toBe(true);
+  });
+
+  test("the confirm stays accessible and wraps at 320 pixels", async ({
+    page,
+  }) => {
+    // The strip now lists eleven categories, four kept things and the backup
+    // rule, so it has to wrap on the narrowest phone width (#1258).
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto(settingsUrl("maintenance"));
+    await page.getByRole("button", { name: "Reset all data" }).click();
+
+    const strip = page
+      .getByRole("alert")
+      .filter({ hasText: /This will delete the/ });
+    await expect(strip).toContainText("health history");
+    await expect(strip).toContainText("keeps the two newest copies");
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "Settings, Maintenance with the reset confirm open",
+    );
+    const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(innerWidth);
+
+    // Cancel: this test only reads the strip.
+    await page.getByRole("button", { name: "Cancel" }).click();
+  });
+});
+
+/**
+ * The control routes over real HTTP (#1258): the verbs Next.js answers for
+ * them, and a `seed=none` reset that a dashboard render does not undo. The
+ * store-level cases are in tests/unit/reset-route.test.ts.
+ */
+test.describe("Control API", () => {
+  test("a seed=none reset survives a dashboard render, and a plain reset seeds again", async ({
+    page,
+  }) => {
+    expect(
+      (await page.request.get("/api/paypal-emulator/reset")).status(),
+    ).toBe(405);
+
+    const empty = await page.request.post(
+      "/api/paypal-emulator/reset?seed=none",
+    );
+    expect(empty.status()).toBe(200);
+    expect(await empty.json()).toMatchObject({
+      environment: "offline",
+      seeded: false,
+    });
+
+    // A render, the readiness probe and an emulator request all run the
+    // offline self-heal, and none of them may bring the samples back.
+    await page.goto("/dashboard/payments");
+    const ready = await page.request.get("/api/paypal-emulator/ready");
+    expect(await ready.json()).toEqual({ ready: true, mode: "offline" });
+    const sampleOrder = `${MOCK}/v2/checkout/orders/${SAMPLE_ORDERS.chenCaptured}`;
+    const headers = await authed(page.request);
+    expect((await page.request.get(sampleOrder, { headers })).status()).toBe(
+      404,
+    );
+
+    const plain = await page.request.post("/api/paypal-emulator/reset");
+    expect(await plain.json()).toMatchObject({ seeded: true });
+    expect((await page.request.get(sampleOrder, { headers })).status()).toBe(
+      200,
+    );
+  });
+
+  test("the webhook routes over real HTTP: the verbs, a seeded delivery, and a fire at a dead forward target", async ({
+    page,
+  }) => {
+    // Next answers the verb each route does not export.
+    expect(
+      (await page.request.post("/api/paypal-emulator/webhooks")).status(),
+    ).toBe(405);
+    expect(
+      (await page.request.get("/api/paypal-emulator/webhooks/fire")).status(),
+    ).toBe(405);
+
+    // A plain reset seeds the samples, whatever ran before this test.
+    expect(
+      (await page.request.post("/api/paypal-emulator/reset")).status(),
+    ).toBe(200);
+    const seeded = await page.request.get(
+      `/api/paypal-emulator/webhooks?limit=1&resource=${SAMPLE_ORDERS.chenCaptured}`,
+    );
+    expect(seeded.status()).toBe(200);
+    const page1 = (await seeded.json()) as {
+      events: Array<{ id: string; attempts: unknown[] }>;
+      total: number;
+      limit: number;
+    };
+    expect(page1.limit).toBe(1);
+    expect(page1.events).toHaveLength(1);
+    expect(at(page1.events, 0).id.startsWith(MOCK_EVENT_ID_PREFIX)).toBe(true);
+    expect(page1.total).toBeGreaterThanOrEqual(1);
+
+    // This server's forward target is a port nothing binds, so the action
+    // behind the route (assertLocalRequest on a real request included)
+    // delivers and records that nobody answered.
+    const fired = await page.request.post(
+      "/api/paypal-emulator/webhooks/fire",
+      { data: { eventType: "PAYMENT.CAPTURE.COMPLETED" } },
+    );
+    expect(fired.status()).toBe(200);
+    const answer = (await fired.json()) as {
+      delivered: boolean;
+      status: number | null;
+      eventIds: string[];
+      forwardUrl: string;
+      error?: string;
+    };
+    expect(answer).toMatchObject({
+      delivered: false,
+      status: null,
+      forwardUrl: DEAD_FORWARD_URL,
+    });
+    expect(answer.error).toMatch(/Your app did not answer that delivery/);
+    expect(answer.eventIds).toHaveLength(1);
+
+    const listed = await page.request.get(
+      "/api/paypal-emulator/webhooks?type=PAYMENT.CAPTURE.COMPLETED&limit=1",
+    );
+    const latest = (await listed.json()) as {
+      events: Array<{ id: string; attempts: Array<{ status: number | null }> }>;
+    };
+    expect(at(latest.events, 0).id).toBe(at(answer.eventIds, 0));
+    expect(at(latest.events, 0).attempts).toEqual([
+      expect.objectContaining({ status: null }),
+    ]);
   });
 });
 

@@ -58,6 +58,7 @@ describe("MCP tool registry", () => {
       "get_diagnostics",
       "sync",
       "set_mode",
+      "reset_data",
       "start_tunnel",
       "stop_tunnel",
       "start_polling",
@@ -74,6 +75,9 @@ describe("MCP tool registry", () => {
       "fire_mock_webhook",
       "catalog_status",
       "catalog_apply",
+      "approve_order",
+      "approve_subscription",
+      "cancel_approval",
     ]) {
       expect(names).toContain(expected);
     }
@@ -144,4 +148,79 @@ describe("advertised constraints match what the validators enforce", () => {
       properties: { email: { type: "string", format: "email" } },
     });
   });
+
+  it("advertises reset_data's optional seed as the two values the reset accepts", () => {
+    expect(schemaOf("reset_data")).toEqual({
+      type: "object",
+      properties: {
+        seed: {
+          type: "string",
+          enum: ["samples", "none"],
+          description: expect.any(String),
+        },
+      },
+      required: [],
+      additionalProperties: false,
+    });
+  });
+
+  it("advertises fire_mock_webhook's optional resource and delivery as closed objects", () => {
+    expect(schemaOf("fire_mock_webhook")).toMatchObject({
+      type: "object",
+      required: ["eventType"],
+      additionalProperties: false,
+      properties: {
+        eventType: { type: "string" },
+        resource: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            type: { type: "string", enum: ["order", "subscription"] },
+          },
+          required: ["id", "type"],
+          additionalProperties: false,
+        },
+        delivery: {
+          type: "object",
+          properties: {
+            mode: {
+              type: "string",
+              enum: [
+                "normal",
+                "duplicate",
+                "out-of-order",
+                "delayed",
+                "dropped",
+                "receiver-timeout",
+                "stale-timestamp",
+                "tampered-body",
+                "invalid-signature",
+              ],
+            },
+            secondEventType: { type: "string" },
+            delaySeconds: { type: "number" },
+            timeoutSeconds: { type: "number" },
+          },
+          required: ["mode"],
+          additionalProperties: false,
+        },
+      },
+    });
+  });
+
+  it.each([
+    ["approve_order", "orderId"],
+    ["approve_subscription", "subscriptionId"],
+    ["cancel_approval", "token"],
+  ])(
+    "advertises %s as taking exactly one required %s string (#1185)",
+    (name, key) => {
+      expect(schemaOf(name)).toEqual({
+        type: "object",
+        properties: { [key]: expect.objectContaining({ type: "string" }) },
+        required: [key],
+        additionalProperties: false,
+      });
+    },
+  );
 });

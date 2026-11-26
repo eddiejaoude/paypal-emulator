@@ -206,8 +206,9 @@ export async function handleGetSubscription(
 ): Promise<EmulatorResponse> {
   // Look the subscription up for real — returning ACTIVE for any id would
   // teach integrations that bad ids succeed, which real PayPal never does.
-  const subscribers = await getSubscribers();
-  const sub = subscribers.find((s) => s.id === id);
+  // One row by key, as the transactions handler reads it: the subscription
+  // page renders this on every Resource JSON view (#1218).
+  const sub = await getSubscriberById(id);
   if (!sub) return notFound(`Subscription ${id} not found`);
 
   // A read, which PayPal answers without the `status_update_time` its own

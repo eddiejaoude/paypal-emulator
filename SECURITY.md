@@ -19,6 +19,27 @@ machine, by mode" below. Understanding both helps you judge what matters:
   credentials. The `dev`/`start` scripts therefore bind to `127.0.0.1`, and
   if you rebind to another interface, everyone on that network gets that
   access.
+- **The Host check is not authentication, and `PAYPAL_EMULATOR_TRUSTED_HOSTS`
+  widens it on purpose.** PayPal Emulator answers only requests addressed to
+  `localhost`, `127.0.0.1` or `[::1]`, plus any host name or IP literal you
+  list in `PAYPAL_EMULATOR_TRUSTED_HOSTS`. That variable is how an app in
+  another container (`paypal-emulator`), the Android emulator (`10.0.2.2`)
+  or a phone on your LAN reaches it; it accepts exact names and addresses
+  only, with no port, no wildcard and no `0.0.0.0`, and PayPal Emulator
+  prints what it widened at every startup. Everyone who can reach the port
+  under a listed name gets the same access as localhost: your synced data,
+  the recording proxy spending your sandbox token, the emulator, MCP while
+  it is enabled, the control routes, and the local webhook relay, which
+  forwards a delivery addressed to a trusted host to your forward target
+  without asking PayPal to verify it, exactly as it does one from
+  `127.0.0.1`. The check reads a header any network client can set, so it
+  stops DNS-rebinding pages and accidental exposure, not a client on your
+  network that is determined to reach a port you bound to it. It widens
+  nothing else: the `Origin` allowlist stays fixed at loopback, so a browser
+  page served from a trusted host still cannot make a change, and the
+  loopback fences on `PAYPAL_EMULATOR_MOCK_URL`,
+  `PAYPAL_EMULATOR_PAYPAL_API_BASE` and the Settings forward target are
+  unchanged.
 - **PayPal Emulator cannot be pointed at live PayPal.** There is no live mode to turn
   on: `getApiBase()` resolves to the built-in emulator or to
   `https://api-m.sandbox.paypal.com`, and its only override,
@@ -125,13 +146,32 @@ machine, by mode" below. Understanding both helps you judge what matters:
   `x-paypal-emulator-verified-by: paypal-emulator-poll-signature`.
 - **The Cloudflare tunnel exposes exactly one route.** When you enable the
   tunnel, the host gate (`proxy.ts`) rejects every tunnel-origin request
-  except `POST /api/webhooks/paypal` with an empty 404. It is not the only
-  gate for most of the app. Every mutating Server Action refuses a
-  non-loopback Host or a Cloudflare edge header on its own by rejecting the
+  except `POST /api/webhooks/paypal` with an empty 404. A Cloudflare edge
+  header (`cf-ray`, `cf-connecting-ip`) marks a request as tunnel traffic
+  whatever its Host says, so listing a `*.trycloudflare.com` name in
+  `PAYPAL_EMULATOR_TRUSTED_HOSTS` does not open the tunnel. A request with
+  no edge header and a Host that is neither loopback nor trusted (a device
+  on your LAN, the Android emulator's `10.0.2.2`) gets
+  `403 PAYPAL_EMULATOR_FORBIDDEN_HOST` instead, with a message naming the
+  host it used, the loopback routes to PayPal Emulator and
+  `PAYPAL_EMULATOR_TRUSTED_HOSTS`. That is a trade: the body tells whoever
+  sent the request, including a DNS-rebinding page whose name now resolves
+  to `127.0.0.1`, that PayPal Emulator answers on that port, which the empty
+  404 did not. It carries no data and changes nothing about what is
+  allowed. The host gate is not the only gate for most of the app. Every
+  mutating Server Action refuses a Host that is neither loopback nor
+  trusted, or a Cloudflare edge header, on its own by rejecting the
   call (`assertLocalRequest`). The dashboard's data routes under
-  `/api/paypal-emulator`, the forward-target probe, the catalog endpoint, the
+  `/api/paypal-emulator`, the control routes beside them
+  (`POST /api/paypal-emulator/reset`, `GET /api/paypal-emulator/ready`,
+  `GET /api/paypal-emulator/wiring`, `GET /api/paypal-emulator/webhooks`
+  and `POST /api/paypal-emulator/webhooks/fire`; the two `POST` routes
+  also refuse a non-loopback `Origin`), the forward-target probe, the
+  catalog endpoint, the
   emulator (`/api/mock`), the recording proxy (`/api/paypal`), the v6 SDK
-  shim, MCP (while it is enabled; disabled, it answers a bare 404 first) and
+  shim, MCP (while it is enabled, from the toolbar or by
+  `PAYPAL_EMULATOR_MCP=1`, which changes only whether it is on and none of
+  these checks; disabled, it answers a bare 404 first) and
   the webhook route's retry and re-verify verbs answer the same request with
   a 403 (`PAYPAL_EMULATOR_FORBIDDEN_HOST`). So a regression in `proxy.ts` would not
   publish them, and would not let a tunneled request spend PayPal Emulator's sandbox
@@ -142,8 +182,10 @@ machine, by mode" below. Understanding both helps you judge what matters:
   request the tunnel carries, and the MCP verbs that read nothing but its
   on/off flag. The webhook route classifies a delivery by the
   same rule as `proxy.ts`: a Cloudflare edge header makes it a tunnel
-  delivery even under a loopback Host, so it is verified with PayPal and
-  never trusted as local (#936). The webhook route fails closed: deliveries
+  delivery even under a loopback or trusted Host, so it is verified with
+  PayPal and never trusted as local (#936). With no edge header, a delivery
+  addressed to a host in `PAYPAL_EMULATOR_TRUSTED_HOSTS` is local, exactly
+  like one addressed to `127.0.0.1`. The webhook route fails closed: deliveries
   are refused while no
   webhook is registered, a replayed delivery is never stored or processed
   twice, bodies are size-capped, and PayPal Emulator only acts on events whose
@@ -201,7 +243,7 @@ machine, by mode" below. Understanding both helps you judge what matters:
 - **The forward target can be set from Settings, and only to this machine.**
   Settings → Webhooks & sync → Forward target stores it in
   `.paypal-emulator/state.json` through a Server Action behind `assertLocalRequest`
-  (a loopback `Host`, no Cloudflare edge headers, and a loopback `Origin`
+  (a loopback or trusted `Host`, no Cloudflare edge headers, and a loopback `Origin`
   whenever one is sent), so neither the tunnel nor a page on the internet can
   redirect deliveries. The value has to be an `http://` or `https://` URL
   whose host is on the same fixed allowlist the `Origin` check uses
@@ -349,19 +391,24 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
 "Local" is a claim worth being precise about, because it is only
 unconditionally true of the local emulator, and only of _working_ with it:
 
-| Where you are      | Talks to                                                                  | What crosses the wire                                                                                                                                                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Local emulator** | Nothing, for normal work                                                  | Nothing. No PayPal account is needed and no dashboard, emulator or integration call reaches PayPal; see the exception below                                                                                                                             |
-| **PayPal sandbox** | PayPal (`api-m.sandbox.paypal.com`)                                       | The API data your integration sends, plus your client id and secret to mint a token. **Mint a new token** in the sync menu also sends the current token to `/v1/oauth2/token/terminate` to end it; API Requests records that call with the token masked |
-| **Tunnel**         | Cloudflare, and PayPal to register the URL when the sandbox target is set | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route                                                                                                                         |
-| **Poll mode**      | PayPal, on an interval                                                    | A request for new webhook events every `PAYPAL_EMULATOR_POLL_INTERVAL_MS`, outbound only, no public URL. Refuses to start off the sandbox target                                                                                                        |
+| Where you are           | Talks to                                                                  | What crosses the wire                                                                                                                                                                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Local emulator**      | Nothing, for normal work                                                  | Nothing. No PayPal account is needed and no dashboard, emulator or integration call reaches PayPal; see the exception below                                                                                                                             |
+| **PayPal sandbox**      | PayPal (`api-m.sandbox.paypal.com`)                                       | The API data your integration sends, plus your client id and secret to mint a token. **Mint a new token** in the sync menu also sends the current token to `/v1/oauth2/token/terminate` to end it; API Requests records that call with the token masked |
+| **Tunnel**              | Cloudflare, and PayPal to register the URL when the sandbox target is set | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route                                                                                                                         |
+| **Poll mode**           | PayPal, on an interval                                                    | A request for new webhook events every `PAYPAL_EMULATOR_POLL_INTERVAL_MS`, outbound only, no public URL. Refuses to start off the sandbox target                                                                                                        |
+| **Check PayPal status** | paypal-status.com, only when pressed                                      | One GET for the public component list; no credentials, no API data                                                                                                                                                                                      |
 
 The exception, stated because a table that hid it would be the wrong kind of
 precise: **saving a sandbox app exchanges the pair for a real token against
 `api-m.sandbox.paypal.com` before it stores anything, whichever API target is
 current.** That call is the check that refuses a Live-tab credential on the
-spot, and it is the only thing the local emulator does not prevent. Tunnel and
-poll mode are the other two ways out, and both are explicit controls.
+spot, and it is the only thing the local emulator does not prevent. Tunnel,
+poll mode and **Check PayPal status** are the other ways out, and all three
+are explicit controls. The status check is a button beside the PayPal
+sandbox status link on a failure that may be PayPal's: one GET to
+`https://www.paypal-status.com/api/v1/components` with a 5 second timeout,
+no retries and no cache, and nothing reads it on render or on a timer.
 
 In every mode the database is local, credentials are read server-side only and
 sent nowhere but PayPal's API, and nothing is deployed. The same table is in

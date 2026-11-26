@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/eddiejaoude/paypal-emulator",
-      "revision": "ded1017d76d90d7fb697495d31b4ff5c3a9d68ae"
+      "revision": "f92f2e9295eaaba08332cb30fc7c72a432130ba1"
     },
     "viewBox": [1600, 680]
   },
@@ -25,9 +25,9 @@
           "label": "Sandbox API base"
         },
         {
-          "path": "README.md",
-          "line": 304,
-          "end_line": 323,
+          "path": "app/docs/webhooks/page.mdx",
+          "line": 5,
+          "end_line": 30,
           "label": "Webhook modes"
         }
       ]
@@ -141,8 +141,8 @@
         },
         {
           "path": "lib/forward.ts",
-          "line": 84,
-          "end_line": 139,
+          "line": 379,
+          "end_line": 479,
           "label": "Forward request"
         }
       ]
@@ -161,9 +161,9 @@
           "label": "Forward target"
         },
         {
-          "path": "README.md",
-          "line": 235,
-          "end_line": 238,
+          "path": "app/docs/configuration/page.mdx",
+          "line": 13,
+          "end_line": 16,
           "label": "Handler configuration"
         }
       ]
@@ -205,7 +205,7 @@
         },
         {
           "path": "app/dashboard/page.tsx",
-          "line": 272,
+          "line": 279,
           "label": "Dashboard entry"
         }
       ]
@@ -225,9 +225,9 @@
           "label": "Offline mode"
         },
         {
-          "path": "README.md",
-          "line": 28,
-          "end_line": 45,
+          "path": "app/docs/page.mdx",
+          "line": 11,
+          "end_line": 33,
           "label": "Emulator runtime"
         }
       ]

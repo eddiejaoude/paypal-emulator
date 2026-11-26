@@ -3,7 +3,7 @@
  * the tool-call / error contracts. Uses a fake tool registry so there's no
  * server, no database, and no PayPal: this exercises the protocol only.
  */
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import {
   handleMessage,
   checkProtocolVersion,
@@ -16,6 +16,7 @@ import {
   type JsonRpcResponse,
 } from "@/lib/mcp/server";
 import { at } from "../support/at";
+import { currentCallOrigin } from "@/lib/call-origin";
 
 let sideEffectRan = false;
 
@@ -62,6 +63,12 @@ const TOOLS: McpTool[] = [
       additionalProperties: false,
     },
     handler: async (args) => ({ seen: Object.keys(args) }),
+  },
+  {
+    name: "origin",
+    description: "Reports the call origin its handler runs under.",
+    inputSchema: { type: "object", properties: {} },
+    handler: async () => ({ origin: currentCallOrigin() }),
   },
 ];
 
@@ -136,6 +143,48 @@ describe("initialize", () => {
   it("falls back when the client omits a version", async () => {
     const res = await call({ jsonrpc: "2.0", id: 1, method: "initialize" });
     expect(resultOf(res).protocolVersion).toBe(PROTOCOL_VERSION);
+  });
+
+  it("answers the transport's instructions on initialize (#1185)", async () => {
+    const instructions = vi.fn(async () => "Call get_status first.");
+    const res = await handleMessage(
+      { jsonrpc: "2.0", id: 1, method: "initialize" },
+      TOOLS,
+      { instructions },
+    );
+    expect(resultOf(res).instructions).toBe("Call get_status first.");
+    expect(instructions).toHaveBeenCalledTimes(1);
+  });
+
+  it("boundary: leaves instructions out when the transport has none to give", async () => {
+    for (const context of [undefined, {}, { instructions: async () => "" }]) {
+      const res = await handleMessage(
+        { jsonrpc: "2.0", id: 1, method: "initialize" },
+        TOOLS,
+        context,
+      );
+      // Absent, not undefined or empty: the spec's member is optional.
+      expect(resultOf(res)).not.toHaveProperty("instructions");
+    }
+  });
+
+  it("boundary: no other method reads the instructions", async () => {
+    const instructions = vi.fn(async () => "never read");
+    for (const message of [
+      { jsonrpc: "2.0", id: 1, method: "ping" },
+      { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "echo", arguments: { msg: "hi" } },
+      },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      { jsonrpc: "2.0", id: 4, method: "does/not/exist" },
+    ]) {
+      await handleMessage(message, TOOLS, { instructions });
+    }
+    expect(instructions).not.toHaveBeenCalled();
   });
 });
 
@@ -286,6 +335,17 @@ describe("tools/call", () => {
       expect(res!.error?.code).toBe(RPC.INVALID_PARAMS);
       expect(res!.error?.message).toContain("arguments");
     }
+  });
+
+  it("runs the handler as an MCP tool's call, and leaves code outside it the dashboard's (#1239)", async () => {
+    const res = await call({
+      jsonrpc: "2.0",
+      id: 7,
+      method: "tools/call",
+      params: { name: "origin", arguments: {} },
+    });
+    expect(JSON.parse(toolText(res).text)).toEqual({ origin: "mcp" });
+    expect(currentCallOrigin()).toBe("dashboard");
   });
 });
 

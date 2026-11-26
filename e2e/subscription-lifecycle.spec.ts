@@ -1,24 +1,27 @@
 import { createClient } from "@libsql/client";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { expectNoSeriousA11yViolations } from "./support/axe";
+import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { openSimulateMenu, simulate } from "./support/simulate";
 import { focusByTab } from "./support/focus";
 import { waitForSoftNavigation } from "./support/navigation";
 import {
   MOCK,
+  PROXY,
   approveOrder,
   approvedSubscription,
   authed,
   createSubscription,
 } from "./support/api";
 import {
+  SAMPLE_EVENTS,
   SAMPLE_PLANS,
   SAMPLE_PLAN_NAMES,
   SAMPLE_SUBSCRIBERS,
 } from "@/lib/sample-ids";
 import { at } from "@/tests/support/at";
+import { fmtDate } from "@/lib/format";
 
 /**
  * Subscription lifecycle: the emulator's suspend/cancel/activate endpoints
@@ -31,7 +34,7 @@ import { at } from "@/tests/support/at";
  * @action reactivateSubscriber
  * @action reviseSubscriber
  * @action fireRenewal
- * @action advanceCycles
+ * @action advanceSubscriptionTo
  * @action failNextPayment
  * @action startBillingNow
  * @action expireSubscription
@@ -264,6 +267,7 @@ test.describe("Emulator subscription lifecycle API", () => {
     const row = page.locator(`tr[id="${id}"]`);
     await expect(row).toBeVisible();
     await simulate(row, "Expire term");
+    await row.getByRole("button", { name: "Yes, expire" }).click();
     await expect(row.getByText("EXPIRED", { exact: true })).toBeVisible();
 
     // The emulator reports the status it was given, and every lifecycle
@@ -332,7 +336,7 @@ test.describe("Subscriptions page actions", () => {
   }) => {
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(SARAH_ROW);
-    const trigger = row.getByRole("button", { name: "Simulate" });
+    const trigger = row.getByRole("button", { name: "Simulate", exact: true });
 
     await expect(trigger).toHaveAttribute("aria-haspopup", "menu");
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
@@ -388,7 +392,7 @@ test.describe("Subscriptions page actions", () => {
     const items = menu.getByRole("menuitem");
     const names = [
       "Renew now",
-      "Renew ×3",
+      "Advance to date…",
       "Fail payment",
       "Refund last payment",
       "Reverse last payment",
@@ -656,39 +660,173 @@ test.describe("Subscriptions page actions", () => {
     await expect(dismiss).toHaveCount(0);
   });
 
-  test("Renew ×3 advances exactly three billing cycles in one click", async ({
+  /** The subscription's next billing day (yyyy-mm-dd), as the API reports it. */
+  async function nextBillingDay(
+    request: APIRequestContext,
+    id: string,
+  ): Promise<string> {
+    const res = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
+      headers: await authed(request),
+    });
+    expect(res.status()).toBe(200);
+    const body = (await res.json()) as {
+      billing_info?: { next_billing_time?: string };
+    };
+    const next = body.billing_info?.next_billing_time;
+    expect(next).toBeTruthy();
+    return new Date(next ?? "").toISOString().slice(0, 10);
+  }
+
+  /** `day` (yyyy-mm-dd) moved `days` calendar days, in UTC. */
+  function addDays(day: string, days: number): string {
+    const at = new Date(`${day}T00:00:00Z`);
+    at.setUTCDate(at.getUTCDate() + days);
+    return at.toISOString().slice(0, 10);
+  }
+
+  /** How the Next billing cell writes a day: the page's own formatter. */
+  const billingCellText = (day: string) => fmtDate(`${day}T00:00:00Z`);
+
+  test("Advance to date… bills every weekly cycle due by the date, each sale dated its cycle", async ({
     page,
     request,
   }) => {
-    // A WEEKLY subscriber makes the arithmetic exact: 3 cycles = 21 days.
+    // A WEEKLY subscriber makes the arithmetic exact: 20 days after the next
+    // billing date holds three cycles, and the next one is 21 days on.
+    const email = "advance-to-date@test.example.com";
     const id = await approvedSubscription(request, {
       planId: SAMPLE_PLANS.snackBoxWeekly,
-      email: "renew-x3@test.example.com",
+      email,
     });
+    const first = await nextBillingDay(request, id);
+    const target = addDays(first, 20);
+    const third = addDays(first, 14);
 
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
     const billingCell = row.locator("td").nth(5);
-    const beforeText = await billingCell.innerText();
+    await expect(billingCell).toHaveText(billingCellText(first));
 
-    // Renew ×3 is NOT idempotent, so prove hydration with a harmless
-    // client-state interaction first, then click it exactly once.
-    await expect(async () => {
-      await row.getByRole("button", { name: "Change plan" }).click();
-      await expect(
-        row.getByRole("combobox", { name: "Choose a new plan." }),
-      ).toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 10_000 });
-    await row.getByRole("button", { name: "Keep" }).click();
+    await simulate(row, "Advance to date…");
+    const input = row.getByLabel("Advance billing to");
+    await expect(input).toBeFocused();
+    // The picker starts on the first date anything bills by.
+    await expect(input).toHaveValue(first);
+    await expect(input).toHaveAttribute("min", first);
+    await input.fill(target);
+    await row.getByRole("button", { name: "Advance" }).click();
 
-    await simulate(row, "Renew ×3");
-    await expect(billingCell).not.toHaveText(beforeText, { timeout: 10_000 });
-
-    const expected = new Date(beforeText);
-    expected.setDate(expected.getDate() + 21);
-    expect(new Date(await billingCell.innerText()).getTime()).toBe(
-      expected.getTime(),
+    const announced = page.getByRole("status", { name: "Action updates" });
+    await expect(announced).toContainText(`3 renewals billed through ${third}`);
+    await expect(announced).toContainText("PAYMENT.SALE.COMPLETED sent");
+    await expect(billingCell).toContainText(
+      billingCellText(addDays(first, 21)),
     );
+    // The chip names the third cycle's date and says, in full, what it means.
+    const chip = row.getByRole("button", { name: /^Simulated to / });
+    await expect(chip).toHaveText(`Simulated to ${third}`);
+    await expect(chip).toHaveAccessibleName(
+      new RegExp(
+        `^Simulated to ${third}\\. Billing for this subscription has been simulated up to ${third}\\. Real date: \\d{4}-\\d{2}-\\d{2}\\.$`,
+      ),
+    );
+
+    // Every sale is dated the cycle it billed, so the transaction list over
+    // the advanced window finds all three.
+    const transactions = await request.get(
+      `${MOCK}/v1/billing/subscriptions/${id}/transactions?start_time=${first}T00:00:00Z&end_time=${target}T23:59:59Z`,
+      { headers: await authed(request) },
+    );
+    expect(transactions.status()).toBe(200);
+    const listed = (await transactions.json()) as {
+      transactions: Array<{ time: string }>;
+    };
+    expect(listed.transactions.map((t) => t.time.slice(0, 10))).toEqual([
+      first,
+      addDays(first, 7),
+      third,
+    ]);
+
+    // And the customer's timeline names the same dates.
+    await page.goto(`/dashboard/customers/${encodeURIComponent(email)}`);
+    for (const day of [first, addDays(first, 7), third]) {
+      await expect(page.getByText(new RegExp(`Billed ${day}`))).toBeVisible();
+    }
+  });
+
+  test("Advance to date… by keyboard: Escape bills nothing, Advance bills, the table never moves", async ({
+    page,
+    request,
+  }) => {
+    const id = await approvedSubscription(request, {
+      planId: SAMPLE_PLANS.snackBoxWeekly,
+      email: "advance-keyboard@test.example.com",
+    });
+    const first = await nextBillingDay(request, id);
+
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    const trigger = row.getByRole("button", { name: "Simulate", exact: true });
+    const menu = row.getByRole("menu", { name: "Simulate" });
+    const advanceItem = menu.getByRole("menuitem", {
+      name: "Advance to date…",
+    });
+    const input = row.getByLabel("Advance billing to");
+    const billingCell = row.locator("td").nth(5);
+    await expect(
+      page.getByRole("columnheader", { name: "Plan", exact: true }),
+    ).toBeVisible();
+    await expect(billingCell).toHaveText(billingCellText(first));
+    // Exact widths, as for the cancel question and the plan picker: the
+    // hidden row buttons keep asking for the same widths while the picker
+    // shares their cell.
+    const columnWidths = await headerWidths(page);
+
+    // Down from the trigger opens the menu on its first item; a press that
+    // lands before hydration opens nothing, so it is retried until it does.
+    await expect(async () => {
+      await trigger.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(menu).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await page.keyboard.press("ArrowDown");
+    await expect(advanceItem).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(input).toBeFocused();
+    expect(await headerWidths(page)).toEqual(columnWidths);
+
+    await page.keyboard.press("Escape");
+    await expect(input).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(billingCell).toHaveText(billingCellText(first));
+    await expect(
+      row.getByRole("button", { name: /^Simulated to / }),
+    ).toHaveCount(0);
+
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect(advanceItem).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(input).toBeFocused();
+    await input.fill(addDays(first, 6));
+    // Tab walks out of the date's own fields (Chromium tabs through month,
+    // day and year) to Keep, then Advance: the picker's buttons are next in
+    // the tab order and nothing hidden under it is.
+    const keep = row.getByRole("button", { name: "Keep" });
+    const advance = row.getByRole("button", { name: "Advance" });
+    const focused = (target: typeof keep) =>
+      target.evaluate((el) => el === document.activeElement);
+    for (let presses = 0; presses < 4 && !(await focused(keep)); presses++) {
+      await page.keyboard.press("Tab");
+    }
+    await expect(keep).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(advance).toBeFocused();
+    expect(await headerWidths(page)).toEqual(columnWidths);
+    await page.keyboard.press("Enter");
+
+    await expect(billingCell).toContainText(billingCellText(addDays(first, 7)));
+    await expect(trigger).toBeFocused();
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
   });
 
@@ -831,6 +969,20 @@ test.describe("Subscriptions page actions", () => {
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
 
     await simulate(row, "Expire term");
+    // Terminal, like Cancel subscription, so it asks first (#975): Keep
+    // takes focus and backs out with nothing sent.
+    await expect(
+      row.getByText(
+        "Expire the term? The subscription ends and cannot be reactivated.",
+      ),
+    ).toBeVisible();
+    await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
+    await row.getByRole("button", { name: "Keep" }).click();
+    await expect(row.getByRole("button", { name: /Simulate/ })).toBeFocused();
+    expect(await subscriptionStatus(request, id)).toBe("ACTIVE");
+
+    await simulate(row, "Expire term");
+    await row.getByRole("button", { name: "Yes, expire" }).click();
     await expect(row.getByText("EXPIRED", { exact: true })).toBeVisible();
     const announced = page.getByRole("status", { name: "Action updates" });
     await expect(announced).toContainText("Term expired");
@@ -865,7 +1017,7 @@ test.describe("Subscriptions page actions", () => {
     // place a keyboard or screen-reader user is when the row changes under
     // them. Retried for the same reason openSimulateMenu retries its click,
     // a key pressed before hydration does nothing.
-    const trigger = row.getByRole("button", { name: "Simulate" });
+    const trigger = row.getByRole("button", { name: "Simulate", exact: true });
     const menu = row.getByRole("menu", { name: "Simulate" });
     await expect(async () => {
       await trigger.focus();
@@ -906,6 +1058,13 @@ test.describe("Subscriptions page actions", () => {
           : "before the row";
       }),
     ).toBe("after the row");
+    // Workaround for an axe-core defect (#669, #730): by this point the
+    // serial group has added enough rows that the table's horizontal
+    // scroller, a scroll region inside the scrolling <main>, has its
+    // midpoint past the fold at 1280 by 720, and color-contrast throws on the
+    // first header instead of checking the page. Upstream and the
+    // measurement are on fitToViewport.
+    await fitToViewport(page, page.locator("main"));
     await expectNoSeriousA11yViolations(
       page,
       "/dashboard/subscriptions after a live cancel",
@@ -1268,9 +1427,10 @@ test.describe("Subscribers list paging", () => {
     await expect(page.getByText("No subscribers yet.")).toHaveCount(0);
   });
 
-  // A link to one subscriber used to be a bare #<id>, which opened page 1
-  // and found no row for anyone past the first 100 (#586).
-  test("a customer's subscription links open the page that holds the row", async ({
+  // A link to one subscriber used to open the list page that held its row
+  // (#586); every link now opens the subscription's own page (#1218),
+  // whichever page of the list the row is on.
+  test("a customer's subscription links open the subscription's page", async ({
     page,
   }) => {
     await page.goto(
@@ -1279,17 +1439,10 @@ test.describe("Subscribers list paging", () => {
     const link = page.getByRole("link", { name: rowId(101) });
     await focusByTab(page, link);
     await page.keyboard.press("Enter");
-
-    await waitForSoftNavigation(
-      page,
-      `/dashboard/subscriptions?page=2#${rowId(101)}`,
-    );
+    await waitForSoftNavigation(page, `/dashboard/subscriptions/${rowId(101)}`);
     await expect(
-      page
-        .getByRole("navigation", { name: "subscribers pagination" })
-        .getByText("Page 2 of 2"),
+      page.getByRole("heading", { level: 1, name: rowId(101) }),
     ).toBeVisible();
-    await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
 
     // The profile's timeline entry for the same subscription goes the same way.
     await page.goto(
@@ -1298,35 +1451,250 @@ test.describe("Subscribers list paging", () => {
     const entry = page.getByRole("link", { name: "Subscription active" });
     await focusByTab(page, entry);
     await page.keyboard.press("Enter");
-    await waitForSoftNavigation(
-      page,
-      `/dashboard/subscriptions?page=2#${rowId(101)}`,
-    );
-    await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
+    await waitForSoftNavigation(page, `/dashboard/subscriptions/${rowId(101)}`);
   });
 
-  // The same link opened as a document (new tab, pasted, bookmarked). The
-  // page streams, so its redirect arrives as a meta tag that Next turns into
-  // a hard location.replace(), and that load ended on the right URL and page
-  // with the window still at the top (#716). That second load is one goto
-  // did not wait for, so the URL is waited for, not asserted (#930).
-  test("a subscriber link opened as a document lands on the row", async ({
+  // Boundary: a subscriber nothing was delivered about and no call named.
+  // These rows were written straight into the table, so both lists are empty
+  // and each says so rather than showing a blank section.
+  test("a row on page 2 opens a page whose empty sections say they are empty", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/subscriptions?page=2");
+    const row = page.locator(`tr[id="${rowId(101)}"]`);
+    await expect(row).toHaveAttribute(
+      "aria-label",
+      `Open subscription ${rowId(101)}`,
+    );
+    // The plan cell is plain text, so a click on it is the row's.
+    await row.getByText(SAMPLE_PLAN_NAMES.proMonthly).click();
+    await waitForSoftNavigation(page, `/dashboard/subscriptions/${rowId(101)}`);
+
+    await expect(
+      page.getByText("No webhook deliveries name this subscription yet."),
+    ).toBeVisible();
+    await expect(
+      page.getByText("No API calls recorded for this id."),
+    ).toBeVisible();
+    await expect(page.getByText("No payments yet.")).toBeVisible();
+  });
+
+  // The address these links used before (#586) still lands, now on the
+  // object page. A 307 that goto follows, so the URL is waited for (#930).
+  test("a ?subscription= link opened as a document lands on the subscription's page", async ({
     page,
   }) => {
     await page.goto(`/dashboard/subscriptions?subscription=${rowId(TOTAL)}`);
-    await page.waitForURL(`/dashboard/subscriptions?page=2#${rowId(TOTAL)}`);
-    await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeInViewport();
+    await page.waitForURL(`/dashboard/subscriptions/${rowId(TOTAL)}`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: rowId(TOTAL) }),
+    ).toBeVisible();
   });
 
-  // Next hands a repeated parameter over as an array, and an array bound into
-  // the position query threw and rendered the error boundary (found in review).
-  test("a repeated subscription parameter opens the first one's row", async ({
+  // Next hands a repeated parameter over as an array (found in review):
+  // firstParam keeps the first.
+  test("a repeated subscription parameter opens the first one's page", async ({
     page,
   }) => {
     await page.goto(
       `/dashboard/subscriptions?subscription=${rowId(TOTAL)}&subscription=${rowId(101)}`,
     );
-    await page.waitForURL(`/dashboard/subscriptions?page=2#${rowId(TOTAL)}`);
-    await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeVisible();
+    await page.waitForURL(`/dashboard/subscriptions/${rowId(TOTAL)}`);
+  });
+});
+
+test.describe("One subscription's page (#1218)", () => {
+  const timeline = (page: Page) =>
+    page.locator("section", {
+      has: page.getByRole("heading", { name: "Lifecycle timeline" }),
+    });
+  const transactions = (page: Page) =>
+    page.locator("section", {
+      has: page.getByRole("heading", { name: "Transactions" }),
+    });
+
+  test("a seeded subscriber's row opens its page: header, actions, activation and the create call", async ({
+    page,
+  }) => {
+    const id = SAMPLE_SUBSCRIBERS.chen;
+    await page.goto("/dashboard/subscriptions");
+    // Opened from the keyboard, the row's own key. `j` moving the cursor
+    // proves the list has hydrated, so the Enter after it is not swallowed.
+    const row = page.locator(`tr[id="${id}"]`);
+    const rows = page.locator("tbody tr[aria-label^='Open subscription ']");
+    await expect(async () => {
+      await page.keyboard.press("j");
+      await expect(rows.nth(1)).toBeFocused({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await row.focus();
+    await page.keyboard.press("Enter");
+    await waitForSoftNavigation(page, `/dashboard/subscriptions/${id}`);
+
+    await expect(
+      page.getByRole("heading", { level: 1, name: id }),
+    ).toBeVisible();
+    await expect(page).toHaveTitle(new RegExp(`Subscription ${id}`));
+    await expect(
+      page.getByRole("button", { name: "Copy subscription ID" }),
+    ).toBeVisible();
+    // The row's own SubscriberActions. Which buttons it holds depends on the
+    // status earlier tests in this file left Sarah's subscription in, so the
+    // check is the note that always sits under them.
+    await expect(
+      page.getByText(/^Simulate runs offline billing events\./),
+    ).toBeVisible();
+    // The seeded activation delivery, by its own id: earlier tests in the
+    // suite re-activate this subscription and add deliveries of their own.
+    await expect(
+      timeline(page).locator(
+        `a[href="/dashboard/webhooks?event=${SAMPLE_EVENTS.subscriptionActivated}"]`,
+      ),
+    ).toHaveText("Subscription activated");
+    // The seeded create call (MOCK-REQ-008) is one of the calls that named
+    // the id; the newest five are listed, so the footer is what is certain.
+    const calls = page.locator("section", {
+      has: page.getByRole("heading", { name: "Recorded API calls" }),
+    });
+    await expect(
+      calls.getByRole("link", { name: /that named this id$/ }),
+    ).toHaveAttribute("href", new RegExp(`resource=${id}`));
+    await expectNoSeriousA11yViolations(page, `/dashboard/subscriptions/${id}`);
+  });
+
+  test("a subscription created through the proxy lists its create call and its activation", async ({
+    page,
+    request,
+  }) => {
+    const created = await createSubscription(request, {
+      base: PROXY,
+      email: "object-page-proxy@test.example.com",
+    });
+    await approveOrder(request, created.id);
+    await page.goto(`/dashboard/subscriptions/${created.id}`);
+    const calls = page.locator("section", {
+      has: page.getByRole("heading", { name: "Recorded API calls" }),
+    });
+    await expect(
+      calls.getByRole("link", {
+        name: "/v1/billing/subscriptions",
+        exact: true,
+      }),
+    ).toHaveAttribute("href", /\/dashboard\/requests\?log=/);
+    await expect(
+      timeline(page).getByRole("link", { name: "Subscription activated" }),
+    ).toHaveAttribute("href", /\/dashboard\/webhooks\?event=/);
+  });
+
+  test("Renew now and Fail payment redraw the page in place", async ({
+    page,
+    request,
+  }) => {
+    const id = await approvedSubscription(request, {
+      email: "object-page@test.example.com",
+    });
+    await page.goto(`/dashboard/subscriptions/${id}`);
+    const header = page
+      .getByRole("heading", { level: 1, name: id })
+      .locator("..");
+    const sales = transactions(page).locator("tbody tr");
+    const saleEntries = timeline(page).getByText(/^PAYMENT\.SALE\.COMPLETED/);
+    // Activation may already have billed the first cycle; Renew now adds one.
+    await expect(transactions(page)).toBeVisible();
+    const salesBefore = await sales.count();
+    const entriesBefore = await saleEntries.count();
+
+    await simulate(page.locator("main"), "Renew now");
+    await expect(saleEntries).toHaveCount(entriesBefore + 1);
+    await expect(sales).toHaveCount(salesBefore + 1);
+    await expect(sales.last()).toContainText("COMPLETED");
+    await expect(page).toHaveURL(`/dashboard/subscriptions/${id}`);
+
+    await simulate(page.locator("main"), "Fail payment");
+    await expect(header.getByText("SUSPENDED", { exact: true })).toBeVisible();
+    await expect(page.getByText("Outstanding balance")).toBeVisible();
+    await expect(
+      timeline(page).getByText(/^BILLING\.SUBSCRIPTION\.PAYMENT\.FAILED/),
+    ).toBeVisible();
+    await expect(
+      timeline(page).getByText(/^BILLING\.SUBSCRIPTION\.SUSPENDED/),
+    ).toBeVisible();
+  });
+
+  test("?tab=json opens the Resource JSON tab, survives a reload, and the tabs follow the ARIA pattern", async ({
+    page,
+  }) => {
+    const id = SAMPLE_SUBSCRIBERS.chen;
+    await page.goto(`/dashboard/subscriptions/${id}?tab=json`);
+    const tabs = page.getByRole("tablist", { name: "Subscription views" });
+    const json = tabs.getByRole("tab", { name: /^Resource JSON/ });
+    const overview = tabs.getByRole("tab", { name: "Overview" });
+    await expect(json).toHaveAttribute("aria-selected", "true");
+    await expect(json).toHaveAttribute(
+      "aria-controls",
+      "subscription-panel-json",
+    );
+    await expect(overview).toHaveAttribute("tabindex", "-1");
+    const body = page.getByRole("group", { name: "Subscription JSON" });
+    await expect(body).toContainText(`"id": "${id}"`);
+    await expect(body).toContainText("/api/paypal/v1/billing/subscriptions/");
+    await expect(page.getByRole("button", { name: "Copy JSON" })).toBeVisible();
+    // The JSON block sits below the fold of the scrolling <main>, where
+    // axe's color-contrast throws instead of checking (#669, fitToViewport).
+    await fitToViewport(page, page.locator("main"));
+    await expectNoSeriousA11yViolations(
+      page,
+      `/dashboard/subscriptions/${id}?tab=json`,
+    );
+
+    await page.reload();
+    await expect(json).toHaveAttribute("aria-selected", "true");
+
+    // Arrows and Home/End move the selection, and it lands in the URL.
+    await json.focus();
+    await page.keyboard.press("Home");
+    await waitForSoftNavigation(page, `/dashboard/subscriptions/${id}`);
+    await expect(overview).toHaveAttribute("aria-selected", "true");
+    await expect(overview).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await waitForSoftNavigation(
+      page,
+      `/dashboard/subscriptions/${id}?tab=json`,
+    );
+    await page.keyboard.press("End");
+    await expect(json).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("an id no subscription has gets a not-found page that links back", async ({
+    page,
+  }) => {
+    const response = await page.goto("/dashboard/subscriptions/I-NO-SUCH-ID");
+    expect(response?.status()).toBe(404);
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "No subscription has the id I-NO-SUCH-ID",
+      }),
+    ).toBeVisible();
+    await page
+      .getByRole("link", { name: "Open the Subscriptions list" })
+      .click();
+    await waitForSoftNavigation(page, "/dashboard/subscriptions");
+  });
+
+  test("a press on a row's own button does not open the row", async ({
+    page,
+    request,
+  }) => {
+    // A fresh ACTIVE subscription, so its row has a Simulate menu whatever
+    // the shared seed's subscriptions were left as.
+    const id = await approvedSubscription(request, {
+      email: "row-button@test.example.com",
+    });
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    const menu = await openSimulateMenu(row);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(page).toHaveURL("/dashboard/subscriptions");
   });
 });

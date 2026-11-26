@@ -8,13 +8,15 @@
  *
  * Off by default: while disabled the endpoint answers a bare 404 to every verb,
  * so it reads as "not here" to anything probing it. The developer enables it
- * from the toolbar (lib/mcp/enabled). The tools drive real sandbox state, so
- * exposure is opt-in.
+ * from the toolbar, or starts PayPal Emulator with PAYPAL_EMULATOR_MCP=1
+ * (lib/mcp/enabled); either way only "enabled?" changes, and the gates below
+ * run the same. The tools drive real sandbox state, so exposure is opt-in.
  *
  * Three request gates before dispatch:
- *   • Host must be loopback — the npm scripts bind -H 127.0.0.1, but a custom
- *     start (-H 0.0.0.0, Docker) would otherwise expose the tools to the LAN,
- *     since non-browser clients send no Origin for the Origin gate to catch.
+ *   • Host must be loopback or listed in PAYPAL_EMULATOR_TRUSTED_HOSTS — the
+ *     npm scripts bind -H 127.0.0.1, but a custom start (-H 0.0.0.0, Docker)
+ *     would otherwise expose the tools to the LAN under any name, since
+ *     non-browser clients send no Origin for the Origin gate to catch.
  *   • Origin, when present, must be loopback — rejects drive-by browser pages
  *     via a fixed allowlist (resistant to DNS rebinding).
  *   • MCP-Protocol-Version, when present, must be a revision PayPal Emulator speaks —
@@ -35,6 +37,7 @@ import {
   RPC,
 } from "@/lib/mcp/server";
 import { TOOLS } from "@/lib/mcp/tools";
+import { formatMcpInstructions, readStartupWiring } from "@/lib/startup-wiring";
 
 const NOT_FOUND = () => new Response(null, { status: 404 });
 
@@ -95,7 +98,12 @@ export async function POST(req: Request): Promise<Response> {
     );
   }
 
-  const reply = await handleMessage(body, TOOLS);
+  // `initialize` tells the agent how PayPal Emulator is wired, from the same
+  // values the startup block prints (lib/startup-wiring.ts). A thunk, so only
+  // `initialize` reads the wiring.
+  const reply = await handleMessage(body, TOOLS, {
+    instructions: async () => formatMcpInstructions(await readStartupWiring()),
+  });
   if (reply === null) return new Response(null, { status: 202 });
   // A malformed message gets HTTP 400 like the parse/batch faults above; a
   // well-formed request whose reply happens to be an error stays HTTP 200.

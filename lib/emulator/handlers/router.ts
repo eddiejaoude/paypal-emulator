@@ -754,7 +754,7 @@ async function dispatch(
     segments[2] === "certs" &&
     hasSegments(segments, 4)
   ) {
-    return handleGetWebhookCert(segments[3]);
+    return handleGetWebhookCert(segments[3], options.headers);
   }
 
   // Webhook signature verification
@@ -762,7 +762,7 @@ async function dispatch(
     method === "POST" &&
     path === "v1/notifications/verify-webhook-signature"
   ) {
-    return handleVerifyWebhookSignature(body);
+    return handleVerifyWebhookSignature(body, options.headers);
   }
 
   // Invoicing v2

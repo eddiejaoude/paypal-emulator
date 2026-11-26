@@ -123,12 +123,13 @@ export function toWebhookEventSummary(
 
   const attempts: WebhookDeliveryAttempt[] = e.attempts.map((a) => ({
     timestamp: a.timestamp,
-    httpStatus: a.status ?? 0,
+    httpStatus: a.status,
     latencyMs: a.latencyMs,
     url: a.targetUrl,
     error: a.error,
     ...(a.transmissionId ? { transmissionId: a.transmissionId } : {}),
     ...(a.trigger ? { trigger: a.trigger } : {}),
+    ...(a.response ? { response: a.response } : {}),
   }));
 
   return {
@@ -147,6 +148,7 @@ export function toWebhookEventSummary(
     processed: e.processed ?? null,
     processedReason: e.processedReason ?? null,
     faultCase: e.faultCase ?? null,
+    handlerVerification: e.handlerVerification ?? null,
     timestamp: e.receivedAt,
     retries: retryCount(e.attempts),
     attempts,

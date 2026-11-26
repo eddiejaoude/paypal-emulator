@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { expect, test } from "./support/coverage-fixture";
 import { FEATURE_AREAS, FEATURES } from "@/lib/features";
 import { HAND_MAINTAINED_ROUTES } from "../tests/support/hand-maintained-routes";
@@ -17,7 +18,14 @@ const PAGES: Array<[string, string]> = [
   ["/docs", "PayPal Emulator"],
   ["/docs/features", "Every feature"],
   ["/docs/modes", "Modes"],
+  ["/docs/mobile", "Phones, simulators and CI"],
   ["/docs/keyboard", "Keyboard shortcuts"],
+  ["/docs/guides/point-your-app", "Point your app at it"],
+  ["/docs/guides/test-your-webhook-handler", "Test your webhook handler"],
+  ["/docs/guides/run-in-ci", "Run in CI"],
+  ["/docs/guides/troubleshooting", "Troubleshooting"],
+  ["/docs/guides/vs-code", "VS Code recipe"],
+  ["/docs/configuration", "Configuration"],
   ["/docs/emulator", "Emulator API coverage and behavior"],
   ["/docs/log-in-with-paypal", "Log in with PayPal"],
   ["/docs/compatibility", "Compatibility evidence"],
@@ -32,11 +40,51 @@ const PAGES: Array<[string, string]> = [
   ["/docs/api-proxy", "Recording API proxy"],
   ["/docs/cassettes", "Cassettes: record & replay"],
   ["/docs/mcp", "MCP server"],
+  ["/docs/control-api", "Control API"],
   ["/docs/examples/nextjs-checkout", "Next.js checkout example"],
+  ["/docs/examples/nextjs-subscriptions", "Next.js subscriptions example"],
   ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample, offline"],
   ["/docs/examples/nextjs-login", "Next.js login example"],
   ["/docs/examples/supabase-login", "Supabase Auth with PayPal Sandbox"],
 ];
+
+/** The nav's groups, in the order a reader meets them (#1259). */
+const NAV_GROUPS = ["Get started", "Guides", "Reference", "Internals"];
+
+/** Every docs route the app serves: the population the nav must cover once each. */
+const DOCS_ROUTES = appPageRoutes().filter(
+  (route) => route === "/docs" || route.startsWith("/docs/"),
+);
+
+/**
+ * The nav's groups as rendered, each with the hrefs it lists. A group is a
+ * list named for its label, so this reads what a screen reader announces.
+ */
+async function navGroups(nav: Locator) {
+  return nav.locator("ul").evaluateAll((lists) =>
+    lists.map((list) => ({
+      name: list.getAttribute("aria-label"),
+      hrefs: [...list.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+    })),
+  );
+}
+
+/**
+ * Four groups in order, every docs route exactly once, nothing else. Shared
+ * by the desktop sidebar and the phone disclosure, which render the same nav.
+ */
+async function expectGroupedNav(nav: Locator) {
+  const groups = await navGroups(nav);
+  expect(groups.map((group) => group.name)).toEqual(NAV_GROUPS);
+  const hrefs = groups.flatMap((group) => group.hrefs);
+  expect(new Set(hrefs).size, "a docs route is listed twice").toBe(
+    hrefs.length,
+  );
+  expect([...hrefs].sort()).toEqual([...DOCS_ROUTES].sort());
+  for (const title of NAV_GROUPS) {
+    await expect(nav.getByText(title, { exact: true })).toBeVisible();
+  }
+}
 
 test.describe("Docs", () => {
   test("every docs page renders its heading", async ({ page }) => {
@@ -143,34 +191,95 @@ test.describe("Docs", () => {
     await expect(first).toHaveAttribute("aria-current", "page");
   });
 
-  // What to do when stuck lives in one place a reader can find before the
-  // failure (#1028): one h3 per symptom, each pointing at the surface that
-  // already explains it rather than restating it.
-  test("the modes page has a troubleshooting entry per symptom, each linked", async ({
+  // Grouped by what the reader came to do (#1259), and still complete: a
+  // page missing from the nav, or listed in two groups, fails here.
+  test("the docs nav groups every page once under four labels", async ({
     page,
   }) => {
-    await page.goto("/docs/modes");
-    const article = page.getByRole("article");
+    expect(DOCS_ROUTES.length).toBeGreaterThan(20);
+    await page.goto("/docs/guides/run-in-ci");
+    const nav = page.getByRole("navigation", { name: "Documentation" });
+    await expectGroupedNav(nav);
+    await expect(nav.locator("a[aria-current]")).toHaveCount(1);
+    await expect(nav.getByRole("link", { name: "Run in CI" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await expect(
-      article.getByRole("heading", { level: 2, name: "Troubleshooting" }),
-    ).toHaveId("troubleshooting");
-    // Troubleshooting is the page's last h2, so every h3 after it is an entry.
+      nav
+        .getByRole("list", { name: "Guides" })
+        .getByRole("link", { name: "Run in CI" }),
+    ).toBeVisible();
+  });
+
+  // What to do when stuck lives on one page organized by symptom (#1250).
+  // The entries that used to close /docs/modes and /docs/mcp moved there,
+  // and both pages keep their Troubleshooting heading so old links land.
+  test("the troubleshooting guide holds every moved entry, and the old anchors still land", async ({
+    page,
+  }) => {
+    await page.goto("/docs/guides/troubleshooting");
+    const article = page.getByRole("article");
+    const entries = await article.locator("h3").allInnerTexts();
     // Named rather than counted, so a failure says which symptom went
-    // missing; this list mirrors the headings in app/docs/modes/page.mdx.
-    const entries = article.locator("h2#troubleshooting ~ h3");
-    await expect(entries).toHaveText([
+    // missing: the seven from /docs/modes and the ten from /docs/mcp.
+    for (const moved of [
       "Saving a sandbox app says the credentials were refused",
+      "My app gets invalid_client after switching to the sandbox",
       "My app's calls do not appear on API Requests",
       "Payments is empty after enabling Transaction Search",
       "Webhook verification says FAILURE",
       "Forwarding attempts show no answer",
       "Which sandbox account approves an order",
-    ]);
-    for (const entry of await entries.all()) {
-      await expect(
-        entry.locator("xpath=following-sibling::*[1]").getByRole("link"),
-      ).not.toHaveCount(0);
+      "Bare 404 from the MCP endpoint",
+      "403 from the MCP endpoint",
+      "400 Unsupported MCP-Protocol-Version",
+      "capture_order says the order has not been approved by the buyer",
+      "A tool call fails with Unknown argument",
+      "The agent created something in the sandbox but a list is empty",
+      "sync refuses with parked in offline mode",
+      "sync or set_mode says No sandbox credentials",
+      "PAYPAL_EMULATOR_OFFLINE=1 pins offline mode",
+      "PayPal's server answers The token passed in was not found in the system",
+    ]) {
+      expect(entries, moved).toContain(moved);
     }
+
+    for (const path of ["/docs/modes", "/docs/mcp"]) {
+      await page.goto(`${path}#troubleshooting`);
+      const heading = page
+        .getByRole("article")
+        .getByRole("heading", { level: 2, name: "Troubleshooting" });
+      await expect(heading).toHaveId("troubleshooting");
+      await expect(heading).toBeInViewport();
+      await expect(
+        heading
+          .locator("xpath=following-sibling::*[1]")
+          .getByRole("link", { name: /troubleshooting guide/ }),
+      ).toHaveAttribute("href", /^\/docs\/guides\/troubleshooting/);
+    }
+  });
+
+  // The guides render Connect's own snippets (#1233), each with a copy chip
+  // named for its card, so the cards on one page can be told apart.
+  test("the point your app guide renders Connect's snippets with named copy buttons", async ({
+    page,
+  }) => {
+    await page.goto("/docs/guides/point-your-app");
+    const article = page.getByRole("article");
+    for (const name of [
+      "Copy .env (your app)",
+      "Copy lib/paypal-offline.ts",
+      "Copy app.py",
+      "Copy the curl recipe",
+    ]) {
+      await expect(article.getByRole("button", { name })).toBeVisible();
+    }
+    await expect(
+      article.getByText("PAYPAL_API_BASE=http://localhost:2999/api/paypal", {
+        exact: false,
+      }),
+    ).not.toHaveCount(0);
   });
 
   test("MDX pipe tables render as real tables", async ({ page }) => {
@@ -444,15 +553,18 @@ test.describe("Docs", () => {
     await expect(voidRow).toContainText("credentialed Orders v2 runs for #691");
   });
 
-  // The example lives in its own nav section and is linked from the index, so
-  // neither route into it depends on the reader knowing the URL.
-  test("the Examples section and the index both reach the example", async ({
+  // The checkout and subscriptions examples are in the nav's Guides group and
+  // linked from the index, so neither route into either one depends on the
+  // reader knowing the URL.
+  test("the Guides group and the index both reach the checkout and subscriptions examples", async ({
     page,
   }) => {
     await page.goto("/docs");
     const nav = page.getByRole("navigation", { name: "Documentation" });
-    await expect(nav.getByText("Examples")).toBeVisible();
-    await nav.getByRole("link", { name: "Next.js checkout" }).click();
+    await nav
+      .getByRole("list", { name: "Guides" })
+      .getByRole("link", { name: "Next.js checkout" })
+      .click();
     await waitForSoftNavigation(page, /\/docs\/examples\/nextjs-checkout$/);
     await expect(
       page.getByRole("cell", { name: "Buyer captures", exact: true }),
@@ -464,6 +576,28 @@ test.describe("Docs", () => {
       .getByRole("link", { name: "Next.js checkout" })
       .click();
     await waitForSoftNavigation(page, /\/docs\/examples\/nextjs-checkout$/);
+
+    await nav
+      .getByRole("list", { name: "Guides" })
+      .getByRole("link", { name: "Next.js subscriptions" })
+      .click();
+    await waitForSoftNavigation(
+      page,
+      /\/docs\/examples\/nextjs-subscriptions$/,
+    );
+    await expect(
+      page.getByRole("cell", { name: "PAYMENT.SALE.COMPLETED", exact: true }),
+    ).toBeVisible();
+
+    await page.goto("/docs");
+    await page
+      .locator("article")
+      .getByRole("link", { name: "Next.js subscriptions" })
+      .click();
+    await waitForSoftNavigation(
+      page,
+      /\/docs\/examples\/nextjs-subscriptions$/,
+    );
   });
 });
 
@@ -529,6 +663,20 @@ test.describe("Docs on a phone", () => {
     );
     // The panel closes behind the reader rather than covering the new page.
     await expect(disclosure).not.toHaveAttribute("open", /.*/);
+  });
+
+  test("the disclosure carries the same four groups as the sidebar", async ({
+    page,
+  }) => {
+    await page.goto("/docs/guides/troubleshooting");
+    const disclosure = page.getByTestId(HOOK);
+    await disclosure.locator("summary").click();
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+    const nav = disclosure.getByRole("navigation", { name: "Documentation" });
+    await expectGroupedNav(nav);
+    await expect(nav.locator('a[aria-current="page"]')).toHaveText(
+      "Troubleshooting",
+    );
   });
 
   test("the disclosure is keyboard operable", async ({ page }) => {

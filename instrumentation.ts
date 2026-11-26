@@ -119,6 +119,23 @@ export async function register(): Promise<void> {
       process.exit(1);
     }
 
+    // What the environment widened or got wrong, said once per boot. Not part
+    // of the wiring block, which CI and the e2e servers silence: whoever
+    // reads a CI container's log is exactly who needs to see that the Host
+    // check accepts more than localhost (#1186), or that a variable name was
+    // mistyped and changes nothing (#1221). After the refusals, so a refused
+    // boot still ends on the refusal. Dynamic for the reason given above.
+    const { trustedHostsNotices } = await import("@/lib/request-origin");
+    for (const line of trustedHostsNotices()) console.warn(line);
+    const { unknownPayPalEmulatorVars } = await import("@/lib/env-names.mjs");
+    for (const name of unknownPayPalEmulatorVars(process.env)) {
+      console.warn(
+        `[paypal-emulator] Ignoring ${name}: PayPal Emulator does not read a ` +
+          "variable by that name. Check the spelling against the " +
+          "Configuration page, /docs/configuration.",
+      );
+    }
+
     // Fold every open database's write-ahead log into its file when the
     // server is stopped, so a copy of the data dir taken afterwards holds the
     // rows (#868). lib/db.ts says why that happens at the signal. Dynamic

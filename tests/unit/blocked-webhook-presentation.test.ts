@@ -14,6 +14,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import type { Customer, StoredPayment } from "@/types";
+import type { ReceivedEvent } from "@/lib/webhook-store";
 
 tempDataDir("blocked", { environment: "offline", credentials: false });
 const ORDER_ID = "ORD-BLOCKED-1";
@@ -21,6 +22,10 @@ const ORDER_ID = "ORD-BLOCKED-1";
 // the sample dataset it falls back to is dated relative to today.
 const RECEIVED_AT = new Date().toISOString();
 const EMAIL = "blocked.buyer@example.com";
+/** A delivery id with every character a query value has to escape. */
+const RESERVED_ID = "WH-TUNNEL/LINK 2?&#=";
+const RESERVED_HREF =
+  "/dashboard/webhooks?event=WH-TUNNEL%2FLINK%202%3F%26%23%3D";
 
 const payment: StoredPayment = {
   source: "emulator",
@@ -48,16 +53,15 @@ const customer: Customer = {
   },
 };
 
-beforeAll(async () => {
-  const { addEvent } = await import("@/lib/webhook-store");
-  // A forged delivery for this customer's order: stored, never forwarded.
-  await addEvent({
-    id: "WH-TUNNEL-BLOCKED-1",
+/** A forged delivery for this customer's order: stored, never forwarded. */
+function blockedDelivery(id: string): ReceivedEvent {
+  return {
+    id,
     type: "PAYMENT.CAPTURE.COMPLETED",
     receivedAt: RECEIVED_AT,
-    headers: { "paypal-transmission-id": "WH-TUNNEL-BLOCKED-1" },
+    headers: { "paypal-transmission-id": id },
     rawBody: JSON.stringify({
-      id: "WH-EVT-BLOCKED-1",
+      id: `${id}-EVT`,
       event_type: "PAYMENT.CAPTURE.COMPLETED",
       resource_type: "capture",
       resource: { id: ORDER_ID, status: "COMPLETED" },
@@ -68,7 +72,13 @@ beforeAll(async () => {
     origin: "tunnel",
     forwardBlockReason: "signature-failed",
     processed: false,
-  });
+  };
+}
+
+beforeAll(async () => {
+  const { addEvent } = await import("@/lib/webhook-store");
+  await addEvent(blockedDelivery("WH-TUNNEL-BLOCKED-1"));
+  await addEvent(blockedDelivery(RESERVED_ID));
 });
 
 describe("a blocked delivery in the customer timeline", () => {
@@ -99,6 +109,47 @@ describe("a blocked delivery in the activity feed", () => {
     expect(item?.kind).toBe("webhook");
     expect(item?.sub).toMatch(/blocked/i);
     expect(item?.title).toMatch(/refused to forward/i);
+  });
+});
+
+describe("a delivery's entries link to it in the Webhooks drawer (#1261)", () => {
+  it("happy path: the customer timeline links the delivery to ?event=<its id>", async () => {
+    const { getCustomerTimeline } = await import("@/lib/paypal");
+    const { events: timeline } = await getCustomerTimeline(customer);
+
+    expect(
+      timeline.find((e) => e.id === "webhook-WH-TUNNEL-BLOCKED-1")?.href,
+    ).toBe("/dashboard/webhooks?event=WH-TUNNEL-BLOCKED-1");
+  });
+
+  it("boundary: an id with reserved characters is encoded in the customer timeline's link", async () => {
+    const { getCustomerTimeline } = await import("@/lib/paypal");
+    const { events: timeline } = await getCustomerTimeline(customer);
+    const href = timeline.find((e) => e.id === `webhook-${RESERVED_ID}`)?.href;
+
+    expect(href).toBe(RESERVED_HREF);
+    // And the drawer reads back exactly the id it was given.
+    expect(
+      new URL(href ?? "", "http://localhost").searchParams.get("event"),
+    ).toBe(RESERVED_ID);
+  });
+
+  it("happy path: the activity feed links the delivery to ?event=<its id>", async () => {
+    const { getActivityItems } = await import("@/lib/activity");
+    const items = await getActivityItems();
+
+    expect(
+      items.find((i) => i.id === "webhook-WH-TUNNEL-BLOCKED-1")?.href,
+    ).toBe("/dashboard/webhooks?event=WH-TUNNEL-BLOCKED-1");
+  });
+
+  it("boundary: an id with reserved characters is encoded in the activity feed's link", async () => {
+    const { getActivityItems } = await import("@/lib/activity");
+    const items = await getActivityItems();
+
+    expect(items.find((i) => i.id === `webhook-${RESERVED_ID}`)?.href).toBe(
+      RESERVED_HREF,
+    );
   });
 });
 

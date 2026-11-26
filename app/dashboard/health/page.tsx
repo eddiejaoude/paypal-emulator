@@ -5,6 +5,8 @@ import { getHealthHistory } from "@/lib/health-history-store";
 import { HealthHistorySection } from "@/components/dashboard/health-history";
 import type { HealthCheck, HealthStatus } from "@/types";
 import { IconExternal, IconWarn } from "@/components/ui/icons";
+import { CheckPayPalStatusButton } from "@/components/dashboard/check-paypal-status";
+import { PAYPAL_SANDBOX_STATUS_URL } from "@/lib/paypal-errors";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
@@ -130,6 +132,12 @@ function CheckCard({ check }: { check: HealthCheck }) {
             {check.fixLabel}
             <IconExternal />
           </a>
+          {/* Where Health sends the developer to PayPal's status page (the
+              auth check's no-answer or 5xx warning, lib/paypal.ts), it can
+              also ask PayPal from here, on a press (#1192). */}
+          {check.fixUrl === PAYPAL_SANDBOX_STATUS_URL && (
+            <CheckPayPalStatusButton />
+          )}
         </div>
       )}
     </div>
@@ -138,6 +146,8 @@ function CheckCard({ check }: { check: HealthCheck }) {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
+// Rendered whole, not streamed: measured for #1200 against the 300ms rule (RSC 8 to 32ms on
+// `next start`, 41 to 58ms warm on `next dev`), it did not qualify for a Suspense boundary.
 export default async function HealthPage({
   searchParams,
 }: {

@@ -7,6 +7,7 @@
  */
 
 import { SandboxStatusLink } from "@/components/dashboard/error-explanation-card";
+import { CheckPayPalStatusButton } from "@/components/dashboard/check-paypal-status";
 import { Button } from "@/components/ui/button";
 import { IconX } from "@/components/ui/icons";
 import { fmtTimeWithSeconds } from "@/lib/format";
@@ -74,16 +75,19 @@ export function PollingDetails({
           </p>
         )}
         {syncError && (
-          <p className="text-xs text-amber-400 break-words">
-            Auto-sync failed: {syncError}. The dashboard may be showing stale
-            data. Use the Sync button to retry.
-            {syncStatusLink && (
-              <>
-                {" "}
-                <SandboxStatusLink />
-              </>
-            )}
-          </p>
+          <div>
+            <p className="text-xs text-amber-400 break-words">
+              Auto-sync failed: {syncError}. The dashboard may be showing stale
+              data. Use the Sync button to retry.
+              {syncStatusLink && (
+                <>
+                  {" "}
+                  <SandboxStatusLink />
+                </>
+              )}
+            </p>
+            {syncStatusLink && <CheckPayPalStatusButton />}
+          </div>
         )}
       </div>
 

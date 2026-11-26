@@ -35,9 +35,9 @@
  */
 
 import { Buffer } from "node:buffer";
+import { paypalDebugId } from "@/lib/paypal-errors";
 import {
   encodeRequest,
-  extractDebugId,
   parseBody,
   type ContractClient,
   type ContractExchange,
@@ -146,7 +146,7 @@ export class EmulatorClient implements ContractClient {
       path: request.path,
       status: response.status,
       body: parsed,
-      debugId: extractDebugId(response.headers, parsed),
+      debugId: paypalDebugId(response.headers, parsed),
       requestId: request.requestId ?? null,
       requestHeaders: redactHeaders(headers),
     };

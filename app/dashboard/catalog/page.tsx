@@ -181,7 +181,11 @@ export default async function CatalogPage() {
           </p>
         </div>
         {!hasError && view.status !== "snapshot" && (
-          <CatalogApply status={view.status} mode={view.mode} />
+          <CatalogApply
+            status={view.status}
+            mode={view.mode}
+            counts={view.diff?.summary}
+          />
         )}
       </div>
 

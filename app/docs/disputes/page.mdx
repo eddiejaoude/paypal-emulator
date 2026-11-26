@@ -70,7 +70,7 @@ Each row shows the dispute id and buyer, the disputed capture (linking to its or
 - **Buyer accepts offer**: the buyer's side of your offer, simulated, which refunds the offered amount.
 - **Escalate**: inquiry to PayPal claim.
 - **Accept claim**: with a "refunds the buyer?" confirm, because it genuinely does.
-- **Win as seller / Buyer wins**: the adjudicate endpoint, either way.
+- **Win as seller / Buyer wins**: the adjudicate endpoint, either way. Each settles the dispute for good, so each asks first, the way **Accept claim** does: **Yes, settle** keeps the money captured, **Yes, refund** refunds the capture, and **Keep** (or Escape) backs out.
 
 ## What your handler should take from this
 

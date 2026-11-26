@@ -20,10 +20,18 @@
  * static when the OS asks for it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import type { ApiLogEntry } from "@/lib/api-log-store";
 import { RequestsClient } from "@/components/dashboard/requests-client";
 import { replayRecordedRequest } from "@/app/actions/requests";
+import { checkPayPalSandboxStatus } from "@/app/actions/paypal-status";
+import { CONNECTION_TEST_LOG_ID_PREFIX } from "@/lib/error-groups";
 
 // The replay editor imports the Server Action module eagerly; it pulls in
 // next/headers, which does not exist in jsdom. Only the replay test below
@@ -34,6 +42,11 @@ vi.mock("@/app/actions/requests", () => ({
 // The same for the row's "Add to workflow" form (#361).
 vi.mock("@/app/actions/workflow", () => ({
   addStepToWorkflow: vi.fn(),
+}));
+// "Check PayPal status" (#1192): mocked, so a press is counted and a render
+// that called it would be caught. Nothing here may reach the network.
+vi.mock("@/app/actions/paypal-status", () => ({
+  checkPayPalSandboxStatus: vi.fn(),
 }));
 
 /** A recorded call, with the fields the table reads filled in. */
@@ -374,6 +387,194 @@ describe("the test scenario a call was sent under (#351)", () => {
   });
 });
 
+describe("the answer's recorded headers (#1220)", () => {
+  function expanded(entry: ApiLogEntry): string {
+    table([entry]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Expand request GET /v2/checkout/orders/${entry.id}`,
+      }),
+    );
+    const label = screen.getByText("Response headers");
+    return label.closest("section")?.querySelector("pre")?.textContent ?? "";
+  }
+
+  it("lists the headers the row recorded, right after the request's", () => {
+    const text = expanded(
+      log("ORD-429", {
+        status: 429,
+        responseHeaders: {
+          "content-type": "application/json",
+          "retry-after": "1",
+        },
+      }),
+    );
+    expect(text).toBe("content-type: application/json\nretry-after: 1");
+
+    // Directly after the request headers, as the section beside it.
+    const request = screen.getByText("Request headers").closest("section");
+    expect(request?.nextElementSibling).toBe(
+      screen.getByText("Response headers").closest("section"),
+    );
+  });
+
+  it("says an answer carried none of them", () => {
+    expect(expanded(log("ORD-NONE", { responseHeaders: {} }))).toBe(
+      "(none of the recorded headers were sent)",
+    );
+  });
+
+  it("says an older row never recorded them", () => {
+    expect(expanded(log("ORD-OLD"))).toBe(
+      "Not recorded: this call was logged before PayPal Emulator stored response headers.",
+    );
+  });
+
+  it("says PayPal Emulator's own credential check never stores them, rather than calling the row old", () => {
+    expect(expanded(log(`${CONNECTION_TEST_LOG_ID_PREFIX}abc`))).toBe(
+      "Not recorded: PayPal Emulator's own credential checks do not store response headers.",
+    );
+  });
+});
+
+describe("why a verification answered FAILURE (#1268)", () => {
+  function open(entry: ApiLogEntry): void {
+    table([entry]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Expand request GET /v2/checkout/orders/${entry.id}`,
+      }),
+    );
+  }
+
+  it("writes the reason header out as a sentence, above the response body", () => {
+    open(
+      log("VERIFY-FAILED", {
+        responseBody: '{"verification_status":"FAILURE"}',
+        responseHeaders: {
+          "content-type": "application/json",
+          "x-paypal-emulator-verification-reason": "body-modified",
+        },
+      }),
+    );
+    const line = screen.getByTestId("verification-reason");
+    expect(line.textContent).toBe(
+      "Why FAILURE: webhook_event is not the body you received, byte for byte. Post it back exactly as received: parsing and re-serializing it can change it.",
+    );
+    // Read before the body it explains.
+    const body = screen.getByText("Response body").closest("section");
+    expect(line.nextElementSibling).toBe(body);
+  });
+
+  it("says nothing for a row without the header, or with a code this build does not know", () => {
+    open(log("VERIFY-OK", { responseHeaders: {} }));
+    expect(screen.queryByTestId("verification-reason")).toBeNull();
+    cleanup();
+    open(
+      log("VERIFY-NEWER", {
+        responseHeaders: {
+          "x-paypal-emulator-verification-reason": "from-a-newer-build",
+        },
+      }),
+    );
+    expect(screen.queryByTestId("verification-reason")).toBeNull();
+  });
+});
+
+describe("who sent the call (#1239, #1243)", () => {
+  function correlation(entry: ApiLogEntry): string {
+    table([entry]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Expand request GET /v2/checkout/orders/${entry.id}`,
+      }),
+    );
+    const label = screen.getByText("Correlation");
+    return label.closest("section")?.textContent ?? "";
+  }
+
+  it.each([
+    ["mcp", "MCP tool"],
+    ["dashboard", "Dashboard action"],
+  ] as const)("names a %s row as PayPal Emulator's own", (origin, label) => {
+    expect(correlation(log("ORD-SENDER", { origin }))).toContain(
+      `Sent by PayPal Emulator (${label}), not by your app, so Health and the Overview's first session card do not count it.`,
+    );
+  });
+
+  it("shows the User-Agent the caller sent", () => {
+    expect(
+      correlation(log("ORD-UA", { userAgent: "PayPal-Node-SDK/1.0" })),
+    ).toContain("User-Agent: PayPal-Node-SDK/1.0");
+  });
+
+  it("reads a readable assertion back as the merchant it named, and links the forwarded headers", () => {
+    const text = correlation(
+      log("ORD-ASSERT", {
+        authAssertion: {
+          alg: "none",
+          signed: false,
+          iss: "client_id",
+          payer_id: "merchant_payer_id",
+        },
+      }),
+    );
+    expect(text).toContain(
+      "Sent with PayPal-Auth-Assertion for payer_id merchant_payer_id, issued by client_id (unsigned). The proxy does not forward this header, so the call was answered as the account that owns the access token, not as that merchant.",
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "See which headers are forwarded" })
+        .getAttribute("href"),
+    ).toBe("/docs/api-proxy#forwarded-headers");
+  });
+
+  it("names the email when the assertion carries no payer_id, and a signed one's alg", () => {
+    expect(
+      correlation(
+        log("ORD-EMAIL", {
+          authAssertion: {
+            alg: "HS256",
+            signed: true,
+            email: "merchant@example.com",
+          },
+        }),
+      ),
+    ).toContain(
+      "Sent with PayPal-Auth-Assertion for email merchant@example.com (signed, HS256).",
+    );
+  });
+
+  it("says for no merchant when the assertion names neither", () => {
+    expect(
+      correlation(
+        log("ORD-NOBODY", { authAssertion: { alg: "none", signed: false } }),
+      ),
+    ).toContain("Sent with PayPal-Auth-Assertion for no merchant (unsigned).");
+  });
+
+  it("says an unreadable assertion is not a readable JWT", () => {
+    const text = correlation(
+      log("ORD-GARBLED", { authAssertion: { unreadable: true } }),
+    );
+    expect(text).toContain(
+      "Sent with a PayPal-Auth-Assertion that is not a readable JWT. The proxy does not forward this header.",
+    );
+    expect(
+      screen.getByRole("link", { name: "See which headers are forwarded" }),
+    ).toBeTruthy();
+  });
+
+  it("shows neither line for a row that recorded neither", () => {
+    const text = correlation(log("ORD-PLAIN"));
+    expect(text).not.toContain("User-Agent");
+    expect(text).not.toContain("PayPal-Auth-Assertion");
+    expect(
+      screen.queryByRole("link", { name: "See which headers are forwarded" }),
+    ).toBeNull();
+  });
+});
+
 describe("PayPal's sandbox status page on a failure that may be PayPal's (#1033)", () => {
   const STATUS_PAGE = "https://www.paypal-status.com/product/sandbox";
   const statusLink = () =>
@@ -409,6 +610,11 @@ describe("PayPal's sandbox status page on a failure that may be PayPal's (#1033)
       expect(link?.getAttribute("href")).toBe(STATUS_PAGE);
       expect(link?.getAttribute("target")).toBe("_blank");
       expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+      // The button sits beside the link, and rendering it asks nothing.
+      expect(
+        screen.getAllByRole("button", { name: "Check PayPal status" }),
+      ).toHaveLength(1);
+      expect(checkPayPalSandboxStatus).not.toHaveBeenCalled();
     },
   );
 
@@ -452,6 +658,53 @@ describe("PayPal's sandbox status page on a failure that may be PayPal's (#1033)
       expandFailed({ target, status, responseBody: "{}" });
 
       expect(statusLink()).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Check PayPal status" }),
+      ).toBeNull();
     },
   );
+});
+
+describe("the inspector's invalid_client card on a sandbox exchange (#1192)", () => {
+  function expandExchange(over: Partial<ApiLogEntry>) {
+    table([
+      log("T", {
+        method: "POST",
+        path: "/v1/oauth2/token",
+        status: 401,
+        target: "sandbox",
+        responseBody: JSON.stringify({
+          error: "invalid_client",
+          error_description: "Client Authentication failed",
+        }),
+        ...over,
+      }),
+    ]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Expand request POST /v1/oauth2/token",
+      }),
+    );
+  }
+
+  it("names the emulator pair in its cause and fix when the row was stamped with it", () => {
+    expandExchange({ credentialKind: "emulator-pair" });
+    expect(
+      screen.getByText(
+        "Your app sent PayPal Emulator's paypal-emulator-mock pair, which only the local emulator accepts.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Put your sandbox app's client id and secret in your app's .env, restart it, and mint a new token through the proxy.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("boundary: a row recorded before the stamp keeps the catalog's cause", () => {
+    expandExchange({});
+    expect(
+      screen.getByText(/or the emulator's paypal-emulator-mock pair still in/),
+    ).toBeTruthy();
+  });
 });

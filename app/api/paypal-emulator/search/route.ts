@@ -5,6 +5,7 @@ import { customerLabelFor, paypalIdFor } from "@/types";
 import { jsonError } from "@/lib/api-error";
 import { forbiddenTunnel } from "@/lib/request-origin";
 import { subscriberHref } from "@/lib/subscriber-href";
+import { webhookEventHref } from "@/lib/webhook-event-href";
 
 export interface SearchItem {
   /**
@@ -72,14 +73,14 @@ export async function GET(req: Request): Promise<Response> {
         label: e.type,
         sub: `${e.resourceId} · ${e.status}`,
         // Opens the Webhooks page with this event preselected in the drawer
-        href: `/dashboard/webhooks?event=${encodeURIComponent(e.id)}`,
+        href: webhookEventHref(e.id),
       })),
       ...subscribers.map((s): SearchItem => ({
         type: "subscriber",
         id: s.id,
         label: s.email,
         sub: `${s.planName} · ${s.status}`,
-        // Opens the Subscriptions page that holds this row, scrolled to it
+        // Opens the subscription's own page
         href: subscriberHref(s.id),
       })),
     ];

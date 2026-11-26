@@ -53,6 +53,7 @@ import { at } from "@/tests/support/at";
  * @action mintNewToken
  * @action updateWebhookEndpointEvents
  * @action removeObservedPayment
+ * @action dismissCredentialHintFor
  * @route /api/paypal/[...path]
  */
 
@@ -939,6 +940,10 @@ test.describe("Sandbox mode", () => {
         "https://www.paypal-status.com/product/sandbox",
       );
       await expect(page.getByText(/Client ID and Secret/)).toHaveCount(0);
+      // Beside the status page, the check that asks PayPal on a press (#1192).
+      await expect(
+        page.getByRole("button", { name: "Check PayPal status" }),
+      ).toBeVisible();
 
       // A refused pair is the credentials' fault, and the fix is the place
       // a sandbox app is added again.
@@ -954,6 +959,10 @@ test.describe("Sandbox mode", () => {
         "href",
         "/dashboard/settings?tab=sandbox#sandbox-profiles",
       );
+      // A refused pair is not PayPal's outage, so no status check is offered.
+      await expect(
+        page.getByRole("button", { name: "Check PayPal status" }),
+      ).toHaveCount(0);
       await expectNoSeriousA11yViolations(
         page,
         "/dashboard/health with a refused sandbox pair",
@@ -1025,6 +1034,14 @@ test.describe("Sandbox mode", () => {
         name: "PayPal docs (opens in a new tab)",
       }),
     ).toBeVisible();
+    // "Check PayPal status" sits beside the link (#1192). It is never
+    // pressed here: the suite never leaves the machine, and a press is the
+    // only thing that reads PayPal's status feed.
+    const checkStatus = explainer.getByRole("button", {
+      name: "Check PayPal status",
+    });
+    await expect(checkStatus).toBeVisible();
+    await expect(explainer.getByTestId("paypal-status-result")).toBeEmpty();
     expect(statusRequests).toEqual([]);
 
     await expectNoSeriousA11yViolations(
@@ -1032,8 +1049,13 @@ test.describe("Sandbox mode", () => {
       "/dashboard/requests with a failed sandbox row selected",
     );
 
-    // Keyboard only: Tab reaches it, Enter follows it into a new tab.
+    // Keyboard only: Tab reaches the link and then the button beside it,
+    // Shift+Tab goes back, and Enter follows the link into a new tab.
     await focusByTab(page, statusLink);
+    await expect(statusLink).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(checkStatus).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
     await expect(statusLink).toBeFocused();
     const popup = page.waitForEvent("popup");
     await page.keyboard.press("Enter");
@@ -1065,6 +1087,82 @@ test.describe("Sandbox mode", () => {
     await expect(
       page.getByRole("link", { name: /PayPal sandbox status/ }),
     ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Check PayPal status" }),
+    ).toHaveCount(0);
+  });
+
+  test("the emulator's pair sent to the sandbox raises the hint and names itself in invalid_client (#1192)", async ({
+    page,
+    request,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const exchangeId = `e2e-1192-pair-${Date.now()}`;
+    await fakeMode(request, "BAD_CREDENTIALS");
+    try {
+      const exchange = await request.post("/api/paypal/v1/oauth2/token", {
+        headers: {
+          authorization: `Basic ${Buffer.from("paypal-emulator-mock:paypal-emulator-mock").toString("base64")}`,
+          "content-type": "application/x-www-form-urlencoded",
+          "paypal-request-id": exchangeId,
+        },
+        data: "grant_type=client_credentials",
+      });
+      expect(exchange.status()).toBe(401);
+    } finally {
+      await fakeMode(request, "SUCCESS");
+    }
+
+    const HINT =
+      "Your app's last token request sent the emulator's paypal-emulator-mock client id to PayPal's sandbox, which refuses it. Put your sandbox app's client id and secret in your app's .env and restart it.";
+
+    // The Overview, above the figures.
+    await page.goto("/dashboard");
+    await expect(
+      page.getByTestId("credential-target-hint").getByRole("status"),
+    ).toHaveText(HINT);
+
+    // API Requests, and the row's explanation names the pair.
+    await page.goto(
+      `/dashboard/requests?requestId=${encodeURIComponent(exchangeId)}`,
+    );
+    const hint = page.getByTestId("credential-target-hint");
+    await expect(hint.getByRole("status")).toHaveText(HINT);
+    await page
+      .getByRole("button", { name: "Expand request POST /v1/oauth2/token" })
+      .click();
+    const explainer = page.locator("section", {
+      hasText: "What this error means",
+    });
+    await expect(
+      explainer.getByText("invalid_client", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      explainer.getByText(
+        "Your app sent PayPal Emulator's paypal-emulator-mock pair, which only the local emulator accepts.",
+      ),
+    ).toBeVisible();
+    await expect(
+      explainer.getByText(
+        "Put your sandbox app's client id and secret in your app's .env, restart it, and mint a new token through the proxy.",
+      ),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with the credentials hint shown",
+    );
+
+    // Keyboard only: Tab reaches Dismiss, Enter hides the hint and focus
+    // lands on the page's main region rather than the document body.
+    const dismiss = hint.getByRole("button", { name: "Dismiss" });
+    await expect(dismiss).toHaveAttribute("data-hydrated", "true");
+    await focusByTab(page, dismiss);
+    await expect(dismiss).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("credential-target-hint")).toHaveCount(0);
+    await expect(page.locator("#main")).toBeFocused();
+    await page.goto("/dashboard");
+    await expect(page.getByTestId("credential-target-hint")).toHaveCount(0);
   });
 
   test("a saved transaction filter is sent to PayPal on the next sync", async ({
@@ -1076,7 +1174,18 @@ test.describe("Sandbox mode", () => {
     await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_searches`, { data: {} });
 
     await page.goto("/dashboard/payments");
+    // Folded under a summary of what is stored (#1193): closed on load, and
+    // a native <summary>, so Enter opens it and Space closes it again.
+    const scope = page.getByText("PayPal sync scope: no PayPal-side filters");
     const filters = page.getByTestId("sync-filters");
+    await expect(scope).toBeVisible();
+    await expect(filters).toBeHidden();
+    await scope.focus();
+    await page.keyboard.press("Enter");
+    await expect(filters).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(filters).toBeHidden();
+    await scope.click();
     await filters.getByLabel("Transaction status").selectOption("S");
     await filters.getByLabel("Currency").selectOption("USD");
     await filters.getByRole("button", { name: "Save sync filters" }).click();
@@ -1113,6 +1222,12 @@ test.describe("Sandbox mode", () => {
 
     // Leave the filters off for the tests that follow.
     await page.goto("/dashboard/payments");
+    // The summary names the stored filters, so it proves the save landed.
+    const storedScope = page.getByText(
+      "PayPal sync scope: status S · currency USD",
+    );
+    await expect(storedScope).toBeVisible();
+    await storedScope.click();
     const reset = page.getByTestId("sync-filters");
     await reset.getByLabel("Transaction status").selectOption("");
     await reset.getByLabel("Currency").selectOption("");

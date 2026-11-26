@@ -2,8 +2,15 @@ import "server-only";
 
 import { createClient, type Client, type InStatement } from "@libsql/client";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { RESET_BACKUPS_KEPT, RESET_TABLES } from "@/lib/data-reset";
 import { dataDir } from "@/lib/env-flags";
 import {
   type DbEnv,
@@ -223,13 +230,144 @@ async function closeEnvDb(path: string): Promise<void> {
   }
 }
 
-/** Unlink a database file and the two sidecars WAL mode keeps beside it. */
+/**
+ * Unlink a database file, the two sidecars WAL mode keeps beside it, and the
+ * reset's backups of it (`backupEnvDb`). The backups go too because every
+ * caller is deleting the data for good: "Also delete its data" on a profile,
+ * and the orphan sweep of a file nothing can open. A `.bak` left behind
+ * would be the same rows under another name.
+ */
 function removeDbFiles(path: string): void {
   for (const suffix of ["", "-wal", "-shm"]) {
     // force: a sidecar only exists while the file is open, and a clean close
     // removes it — its absence is the normal case, not an error.
     rmSync(`${path}${suffix}`, { force: true });
   }
+  for (const name of listBackups(path, { partial: true })) {
+    rmSync(join(dirname(path), name), { force: true });
+  }
+}
+
+// ─── Backups ───────────────────────────────────────────────────────────────
+//
+// "Reset all data" copies the environment's file before it deletes anything
+// (#1258), so a reset run by a test suite or an agent against the wrong data
+// dir is recoverable by hand (/docs/modes, "Restore a reset from its backup").
+
+/**
+ * The stamp in a backup's name: the UTC instant in ISO 8601 basic format, to
+ * the millisecond (`20261029T021500.123Z`), plus `-<n>` when a copy with
+ * that stamp already exists. The stamp repeats whenever `Date` is pinned,
+ * which this repository does on purpose (the frozen e2e evidence clock, the
+ * test clock), and a repeat must never replace a copy the developer was
+ * promised. Captured: the instant, then the counter.
+ */
+const BACKUP_STAMP = String.raw`(\d{8}T\d{6}\.\d{3}Z)(?:-(\d+))?`;
+
+/**
+ * The basenames of one database file's backups, oldest first.
+ * `<file>.<stamp>.bak`, matched whole and anchored on the file's own name, so
+ * `sandbox.a.db`'s backups are never confused with another profile's, even
+ * one whose id starts the same way. `partial` adds the `.bak.tmp` a crashed
+ * backup can leave, which `removeDbFiles` deletes with the file and
+ * `backupEnvDb` sweeps before it writes.
+ *
+ * Ordered by instant, then by counter: a plain string sort would put
+ * `…Z-1.bak` before `…Z.bak`, because `-` sorts before `.`.
+ */
+function listBackups(
+  dbPath: string,
+  opts: { partial?: boolean } = {},
+): string[] {
+  const dir = dirname(dbPath);
+  if (!existsSync(dir)) return [];
+  const file = basename(dbPath).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(
+    `^${file}\\.${BACKUP_STAMP}\\.bak${opts.partial ? "(?:\\.tmp)?" : ""}$`,
+  );
+  return readdirSync(dir)
+    .flatMap((name) => {
+      const match = pattern.exec(name);
+      return match
+        ? [{ name, instant: match[1] ?? "", copy: Number(match[2] ?? 0) }]
+        : [];
+    })
+    .sort((a, b) =>
+      a.instant === b.instant
+        ? a.copy - b.copy
+        : a.instant < b.instant
+          ? -1
+          : 1,
+    )
+    .map(({ name }) => name);
+}
+
+/**
+ * Write a consistent copy of an environment's database to
+ * `<file>.<stamp>.bak` in the data directory, keep the
+ * {@link RESET_BACKUPS_KEPT} newest copies of that one file, and return the
+ * new copy's basename. Returns null, writing nothing, when every table the
+ * reset empties is already empty: a run of resets on an empty store would
+ * otherwise rotate the last copy that held anything out of the directory.
+ *
+ * `VACUUM INTO` on the open client, never a file copy: rows committed since
+ * the last checkpoint live in `<file>-wal`, and a copy of the `.db` alone
+ * would miss them (#868, the section on the write-ahead log below). The copy
+ * is written under a `.tmp` name and renamed into place, so a crash never
+ * leaves a half-written `.bak` that looks like a good one.
+ *
+ * Throws when the copy fails, and the reset then deletes nothing: a reset
+ * that promises a backup must not run without one.
+ */
+export async function backupEnvDb(env: DbEnv): Promise<string | null> {
+  const path = envDbPath(env);
+  const client = await openDb(env);
+  const probe = await client.execute(
+    `SELECT ${Object.keys(RESET_TABLES)
+      .map((table) => `EXISTS (SELECT 1 FROM ${table})`)
+      .join(" OR ")} AS has_rows`,
+  );
+  if (Number(probe.rows[0]?.has_rows ?? 0) === 0) return null;
+
+  const dir = dirname(path);
+  // A crashed backup's `.tmp`, whatever its stamp: nothing else deletes the
+  // leftovers of the offline file, which is never swept.
+  for (const leftover of listBackups(path, { partial: true })) {
+    if (leftover.endsWith(".tmp")) {
+      rmSync(join(dir, leftover), { force: true, recursive: true });
+    }
+  }
+
+  // nowIso() with the separators dropped: 2026-10-29T02:15:00.123Z becomes
+  // 20261029T021500.123Z, the shape BACKUP_STAMP matches. A name already
+  // taken gets the next free `-<n>` instead of replacing that copy.
+  const stem = `${basename(path)}.${nowIso().replace(/[-:]/g, "")}`;
+  let name = `${stem}.bak`;
+  for (let copy = 1; existsSync(join(dir, name)); copy++) {
+    name = `${stem}-${copy}.bak`;
+  }
+  const target = join(dir, name);
+  const partial = `${target}.tmp`;
+  // `recursive` so the cleanup cannot throw over the cause: the `.tmp` name
+  // is this function's own, and whatever stands there is a leftover.
+  const cleanUp = { force: true, recursive: true };
+  try {
+    await client.execute({ sql: `VACUUM INTO ?`, args: [partial] });
+    renameSync(partial, target);
+  } catch (err) {
+    rmSync(partial, cleanUp);
+    throw new Error(
+      `the backup of ${basename(path)} could not be written, so nothing ` +
+        `was deleted (${err instanceof Error ? err.message : String(err)})`,
+      { cause: err },
+    );
+  }
+
+  const backups = listBackups(path);
+  for (const old of backups.slice(0, -RESET_BACKUPS_KEPT)) {
+    rmSync(join(dirname(path), old), { force: true });
+  }
+  return name;
 }
 
 /**
@@ -403,7 +541,12 @@ export function withDbEnv<T>(env: DbEnv, fn: () => T): T {
   return envOverride.run(env, fn);
 }
 
-function currentEnv(): DbEnv {
+/**
+ * The environment `getDb()` opens right now: an active `withDbEnv` override,
+ * else the mode. Exported for the callers that have to name the file as
+ * well as query it, such as the reset backing it up first.
+ */
+export function currentDbEnv(): DbEnv {
   return envOverride.getStore() ?? resolveDbEnv();
 }
 
@@ -623,7 +766,7 @@ async function checkpointLiveDbs(): Promise<void> {
  * call it in place of the old `db` singleton + `await ensureSchema()`.
  */
 export async function getDb(): Promise<Client> {
-  return openDb(currentEnv());
+  return openDb(currentDbEnv());
 }
 
 /** The client for an EXPLICIT environment — for routing by what data IS. */
@@ -641,6 +784,17 @@ export async function getDbForEnv(env: DbEnv): Promise<Client> {
 export const ACTIVITY_SEEN_KEY = "activity_seen_at";
 
 /**
+ * Set in the offline file while the developer has asked for an EMPTY offline
+ * store (`seed=none` on the reset, #1258). `ensureOfflineSeed()` otherwise
+ * refills an empty offline store on the next emulator request, dashboard
+ * render or boot, so the choice has to be stored to stick. It is a row of
+ * `paypal_emulator_config`, which the reset does not empty, and
+ * `seedOfflineData()` deletes it, so "Reload samples" and a plain reset both
+ * bring the samples back.
+ */
+export const OFFLINE_SEED_DECLINED_KEY = "offline_seed_declined";
+
+/**
  * The same, for the API Requests page. Read and written through
  * lib/api-log-store.ts, which owns the `api_logs` table the count is over.
  *
@@ -650,6 +804,16 @@ export const ACTIVITY_SEEN_KEY = "activity_seen_at";
  * Requests page.
  */
 export const REQUESTS_SEEN_KEY = "requests_seen_at";
+
+/**
+ * When the developer's handler last fetched the webhook signing certificate
+ * over HTTP (`GET /v1/notifications/certs/{id}`, #1268): the evidence that
+ * it verifies deliveries itself, by PayPal's self-verification method.
+ * Written by handleGetWebhookCert and read through lib/webhook-store.ts.
+ * Per database like the watermarks above, and unlike them deleted by the
+ * reset, because it is a fact about the data the reset deletes.
+ */
+export const WEBHOOK_CERT_FETCHED_KEY = "webhook_cert_fetched_at";
 
 /**
  * How far the resource-link recovery pass has read.
@@ -788,7 +952,26 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- The Test Lab fault case this delivery was deliberately made to
         -- exercise (FaultCase in lib/webhook-policy.ts, #359). NULL for every
         -- ordinary delivery, which is every row stored before it existed.
-        fault_case TEXT
+        fault_case TEXT,
+        -- What the developer's handler answered on each forward attempt
+        -- (ForwardAttemptResponse, #1220), as a JSON object keyed by the
+        -- attempt's index in attempts ("0", "1", ...). Its own column, not
+        -- a field of each attempt, so the list, feed and stat reads, which
+        -- all read attempts, never load a handler's body. An attempt with no
+        -- key (a transport error, or one recorded before this column) has
+        -- no answer to show.
+        attempt_responses TEXT NOT NULL DEFAULT '{}',
+        -- What the developer's HANDLER did about this delivery's signature
+        -- (HandlerVerificationState in lib/webhook-policy.ts, #1268):
+        -- 'verified' or 'failed' from its verify-webhook-signature call,
+        -- 'self-verified' from a certificate fetch while the delivery was
+        -- in flight. NULL when nothing was seen. Never written by the
+        -- insert paths, so a re-upsert leaves it alone. _at is when PayPal
+        -- Emulator saw it; _reason is the VerificationFailureReason of a
+        -- 'failed' the emulator could explain, NULL otherwise.
+        handler_verification TEXT,
+        handler_verification_at TEXT,
+        handler_verification_reason TEXT
       )`,
       `CREATE INDEX IF NOT EXISTS idx_we_received_at ON webhook_events (received_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_we_type        ON webhook_events (type)`,
@@ -1038,7 +1221,29 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- lib/proxy-headers.ts, #1052); NULL is the developer's app. Added
         -- by ALTER below as well, for a file created before it existed.
         origin           TEXT,
+        -- What kind of client id the developer's app sent on a token
+        -- exchange (classifyClientId, lib/setup-credentials.ts, #1192),
+        -- never the id or the secret; NULL on every other row. Added by
+        -- ALTER below as well, for a file created before it existed.
+        credential_kind  TEXT,
+        -- The caller's User-Agent, masked and cut at 256 characters
+        -- (redactUserAgent, lib/redact.ts, #1243). Recorded, never
+        -- forwarded. Added by ALTER below as well, for a file created
+        -- before it existed.
+        user_agent       TEXT,
+        -- The named claims of the caller's PayPal-Auth-Assertion as JSON
+        -- (readAuthAssertion, lib/redact.ts, #1243). The token itself is
+        -- never stored, and the header is never forwarded. Added by ALTER
+        -- below as well, for a file created before it existed.
+        auth_assertion   TEXT,
         request_headers  TEXT NOT NULL DEFAULT '{}',
+        -- The answer's headers the proxy records (RECORDED_RESPONSE_HEADERS,
+        -- lib/proxy-headers.ts, #1220), as a JSON object. Nullable on
+        -- purpose: NULL is "not recorded" (a row from before this column,
+        -- or a writer that never saw the answer's headers), while '{}' is
+        -- "recorded, none of the listed headers were sent". Added by ALTER
+        -- below as well, for a file created before it existed.
+        response_headers TEXT,
         request_body     TEXT NOT NULL DEFAULT '',
         response_body    TEXT NOT NULL DEFAULT '',
         created_at       TEXT NOT NULL
@@ -1480,6 +1685,23 @@ export async function ensureSchema(db: Client): Promise<void> {
   // counts. Same shape as session_id above.
   await addColumn(`ALTER TABLE api_logs ADD COLUMN origin TEXT`);
 
+  // The answer's recorded headers (#1220). Never backfilled: the proxy
+  // passed them back to the caller and kept none, so an older row stays
+  // NULL and the Requests page says they were not recorded.
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN response_headers TEXT`);
+
+  // The client id kind a developer's token exchange sent (#1192). Never
+  // backfilled, and nothing could be: the stored Authorization value is
+  // masked, so an older exchange stays NULL and shows no hint. Same shape as
+  // session_id above.
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN credential_kind TEXT`);
+
+  // The caller's User-Agent and the claims of its PayPal-Auth-Assertion
+  // (#1243). Never backfilled: the proxy kept neither header, so an older
+  // row stays NULL and its drawer shows neither line.
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN user_agent TEXT`);
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN auth_assertion TEXT`);
+
   // The journey summary columns (Decision B, #444 review). Nullable and
   // never backfilled: a journey saved before this build has them NULL, and
   // the list read falls back to building that one journey live rather than
@@ -1552,6 +1774,22 @@ export async function ensureSchema(db: Client): Promise<void> {
   // Nullable and never backfilled: nothing stored before this build was a
   // fault case, so NULL is the true answer for every existing row (#359).
   await addColumn(`ALTER TABLE webhook_events ADD COLUMN fault_case TEXT`);
+  // Never backfilled: an answer nobody read cannot be recovered, so every
+  // existing row reads `{}` and its attempts show no response (#1220).
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN attempt_responses TEXT NOT NULL DEFAULT '{}'`,
+  );
+  // Never backfilled: what a handler did before this build was not watched,
+  // so every existing row reads "nothing seen" (#1268).
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN handler_verification TEXT`,
+  );
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN handler_verification_at TEXT`,
+  );
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN handler_verification_reason TEXT`,
+  );
 
   // The activity watermark starts at the moment this file first opens under
   // a build that has the column, so nothing already stored counts as unseen:

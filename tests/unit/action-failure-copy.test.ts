@@ -399,10 +399,10 @@ const CALL_SITES: readonly (readonly [
     () => subscription.fireRenewal(SUB_ACTIVE),
   ],
   [
-    "subscription cycle advance",
-    "advance that subscription's billing cycles",
+    "subscription billing advance",
+    "advance that subscription's billing",
     (thrown) => throwOnce(vi.mocked(store.updateSubscriberStatus))(thrown),
-    () => subscription.advanceCycles(SUB_ACTIVE, 2),
+    () => subscription.advanceSubscriptionTo(SUB_ACTIVE, "2026-10-15"),
   ],
   [
     "subscription trial end",

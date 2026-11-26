@@ -498,8 +498,15 @@ export const FEATURES: Feature[] = [
   {
     title: "MCP server",
     summary:
-      "An off-by-default Model Context Protocol endpoint at /api/mcp that lets an AI agent drive the same tools you drive (sync, set_mode, start_tunnel, order and subscription actions) and read back what your integration did.",
+      "An off-by-default Model Context Protocol endpoint at /api/mcp, turned on from the toolbar or with PAYPAL_EMULATOR_MCP=1, that lets an AI agent drive the same tools you drive (sync, set_mode, start_tunnel, order and subscription actions, and offline the buyer's approve and cancel steps) and read back what your integration did.",
     href: "/docs/mcp",
+    area: "Tooling & automation",
+  },
+  {
+    title: "Control API",
+    summary:
+      "HTTP routes for a test suite, for localhost and the hosts in PAYPAL_EMULATOR_TRUSTED_HOSTS: reset the current environment (after saving a backup copy, optionally leaving it empty), wait until PayPal Emulator is ready, read its wiring as JSON, fire a signed webhook at your handler, and list the webhook deliveries with what your handler answered, filtered by type, resource and time. The two POST routes refuse any non-loopback browser Origin. The reset is also the MCP tool reset_data, and the fire is fire_mock_webhook.",
+    href: "/docs/control-api",
     area: "Tooling & automation",
   },
   {
@@ -526,7 +533,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Saved API workflows",
     summary:
-      "Save a PayPal lifecycle as ordered requests, built from recorded calls or Explorer drafts, with {{variable}} values extracted from one answer for the next request, assertions on status, fields, response schema, latency and webhooks, a pause for buyer approval, and a retry from the first failure that resends each step's PayPal-Request-Id. Runs go through the recording proxy to the emulator or the sandbox, never live PayPal, and a run offline says which steps have only emulator evidence behind them.",
+      "Save a PayPal lifecycle as ordered requests, built from recorded calls or Explorer drafts, with {{variable}} values extracted from one answer for the next request, assertions on status, fields, response schema, latency and webhooks, a pause for buyer approval, and a retry from the first failure that resends each step's PayPal-Request-Id. Runs go through the recording proxy to the emulator or the sandbox, never live PayPal, and a run offline says which steps have only emulator evidence behind them. Each workflow's page shows the curl step that runs it in your own CI.",
     href: "/docs/workflows",
     area: "Tooling & automation",
   },
@@ -600,6 +607,20 @@ export const FEATURES: Feature[] = [
     summary:
       "An order your app captures or authorizes through the recording proxy is on the Payments page straight away, marked as one PayPal Emulator observed. A create is listed too when your app asked PayPal for the full representation, because the minimal create answer carries no amount and PayPal Emulator will not invent a currency. PayPal's reporting API can take three hours to publish the payment, and until it does the row is listed but not counted in the Overview figures. The reporting row replaces it when it arrives.",
     href: "/docs/modes",
+    area: "Environments & operations",
+  },
+  {
+    title: "Phones, simulators, containers and CI",
+    summary:
+      "Reach PayPal Emulator from the Android emulator, an iOS simulator, a device on your LAN, another container or a GitHub Actions job, through a loopback route or a host name you list in PAYPAL_EMULATOR_TRUSTED_HOSTS, which widens the Host check and nothing else.",
+    href: "/docs/mobile",
+    area: "Environments & operations",
+  },
+  {
+    title: "Configuration reference",
+    summary:
+      "Every environment variable PayPal Emulator reads is a row on one page: what it does, its default, and whether it belongs in .env.local or the shell of the command that reads it. Startup names any PAYPAL_EMULATOR_* variable it does not read, so a misspelled one does not go unnoticed.",
+    href: "/docs/configuration",
     area: "Environments & operations",
   },
   {

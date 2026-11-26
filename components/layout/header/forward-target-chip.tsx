@@ -9,6 +9,7 @@ import {
 import type { ForwardTargetHealth } from "@/lib/forward-target";
 import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
 import { FORWARD_TARGET_HREF, FORWARD_TARGET_LOCATION } from "@/lib/mode-copy";
+import { useHeaderStatusAttention } from "@/components/layout/header/status-group";
 
 // ─── App indicator ────────────────────────────────────────────────────────────
 
@@ -49,6 +50,13 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
     setHealth(initial);
   }
   const needsProbe = initial.configured && !initial.unverifiedBypass;
+  // The two red verdicts below, so the collapsed Status button can say one
+  // needs attention while this chip is hidden behind it (#1206).
+  useHeaderStatusAttention(
+    "forward-target",
+    health.configured &&
+      (health.unverifiedBypass || health.reachable === false),
+  );
   const [transfer, setTransfer] = useState<PayPalEmulatorTransferEvent | null>(
     null,
   );

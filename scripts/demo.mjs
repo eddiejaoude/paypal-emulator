@@ -4,7 +4,7 @@
  *
  *   npm run demo
  *
- * Runs what README "Run the independent Next.js checkout demo" lists for two
+ * Runs what /docs/examples/nextjs-checkout ("Run it") lists for two
  * terminals, in one:
  *
  *   1. `npm ci` in examples/nextjs-checkout, only when its node_modules is
@@ -20,7 +20,7 @@
  * ends the run non-zero with the child's own error above it.
  *
  * PAYPAL_EMULATOR_OFFLINE=1 is pinned on purpose (the decision on #1030): the command
- * promises the offline loop README, the docs page and e2e/docs.spec.ts
+ * promises the offline loop the docs page and e2e/docs.spec.ts
  * already describe, and pinning makes that independent of whatever sandbox
  * profiles the developer has stored. With it, the first-run wizard never
  * blocks the dashboard (firstRunUnanswered, lib/state-store.ts) and orders are

@@ -2,12 +2,12 @@
  * The first-session card's ticks and its dismissal (lib/first-session.ts,
  * #1027), against a real store in a throwaway data dir.
  *
- * One install walked from a fresh offline start to all four rows done, in
+ * One install walked from a fresh offline start to all five rows done, in
  * order, because each acceptance criterion is a claim about what does NOT
  * tick as much as what does: the seeded samples, the credential test, a call
- * PayPal Emulator sent itself (#1052) and an example-store recording all leave the
- * developer's rows alone, and each of those is asserted before the thing
- * that should tick arrives.
+ * PayPal Emulator sent itself (#1052), an example-store recording and a
+ * handler's FAILURE all leave the developer's rows alone, and each of those
+ * is asserted before the thing that should tick arrives.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,6 +19,7 @@ import {
   PAYPAL_EMULATOR_ORIGINS,
   type PayPalEmulatorOrigin,
 } from "@/lib/proxy-headers";
+import { SET_FORWARD_TARGET_NEXT_STEP } from "@/lib/mode-copy";
 
 // The dismiss action refuses a non-local caller (assertLocalRequest), which
 // reads a Host from the request context: the dashboard's own loopback.
@@ -50,7 +51,15 @@ const { getDb } = await import("@/lib/db");
 const { ACTIVE_PROFILE_KEY, FORWARD_URL_KEY, setConfig } =
   await import("@/lib/state-store");
 const { CONNECTION_TEST_LOG_ID_PREFIX } = await import("@/lib/error-groups");
-const { MOCK_REQUEST_ID_PREFIX } = await import("@/lib/sample-ids");
+const { MOCK_EVENT_ID_PREFIX, MOCK_REQUEST_ID_PREFIX } =
+  await import("@/lib/sample-ids");
+const {
+  addAttempt,
+  addEvent,
+  recordHandlerVerification,
+  recordWebhookCertFetch,
+} = await import("@/lib/webhook-store");
+const { WEBHOOK_CERT_FETCHED_KEY } = await import("@/lib/db");
 const { dismissFirstSessionCard } = await import("@/app/actions/first-session");
 
 let clock = 0;
@@ -86,6 +95,49 @@ async function saveJourneyFrom(
   const open = await startRecording(source);
   await recordCall(`req-${source}-journey`, open.recordingId);
   await saveRecording(open.id);
+}
+
+/**
+ * One delivery stored the way the forward path stores it: the row first,
+ * then each attempt through addAttempt, which is what sets `forwarded` on a
+ * 2xx.
+ */
+async function deliver(
+  id: string,
+  statuses: readonly (number | null)[],
+  faultCase?: "receiver-timeout" | "tampered-body" | "invalid-signature",
+  transmissionId?: string,
+): Promise<void> {
+  clock += 1;
+  const at = new Date(Date.UTC(2026, 0, 1, 13, 0, clock)).toISOString();
+  await addEvent({
+    id,
+    type: "PAYMENT.CAPTURE.COMPLETED",
+    receivedAt: at,
+    forwarded: false,
+    attempts: [],
+    headers: {},
+    rawBody: JSON.stringify({
+      id: `WH-EVT-${id}`,
+      event_type: "PAYMENT.CAPTURE.COMPLETED",
+      resource: { id: `CAP-${id}` },
+    }),
+    origin: "local",
+    ...(faultCase ? { faultCase } : {}),
+  });
+  for (const status of statuses) {
+    await addAttempt(id, {
+      timestamp: at,
+      targetUrl: "http://localhost:3000/api/webhooks/paypal",
+      status,
+      latencyMs: 5,
+      ...(status === null
+        ? { error: "connect ECONNREFUSED 127.0.0.1:3000" }
+        : {}),
+      trigger: "delivery",
+      ...(transmissionId ? { transmissionId } : {}),
+    });
+  }
 }
 
 async function doneSteps(): Promise<string[]> {
@@ -126,7 +178,66 @@ describe("the first session card", () => {
       "record",
       "forward",
       "sandbox",
+      "verify",
     ]);
+    expect(await stepDetail("verify")).toBe(
+      "Verify one delivery in your handler, by postback or with the signing certificate.",
+    );
+  });
+
+  it("never ticks Verify a webhook for a seeded sample or a FAILURE, and says where the FAILURE is", async () => {
+    // A sample stamped verified is still a sample.
+    const sample = `${MOCK_EVENT_ID_PREFIX}VERIFY-1`;
+    await deliver(sample, [500], undefined, sample);
+    expect(
+      await recordHandlerVerification({
+        transmissionId: sample,
+        eventId: `WH-EVT-${sample}`,
+        verdict: "verified",
+        reason: null,
+      }),
+    ).toBe(true);
+    expect(await doneSteps()).toEqual([]);
+
+    // A Test Lab fault test's FAILURE is the correct answer, and its
+    // verified stamp no proof about real deliveries: neither moves the row.
+    await deliver("WH-MOCK-VERIFY-FAULT", [500], "tampered-body", "TX-FAULT");
+    await recordHandlerVerification({
+      transmissionId: "TX-FAULT",
+      eventId: "WH-EVT-WH-MOCK-VERIFY-FAULT",
+      verdict: "failed",
+      reason: "fault-case",
+    });
+    expect(await stepDetail("verify")).toBe(
+      "Verify one delivery in your handler, by postback or with the signing certificate.",
+    );
+    await deliver(
+      "WH-MOCK-VERIFY-FAULT-OK",
+      [500],
+      "invalid-signature",
+      "TX-FAULT-OK",
+    );
+    await recordHandlerVerification({
+      transmissionId: "TX-FAULT-OK",
+      eventId: "WH-EVT-WH-MOCK-VERIFY-FAULT-OK",
+      verdict: "verified",
+      reason: null,
+    });
+    expect(await doneSteps()).toEqual([]);
+
+    await deliver("WH-MOCK-VERIFY-FAILED", [500], undefined, "TX-FAILED");
+    expect(
+      await recordHandlerVerification({
+        transmissionId: "TX-FAILED",
+        eventId: "WH-EVT-WH-MOCK-VERIFY-FAILED",
+        verdict: "failed",
+        reason: "body-modified",
+      }),
+    ).toBe(true);
+    expect(await doneSteps()).toEqual([]);
+    expect(await stepDetail("verify")).toBe(
+      "Your handler called verify-webhook-signature and got FAILURE. Open the delivery to see why.",
+    );
   });
 
   it("does not tick Connect for the credential test alone", async () => {
@@ -171,19 +282,102 @@ describe("the first session card", () => {
     expect(await doneSteps()).toEqual(["connect", "record"]);
   });
 
-  it("ticks the forward target and the sandbox app on the next read", async () => {
+  it("does not tick Forward webhooks on a forward target alone", async () => {
+    await setConfig(
+      FORWARD_URL_KEY,
+      "http://localhost:3000/api/webhooks/paypal",
+    );
+    expect(await doneSteps()).toEqual(["connect", "record"]);
+    expect(await stepDetail("forward")).toBe(
+      "A forward target is set. This ticks when your handler answers 2xx to a delivery: send one from the Test Lab.",
+    );
+  });
+
+  it("does not tick Forward webhooks for a sample, a fault test or a forward nothing answered", async () => {
+    // Not vacuous: the seed's samples really are stored as forwarded.
+    expect(
+      await count(
+        `SELECT COUNT(*) AS count FROM webhook_events
+          WHERE forwarded = 1 AND id LIKE '${MOCK_EVENT_ID_PREFIX}%'`,
+      ),
+    ).toBeGreaterThan(0);
+
+    await deliver("WH-MOCK-FAULT-1", [200], "receiver-timeout");
+    await deliver("WH-MOCK-UNANSWERED-1", [null, null]);
+    expect(
+      await count(
+        `SELECT COUNT(*) AS count FROM webhook_events
+          WHERE forwarded = 1 AND id = 'WH-MOCK-FAULT-1'`,
+      ),
+    ).toBe(1);
+    expect(await doneSteps()).toEqual(["connect", "record"]);
+  });
+
+  it("ticks Forward webhooks once the handler accepts a real delivery", async () => {
+    await deliver("WH-MOCK-ACCEPTED-1", [null, 200]);
+    expect(await doneSteps()).toEqual(["connect", "record", "forward"]);
+    expect(await stepDetail("forward")).toBe(
+      "Your handler has accepted a delivery from PayPal Emulator.",
+    );
+
+    // Clearing the target unticks it: nowhere to deliver the next one.
+    await setConfig(FORWARD_URL_KEY, "");
+    expect(await doneSteps()).toEqual(["connect", "record"]);
+    expect(await stepDetail("forward")).toBe(SET_FORWARD_TARGET_NEXT_STEP);
+
     await setConfig(
       FORWARD_URL_KEY,
       "http://localhost:3000/api/webhooks/paypal",
     );
     expect(await doneSteps()).toEqual(["connect", "record", "forward"]);
+  });
 
+  it("ticks the sandbox app on the next read", async () => {
     await setStoredProfiles([testProfile()]);
     expect(await doneSteps()).toEqual([
       "connect",
       "record",
       "forward",
       "sandbox",
+    ]);
+  });
+
+  it("ticks Verify a webhook on a certificate fetch alone", async () => {
+    await recordWebhookCertFetch();
+    expect(await doneSteps()).toEqual([
+      "connect",
+      "record",
+      "forward",
+      "sandbox",
+      "verify",
+    ]);
+    expect(await stepDetail("verify")).toBe(
+      "Your handler has verified a delivery from PayPal Emulator.",
+    );
+
+    // Forgotten again, so the next case proves the postback on its own.
+    const db = await getDb();
+    await db.execute({
+      sql: `DELETE FROM paypal_emulator_config WHERE key = ?`,
+      args: [WEBHOOK_CERT_FETCHED_KEY],
+    });
+    expect(await doneSteps()).not.toContain("verify");
+  });
+
+  it("ticks Verify a webhook on one real delivery the handler verified", async () => {
+    await deliver("WH-MOCK-VERIFY-OK", [200], undefined, "TX-OK");
+    await recordHandlerVerification({
+      transmissionId: "TX-OK",
+      eventId: "WH-EVT-WH-MOCK-VERIFY-OK",
+      verdict: "verified",
+      reason: null,
+    });
+    expect(await doneSteps()).toEqual([
+      "connect",
+      "record",
+      "forward",
+      "sandbox",
+      "verify",
     ]);
   });
 

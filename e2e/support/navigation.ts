@@ -19,15 +19,18 @@ type UrlMatch = string | RegExp | ((url: URL) => boolean);
  * `expect(page).toHaveURL` gave it the 5s meant for DOM state. That 5s is
  * what a loaded full gate did not answer inside (#816, #930).
  *
- * Under /dashboard, `app/dashboard/loading.tsx` (and the nearer
- * `loading.tsx` beside some pages) lets the router commit the URL with a
- * skeleton before the server has rendered the page, so the URL resolves on
- * "Loading" and the next content assertion would be paying for that render
- * out of its 5s (#508). The skeleton leaving is the second half of the
- * navigation, and `waitFor` holds no budget of its own (the action timeout,
- * unset, as the navigation timeout is), so the assertions after this call
- * measure the page, not the machine. Off the dashboard no skeleton exists
- * and that wait returns at once.
+ * There is no dashboard-wide loading fallback any more (#1200), so under
+ * /dashboard the URL now commits with the page itself on most routes. The
+ * exceptions are the routes that keep a loader of their own, a
+ * `loading.tsx` beside the page (Accounts, Sandboxes), which lets the
+ * router commit the URL with that loader before the server has rendered
+ * the page. There the URL resolves on "Loading" and the next content
+ * assertion would be paying for that render out of its 5s (#508). The
+ * loader leaving is the second half of the navigation, and
+ * `waitFor` holds no budget of its own (the action timeout, unset, as the
+ * navigation timeout is), so the assertions after this call measure the
+ * page, not the machine. Everywhere else no loader exists and that wait
+ * returns at once.
  *
  * `timeout` bounds the URL wait only, for the call sites that already named
  * one. A hard navigation (a plain `<a>`) lands here as well: `waitForURL`
@@ -46,12 +49,11 @@ export async function waitForSoftNavigation(
 }
 
 /**
- * Waits for every dashboard loading skeleton to leave the page. Each
- * `loading.tsx` under app/dashboard marks its root `dashboard-loading`, so
- * this holds whichever boundary the router showed. That is a contract, not a
- * habit: tests/component/dashboard-loading-testid.test.tsx renders every one
- * of them and fails on a root without the id.
- *
+ * Waits for every dashboard loader to leave the page. Each `loading.tsx`
+ * under app/dashboard marks its root `dashboard-loading`, so this holds
+ * whichever one the router showed. That is a contract, not a habit:
+ * tests/component/dashboard-loading-testid.test.tsx renders every one of
+ * them and fails on a root without the id.
  * For a retry loop that waits on the URL itself (a keypress that only counts
  * once React has hydrated): the loop keeps `waitForURL` and its short
  * timeout, and this follows it, so a slow render is not mistaken for an

@@ -81,20 +81,25 @@ const eslintConfig = defineConfig([
               // everything else must go through `await import(...)`. A regex
               // (not a glob group) because gitignore-style `!` negations
               // cannot re-include children of a blanket-excluded directory.
-              // @/lib/mcp/* siblings, plus three proven pure leaves (zero `@/`
-              // imports): lib/sync-data-types, a string tuple + its derived
-              // type the registry shares with lib/sync-store so the `sync`
-              // tool's enum can't drift from the store's SyncDataType union;
-              // lib/money, whose CURRENCY_CODE the tools enforce and
-              // advertise so they can't drift from the rest of PayPal Emulator (#545);
-              // and package.json, which is data, whose `version` the server
-              // reports as serverInfo.version so it can't drift from the
-              // release (#1361).
+              // @/lib/mcp/* siblings, plus four proven pure leaves (zero
+              // runtime `@/` imports): lib/sync-data-types, a string tuple +
+              // its derived type the registry shares with lib/sync-store so
+              // the `sync` tool's enum can't drift from the store's
+              // SyncDataType union; lib/money, whose CURRENCY_CODE the tools
+              // enforce and advertise so they can't drift from the rest of
+              // PayPal Emulator (#545); lib/data-reset, whose seed enum and
+              // reset wording the reset_data tool shares with the reset route
+              // and the Settings card (#1258); and lib/mock-fire, whose
+              // delivery modes and resource kinds fire_mock_webhook
+              // advertises and the Test Lab action and lib/webhook-fire read
+              // (#1263). Plus package.json, which is data, whose `version`
+              // the server reports as serverInfo.version so it can't drift
+              // from the release (#1361).
               regex:
-                "^@/(?!lib/(mcp(/|$)|sync-data-types$|money$)|package\\.json$)",
+                "^@/(?!lib/(mcp(/|$)|sync-data-types$|money$|data-reset$|mock-fire$)|package\\.json$)",
               allowTypeImports: true,
               message:
-                "Static @/ imports are banned in the pure lib/mcp modules (only @/lib/mcp/*, @/lib/sync-data-types, @/lib/money and @/package.json are allowed). Lazy-import via `await import(...)` so the tool registry stays loadable without a database or Next server.",
+                "Static @/ imports are banned in the pure lib/mcp modules (only @/lib/mcp/*, @/lib/sync-data-types, @/lib/money, @/lib/data-reset, @/lib/mock-fire and @/package.json are allowed). Lazy-import via `await import(...)` so the tool registry stays loadable without a database or Next server.",
             },
           ],
         },
@@ -139,10 +144,10 @@ const eslintConfig = defineConfig([
     // Both directories are gitignored, so nothing here is ours to lint.
     "playwright-report/**",
     "test-results/**",
-    // The two example apps are independent projects with their own lint
-    // configs.
+    // The example apps are independent projects with their own lint configs.
     "examples/nextjs-checkout/**",
     "examples/nextjs-login/**",
+    "examples/nextjs-subscriptions/**",
     // PayPal's v6 sample pages, copied verbatim for e2e/sdk-shim.spec.ts
     // (#620): PayPal's code, held to PayPal's own lint, not ours.
     "e2e/fixtures/paypal-v6-sample/**",

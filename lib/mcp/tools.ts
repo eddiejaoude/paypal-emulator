@@ -29,6 +29,12 @@ import type { McpTool } from "@/lib/mcp/server";
 import type { StoredPayment } from "@/types";
 import { SYNC_DATA_TYPES } from "@/lib/sync-data-types";
 import {
+  RESET_BACKUPS_KEPT,
+  RESET_CATEGORIES,
+  RESET_KEEPS,
+  RESET_SEEDS,
+} from "@/lib/data-reset";
+import {
   reqStr,
   reqEnum,
   reqMoney,
@@ -41,6 +47,7 @@ import {
   MONEY_RE,
 } from "@/lib/mcp/validate";
 import { CURRENCY_CODE } from "@/lib/money";
+import { DELIVERY_MODE_NAMES, FIRE_RESOURCE_TYPES } from "@/lib/mock-fire";
 
 // ─── Schema helpers ────────────────────────────────────────────────────────────
 //
@@ -136,6 +143,78 @@ async function emulatorResult(response: {
   // eslint.config.mjs), and a refusal is the only path that reads this.
   const { errorBodyMessage } = await import("@/lib/paypal-errors");
   throw new Error(errorBodyMessage(response.body, EMULATOR_REFUSED));
+}
+
+/**
+ * What every buyer-approval tool answers outside offline mode. Approval is
+ * the buyer's step at PayPal (the create response's `approve` or
+ * `payer-action` link, then a redirect to `return_url`), and in sandbox the
+ * buyer is a real sandbox personal account no tool can sign in as:
+ * https://developer.paypal.com/docs/api/orders/v2/#orders_create
+ */
+const SANDBOX_APPROVAL_REFUSAL =
+  "Approval in sandbox mode is the buyer's step: open the approve link from " +
+  "the create response in a browser and log in as a sandbox personal account.";
+
+/**
+ * The mode gate the three approval tools share, run before anything is read
+ * or changed: the sandbox snapshot's own refusal first (the snapshot is a
+ * sandbox state, so it would otherwise read as the sandbox refusal), then
+ * the sandbox refusal. `what` is the snapshot sentence's subject.
+ */
+async function refuseApprovalOutsideOffline(what: string): Promise<void> {
+  const { sandboxSnapshotActive } = await import("@/lib/state-store");
+  if (sandboxSnapshotActive()) {
+    const { snapshotRefusal } = await import("@/lib/mode-copy");
+    throw new Error(snapshotRefusal(what));
+  }
+  const { isOffline } = await import("@/lib/env");
+  if (!(await isOffline())) throw new Error(SANDBOX_APPROVAL_REFUSAL);
+}
+
+/**
+ * `approve_order` and `approve_subscription`: the buyer's approval, through
+ * the approval page's own Server Action (app/actions/approval.ts), so the
+ * page and the agent run one code path and get one return query. The two
+ * tools differ in the id they take: an `I-` id is a subscription, the test
+ * the approve handler routes on, and the wrong kind is refused before
+ * anything runs, naming the tool that takes it.
+ */
+function approvalTool(
+  name: string,
+  description: string,
+  argKey: "orderId" | "subscriptionId",
+): McpTool {
+  const wantsSubscription = argKey === "subscriptionId";
+  return {
+    name,
+    description,
+    inputSchema: object({ [argKey]: { type: "string" } }, [argKey]),
+    handler: async (args) => {
+      const id = reqStr(args, argKey);
+      if (id.startsWith("I-") !== wantsSubscription) {
+        throw new Error(
+          wantsSubscription
+            ? "subscriptionId is an order id: call approve_order."
+            : "orderId is a subscription id: call approve_subscription.",
+        );
+      }
+      await refuseApprovalOutsideOffline(
+        wantsSubscription ? "Approving a subscription" : "Approving an order",
+      );
+      const { approveOrderAction } = await import("@/app/actions/approval");
+      const result = unwrap(await approveOrderAction(id));
+      return {
+        message: result.message ?? null,
+        // What the buyer's browser is sent to next, with PayPal's return
+        // query (lib/approval-redirect.ts); null when the create named none.
+        returnUrl: result.returnUrl ?? null,
+        ...(result.ignoredReturnUrl
+          ? { ignoredReturnUrl: result.ignoredReturnUrl }
+          : {}),
+      };
+    },
+  };
 }
 
 // ─── Registry ──────────────────────────────────────────────────────────────────
@@ -275,7 +354,14 @@ export const TOOLS: McpTool[] = [
       "predates PayPal Emulator tracking it: null means unknown, not 'no'). A false " +
       "`processed` may carry `processedReason` (body-not-json | no-resource " +
       "| no-subscription-id | no-price | unsupported-event-type | failed; failed " +
-      "means the server log has the error under the event id).",
+      "means the server log has the error under the event id). " +
+      "`handlerVerification` is what PayPal Emulator saw your handler do " +
+      "about the signature: `{ state, at, reason }` with state verified | " +
+      "failed (its verify-webhook-signature call) | self-verified (it " +
+      "fetched the signing certificate while the delivery was in flight), " +
+      "or null when nothing was seen; `reason` is set only on a failed the " +
+      "emulator could explain (see the x-paypal-emulator-verification-reason " +
+      "codes in the webhooks docs).",
     inputSchema: object(limitProp(200)),
     handler: async (args) => {
       const { listWebhookEventsWithPayloads } = await import("@/lib/paypal");
@@ -308,8 +394,10 @@ export const TOOLS: McpTool[] = [
     name: "get_dashboard_stats",
     description:
       "Headline stats: revenue by currency, completed payments, active " +
-      "subscriptions, and webhook handler acceptance over recent real " +
-      "deliveries (null when there are none: seeded samples never count).",
+      "subscriptions, and webhook handler acceptance over the recent real " +
+      "deliveries your handler answered (`rate` null when none was: seeded " +
+      "samples never count). `noAnswer` counts forwards nothing answered at " +
+      "all, never as rejections.",
     inputSchema: NO_ARGS,
     handler: async () => {
       const { getDashboardStats } = await import("@/lib/paypal");
@@ -421,6 +509,35 @@ export const TOOLS: McpTool[] = [
       return unwrap(await sync.switchToSandbox());
     },
   },
+  {
+    name: "reset_data",
+    description:
+      "Delete the current environment's data (the one get_status " +
+      `names): ${Object.values(RESET_CATEGORIES).join(", ")}. It keeps ` +
+      `${RESET_KEEPS.join(", ")}. Before deleting, it writes a backup copy ` +
+      "of the environment's database as a .bak file in the data directory " +
+      `and keeps the ${RESET_BACKUPS_KEPT} newest. Offline, seed 'samples' ` +
+      "(the default) reloads the sample dataset and 'none' leaves the store " +
+      "empty until the next plain reset or Reload samples; a sandbox reset " +
+      "never seeds. Refused while the sandbox snapshot is showing. Same " +
+      "report as POST /api/paypal-emulator/reset.",
+    inputSchema: object({
+      seed: {
+        type: "string",
+        enum: [...RESET_SEEDS],
+        description:
+          "What an offline store holds afterwards: 'samples' (default) or 'none'.",
+      },
+    }),
+    handler: async (args) => {
+      const seed =
+        args.seed === undefined
+          ? undefined
+          : reqEnum(args, "seed", RESET_SEEDS);
+      const { resetAllData } = await import("@/app/actions/reset");
+      return unwrap(await resetAllData({ seed }));
+    },
+  },
 
   // ── Webhook relay (tunnel / poller) ─────────────────────────────────────────
   {
@@ -508,6 +625,58 @@ export const TOOLS: McpTool[] = [
     async (id) =>
       (await import("@/app/actions/sandbox")).sandboxCaptureOrder(id),
   ),
+  approvalTool(
+    "approve_order",
+    "Offline only. Stand in for the buyer approving an order at PayPal, so " +
+      "capture_order or authorize_order works next. Returns the emulator's " +
+      "message and `returnUrl`: the order's return_url with ?token=<id>&" +
+      "PayerID=MOCKPAYER123 appended, the redirect your app's return handler " +
+      "receives (null when the create named no return_url). An already " +
+      "approved or completed order changes nothing and says so. In sandbox " +
+      "mode a real buyer approves at the order's approve link instead.",
+    "orderId",
+  ),
+  approvalTool(
+    "approve_subscription",
+    "Offline only. Stand in for the buyer approving a subscription (I-…): " +
+      "it becomes ACTIVE and BILLING.SUBSCRIPTION.ACTIVATED fires, or it " +
+      "parks in APPROVED with no webhook when its start_time is in the " +
+      "future. Also approves a pending plan change (revise). Returns the " +
+      "emulator's message and `returnUrl`: the return_url with " +
+      "subscription_id, ba_token and token appended, or null.",
+    "subscriptionId",
+  ),
+  {
+    name: "cancel_approval",
+    description:
+      "Offline only, and changes nothing. Stand in for the buyer clicking " +
+      "Cancel at checkout for an order or a subscription (I-…) that awaits " +
+      "approval: returns `{ changed: false, status, cancelUrl, message }`, " +
+      "where `status` is what the Orders or Subscriptions API reports " +
+      "(CREATED or PAYER_ACTION_REQUIRED for an unapproved order), and " +
+      "`cancelUrl` is the create's cancel_url with PayPal's query " +
+      "appended (?token=<id> for an order), the redirect your app's cancel " +
+      "handler receives, or null when none was sent. PayPal Emulator never " +
+      "requests that URL. Refused when nothing awaits approval.",
+    inputSchema: object(
+      {
+        token: {
+          type: "string",
+          description: "The order id, or the subscription id (I-…).",
+        },
+      },
+      ["token"],
+    ),
+    handler: async (args) => {
+      const token = reqStr(args, "token");
+      await refuseApprovalOutsideOffline("Canceling an approval");
+      const { cancelApproval } =
+        await import("@/lib/emulator/handlers/approve");
+      const result = await cancelApproval(token);
+      if (!result.ok) throw new Error(result.error);
+      return result.answer;
+    },
+  },
   idTool(
     "authorize_order",
     "Authorize an approved AUTHORIZE-intent order (reserve funds).",
@@ -659,19 +828,66 @@ export const TOOLS: McpTool[] = [
     description:
       "Deliver a PayPal Emulator-signed webhook event straight to the forward target " +
       "(set in PayPal Emulator's Settings, or by PAYPAL_EMULATOR_FORWARD_URL): no tunnel, no " +
-      "PayPal account. Works offline. Needs a forward target set.",
+      "PayPal account. Works offline. Needs a forward target set. Optional " +
+      "`resource` names a stored order or subscription by id: the payload " +
+      "carries its amount, currency and customer, and its stored state moves " +
+      "as the event says. Optional `delivery` makes it arrive the way PayPal " +
+      "sometimes does (twice, out of order, late) or as a fault case. Same " +
+      "path as POST /api/paypal-emulator/webhooks/fire.",
     inputSchema: object(
       {
         eventType: {
           type: "string",
           description: "e.g. PAYMENT.CAPTURE.COMPLETED",
         },
+        resource: {
+          type: "object",
+          properties: {
+            id: { type: "string", description: "e.g. an order id" },
+            type: { type: "string", enum: [...FIRE_RESOURCE_TYPES] },
+          },
+          required: ["id", "type"],
+          additionalProperties: false,
+        },
+        delivery: {
+          type: "object",
+          properties: {
+            mode: { type: "string", enum: DELIVERY_MODE_NAMES },
+            secondEventType: {
+              type: "string",
+              description:
+                "out-of-order only: the event that happened second and is delivered first.",
+            },
+            delaySeconds: {
+              type: "number",
+              description: "delayed only: seconds to hold the delivery back.",
+            },
+            timeoutSeconds: {
+              type: "number",
+              description:
+                "receiver-timeout only: seconds to wait for your app's answer.",
+            },
+          },
+          required: ["mode"],
+          additionalProperties: false,
+        },
       },
       ["eventType"],
     ),
     handler: async (args) => {
+      const { parseFireRequest, resolveFireResource } =
+        await import("@/lib/webhook-fire");
+      const parsed = parseFireRequest(args);
+      if (!parsed.ok) throw new Error(parsed.message);
+      const { eventType, resource, delivery } = parsed.request;
       const { sandboxFireMockWebhook } = await import("@/app/actions/sandbox");
-      return unwrap(await sandboxFireMockWebhook(reqStr(args, "eventType")));
+      return unwrap(
+        await sandboxFireMockWebhook(
+          eventType,
+          resource ? await resolveFireResource(resource) : undefined,
+          delivery,
+        ),
+      );
     },
   },
 
@@ -742,22 +958,30 @@ export const TOOLS: McpTool[] = [
       }
       const { handleCreateInvoice } =
         await import("@/lib/emulator/handlers/invoicing");
+      const { recordedEmulatorCall } = await import("@/lib/api-log-record");
       const amount = reqMoney(args, "amount");
       const currency = optCurrency(args, "currency", "USD");
+      const draft = {
+        detail: { currency_code: currency },
+        primary_recipients: [
+          { billing_info: { email_address: reqStr(args, "recipientEmail") } },
+        ],
+        items: [
+          {
+            name: reqStr(args, "itemName"),
+            quantity: "1",
+            unit_amount: { currency_code: currency, value: amount },
+          },
+        ],
+      };
+      // Recorded as the POST it stands in for, as an MCP tool's call
+      // (lib/call-origin.ts): no Server Action and no HTTP in between, so
+      // this is the one place the write passes through (#1239).
       return emulatorResult(
-        await handleCreateInvoice({
-          detail: { currency_code: currency },
-          primary_recipients: [
-            { billing_info: { email_address: reqStr(args, "recipientEmail") } },
-          ],
-          items: [
-            {
-              name: reqStr(args, "itemName"),
-              quantity: "1",
-              unit_amount: { currency_code: currency, value: amount },
-            },
-          ],
-        }),
+        await recordedEmulatorCall(
+          { method: "POST", path: "/v2/invoicing/invoices", body: draft },
+          () => handleCreateInvoice(draft),
+        ),
       );
     },
   },

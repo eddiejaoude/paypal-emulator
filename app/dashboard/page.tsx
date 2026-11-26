@@ -16,7 +16,12 @@ import { ActivityIcon } from "@/components/layout/activity-icon";
 import { ActivitySub } from "@/components/layout/activity-sub";
 import { ACTIVITY_LIMIT, getActivityItems } from "@/lib/activity";
 import { fmtCurrency, fmtDateTimeShort } from "@/lib/format";
-import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
+import {
+  acceptanceWindow,
+  NO_ANSWER,
+  NO_REAL_DELIVERIES,
+} from "@/lib/webhook-health";
+import { webhookEventHref } from "@/lib/webhook-event-href";
 import { ACTIVITY_EMPTY_HINT } from "@/lib/sync-status";
 import {
   METRIC_DEFINITIONS,
@@ -35,6 +40,8 @@ import { navLabel } from "@/components/layout/nav-items";
 import { Card } from "@/components/ui/card";
 import { FirstSessionCard } from "@/components/dashboard/first-session-card";
 import { firstSessionForRender } from "@/lib/first-session";
+import { CredentialTargetHint } from "@/components/dashboard/credential-target-hint";
+import { credentialHintForRender } from "@/lib/credential-hint";
 
 export const metadata: Metadata = { title: navLabel("overview") };
 
@@ -282,6 +289,7 @@ export default async function OverviewPage() {
     balance,
     activity,
     firstSession,
+    credentialHint,
   ] = await Promise.all([
     getDashboardStats(),
     getPaymentDataScope(),
@@ -290,6 +298,7 @@ export default async function OverviewPage() {
     getBalanceCard(),
     getActivityItems(ACTIVITY_LIMIT),
     firstSessionForRender(),
+    credentialHintForRender(),
   ]);
 
   return (
@@ -301,6 +310,11 @@ export default async function OverviewPage() {
           Your PayPal integration at a glance.
         </p>
       </div>
+
+      {/* The app's credentials and the API target disagree (#1192). Above
+          the first-session card: it explains why the app's calls are going
+          somewhere other than where the developer thinks. */}
+      {credentialHint && <CredentialTargetHint hint={credentialHint} />}
 
       {/* What is left to do on this install, until it is dismissed (#1027).
           Above the figures because it is the page's first instruction; the
@@ -370,22 +384,23 @@ export default async function OverviewPage() {
             and a word rather than a lone dash, which reads as nothing at all
             to assistive tech (#578). The Handler Coverage strip on the
             Webhooks page uses the same phrase for the same idea; it stays
-            short so this 2xl figure fits on one line. */}
+            short so this 2xl figure fits on one line. Forwards nothing
+            answered read "No answer", never 0% (#1181), worded by the same
+            acceptanceWindow the Webhooks feed uses. */}
         <StatCard
           label="Handler Acceptance"
           value={
-            stats.webhookAcceptance.rate === null
-              ? "Not measured"
-              : `${stats.webhookAcceptance.rate}%`
+            stats.webhookAcceptance.rate !== null
+              ? `${stats.webhookAcceptance.rate}%`
+              : stats.webhookAcceptance.noAnswer > 0
+                ? NO_ANSWER
+                : "Not measured"
           }
           sub={
-            stats.webhookAcceptance.rate === null
+            stats.webhookAcceptance.rate === null &&
+            stats.webhookAcceptance.noAnswer === 0
               ? NO_REAL_DELIVERIES
-              : `Last ${stats.webhookAcceptance.measured} real ${
-                  stats.webhookAcceptance.measured === 1
-                    ? "delivery"
-                    : "deliveries"
-                }`
+              : `Last ${acceptanceWindow(stats.webhookAcceptance)}`
           }
           definition={METRIC_DEFINITIONS.handlerAcceptance}
           icon={<IconWebhook />}
@@ -504,7 +519,7 @@ export default async function OverviewPage() {
                 <FreshRow key={event.id} id={event.id}>
                   {/* Deep-link straight into this event's payload drawer */}
                   <Link
-                    href={`/dashboard/webhooks?event=${encodeURIComponent(event.id)}`}
+                    href={webhookEventHref(event.id)}
                     className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors duration-150 hover:bg-zinc-800/40 focus-visible:bg-zinc-800/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 motion-reduce:transition-none"
                   >
                     <div className="min-w-0">

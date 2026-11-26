@@ -14,6 +14,14 @@ import { waitForSoftNavigation } from "./support/navigation";
  * @action voidAuthorizationAction
  */
 
+/**
+ * What the toast names after a capture: both events it sends, in order
+ * (#1267). Whole, because `toContainText` on the first name alone would
+ * pass whether or not the second is named.
+ */
+const CAPTURE_SENT =
+  "PAYMENT.CAPTURE.COMPLETED → CHECKOUT.ORDER.COMPLETED sent";
+
 function orderRow(page: Page, orderId: string): Locator {
   return page.locator("tbody tr").filter({ hasText: orderId }).first();
 }
@@ -73,6 +81,34 @@ test.describe("Payments page actions", () => {
     });
     await row.getByRole("button", { name: "Yes, refund" }).click();
     await expect(row.getByText("REFUNDED", { exact: true })).toBeVisible();
+
+    // Both clicks are on API Requests (#1239), each as a dashboard action:
+    // neither went through the recording proxy, and neither is the app's.
+    // One row opens at a time, so each sentence below is that row's.
+    await page.goto("/dashboard/requests");
+    const captureRow = page
+      .locator("tbody tr")
+      .filter({ hasText: `/v2/checkout/orders/${id}/capture` })
+      .first();
+    await captureRow
+      .getByRole("button", { name: /Expand request POST/ })
+      .click();
+    await expect(
+      page.getByText(/^Sent by PayPal Emulator \(Dashboard action\)/),
+    ).toBeVisible();
+    const refundRow = page
+      .locator("tbody tr")
+      .filter({ hasText: /\/v2\/payments\/captures\/[^/]+\/refund/ })
+      .first();
+    await refundRow
+      .getByRole("button", { name: /Expand request POST/ })
+      .click();
+    await expect(
+      refundRow.getByRole("button", { name: /Collapse request POST/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/^Sent by PayPal Emulator \(Dashboard action\)/),
+    ).toBeVisible();
   });
 
   test("a capture costs exactly one server render", async ({
@@ -143,7 +179,7 @@ test.describe("Payments page actions", () => {
     // anything is counted (#535).
     await expect(
       page.getByRole("status", { name: "Action updates" }),
-    ).toContainText("PAYMENT.CAPTURE.COMPLETED sent");
+    ).toContainText(CAPTURE_SENT);
     await page.evaluate(
       () =>
         new Promise<void>((resolve) =>
@@ -171,7 +207,7 @@ test.describe("Payments page actions", () => {
     // The row turning COMPLETED never says which webhook the developer's
     // handler just received. The toast names it.
     await clickRowAction(row, "Capture", async () => {
-      await expect(announced).toContainText("PAYMENT.CAPTURE.COMPLETED sent", {
+      await expect(announced).toContainText(CAPTURE_SENT, {
         timeout: 2_000,
       });
     });
@@ -355,7 +391,7 @@ test.describe("Payments page actions", () => {
     const announced = page.getByRole("status", { name: "Action updates" });
 
     await clickRowAction(row, "Capture", async () => {
-      await expect(announced).toContainText("PAYMENT.CAPTURE.COMPLETED sent", {
+      await expect(announced).toContainText(CAPTURE_SENT, {
         timeout: 2_000,
       });
     });

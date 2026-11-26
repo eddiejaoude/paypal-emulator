@@ -468,9 +468,9 @@ run npm run audit:prod
 # Every package under examples/ is its own npm project, and its workflow
 # (.github/workflows/nextjs-*.yml) is off with the rest of Actions, so this is
 # the only place its format:check, lint, typecheck and test:unit run (#1288).
-# Seconds for both, on every push. scripts/example-gate.mjs holds the one list
-# of examples, refuses an example missing from it, and runs `npm ci` in one
-# whose node_modules was not installed from its committed lockfile.
+# Seconds for every example, on every push. scripts/example-gate.mjs holds the
+# one list of examples, refuses an example missing from it, and runs `npm ci`
+# in one whose node_modules was not installed from its committed lockfile.
 run npm run examples:check
 
 # -------------------------------------------------------------- Playwright job

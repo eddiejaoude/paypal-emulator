@@ -15,6 +15,8 @@ import {
   type ResourceKind,
   type ResourceRefSource,
 } from "./request-correlation";
+import type { CredentialKind } from "./setup-credentials";
+import { webhookEventHref } from "./webhook-event-href";
 
 /**
  * The journey model — recorded evidence projected into one story.
@@ -505,6 +507,12 @@ export interface JourneyCall {
   target: string;
   debugId?: string;
   requestId?: string;
+  /**
+   * What kind of client id a token exchange sent, as the proxy stamped it
+   * (ApiLogEntry's `credentialKind`, #1192). The debugging session export
+   * passes it to the error explainer; absent on every other call.
+   */
+  credentialKind?: CredentialKind;
   createdAt: string;
   /**
    * The forwarded request headers as the proxy stored them, credential
@@ -884,6 +892,12 @@ function connectHelp(proxyBase: string, source: Source): StepHelp {
 
 const REQUESTS_HREF = "/dashboard/requests";
 
+/** Events whose resource is the order itself, never its capture. */
+const ORDER_LEVEL_EVENTS: readonly string[] = [
+  "CHECKOUT.ORDER.APPROVED",
+  "CHECKOUT.ORDER.COMPLETED",
+];
+
 function requestsFor(resourceId: string | undefined): string {
   return resourceId
     ? `${REQUESTS_HREF}?resource=${encodeURIComponent(resourceId)}`
@@ -1076,7 +1090,9 @@ export function buildJourney(evidence: JourneyEvidence): Journey {
       (delivery) =>
         captureId !== undefined && deliveryResourceId(delivery) === captureId,
     ) ??
-    deliveries.find((delivery) => delivery.type !== "CHECKOUT.ORDER.APPROVED");
+    // An order-level event names the order, not the capture: neither the
+    // approval nor the completion is the capture's webhook.
+    deliveries.find((delivery) => !ORDER_LEVEL_EVENTS.includes(delivery.type));
 
   /* A root that is not an order gets the records and nothing else: the
      six-step guide is a CHECKOUT guide, and a checklist over a subscription,
@@ -2231,7 +2247,7 @@ function approvalEvidence(
       ],
       record: {
         label: "Open webhook event",
-        href: `/dashboard/webhooks?event=${encodeURIComponent(approval.delivery.id)}`,
+        href: webhookEventHref(approval.delivery.id),
       },
       payload: { raw: evidenceBody(approval.delivery.rawBody) },
     };
@@ -2363,7 +2379,7 @@ function webhookStep(
   ];
   const record = {
     label: "Open webhook event",
-    href: `/dashboard/webhooks?event=${encodeURIComponent(delivery.id)}`,
+    href: webhookEventHref(delivery.id),
   };
   const evidence: StepEvidence = {
     label: "Webhook payload and its verification",
@@ -2454,7 +2470,7 @@ function handlerStep(input: {
       ],
       record: {
         label: "Open forwarding attempts",
-        href: `/dashboard/webhooks?event=${encodeURIComponent(delivery.id)}`,
+        href: webhookEventHref(delivery.id),
       },
       payload: {
         raw: {
@@ -2491,7 +2507,7 @@ function handlerStep(input: {
             : `Your handler answered ${last.status}, so it rejected an event PayPal Emulator had already verified.`,
         action: {
           label: "Open forwarding attempts",
-          href: `/dashboard/webhooks?event=${encodeURIComponent(delivery.id)}`,
+          href: webhookEventHref(delivery.id),
         },
         steps: [
           "Read your own handler's log for this event id: the failure is in your code's verdict, not in PayPal's delivery.",

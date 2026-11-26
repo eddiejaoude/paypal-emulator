@@ -1181,7 +1181,9 @@ const ORDERS_PATCH_CURRENCIES =
 export const PAYPAL_EMULATOR_APPROVAL =
   "Buyer approval is PayPal Emulator's own checkout, not paypal.com: approve, cancel, " +
   "the return and cancel redirects and the supported 3D Secure outcomes are " +
-  "simulated, and a sandbox personal account's wallet is not.";
+  "simulated, and a sandbox personal account's wallet is not. A subscription's " +
+  "cancel redirect carries the same subscription_id, ba_token and token query " +
+  "as its approve redirect, which is not measured against sandbox.";
 
 const NO_CREDENTIAL_CHECK =
   "Any non-empty client id and secret mint a client_credentials token: " +
@@ -1272,6 +1274,14 @@ const WEBHOOK_PATCH_ANY_EVENT_NAME =
   "records it). Which list sandbox checks a name against has not been " +
   "measured, and refusing on a guessed one would refuse real PayPal " +
   "names: #1146 measures it and decides the refusal.";
+
+const ORDER_COMPLETED_EVERY_CAPTURE =
+  "Every order capture that completes sends CHECKOUT.ORDER.COMPLETED after " +
+  "PAYMENT.CAPTURE.COMPLETED, where PayPal documents the event for " +
+  "marketplaces and platforms only: the emulator models no platform or " +
+  "partner context to tell one order from another. Its payload shape is " +
+  "not verified against sandbox, which publishes no sample, and an " +
+  "authorization's capture does not send it (#1267).";
 
 const WEBHOOK_CREATE_HTTP_LOCALHOST =
   "A webhook create accepts an http:// url for localhost work. Sandbox's " +
@@ -1547,6 +1557,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
       ORDERS_ACCOUNT_CURRENCIES,
       ORDERS_PART_CURRENCIES,
       PREFER_REFUSED_BEFORE_REPLAY,
+      ORDER_COMPLETED_EVERY_CAPTURE,
     ],
     scenarios: [ORDERS],
     driftFields: ["keyPaths"],
@@ -1567,6 +1578,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
       PAYPAL_EMULATOR_APPROVAL,
       PREFER_WALLET_MINIMAL,
       PREFER_REFUSED_BEFORE_REPLAY,
+      ORDER_COMPLETED_EVERY_CAPTURE,
     ],
     scenarios: [ORDERS],
     driftFields: [],

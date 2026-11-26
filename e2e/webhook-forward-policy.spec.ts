@@ -513,6 +513,85 @@ test.describe("Fail-closed webhook forwarding", () => {
     });
   });
 
+  test("an order capture delivers PAYMENT.CAPTURE.COMPLETED, then CHECKOUT.ORDER.COMPLETED naming the order (#1267)", async ({
+    request,
+  }) => {
+    const orderId = await capturedOrder(request, { amount: "32.00" });
+
+    // The sink records in arrival order; the emulator sends the two one
+    // after the other, so the capture's event always lands first.
+    let types: string[] = [];
+    let bodies: Array<{
+      event_type: string;
+      resource_type: string;
+      resource: Record<string, unknown>;
+    }> = [];
+    await expect(async () => {
+      const res = await request.get(`${SINK_URL}/_received`);
+      const all = (await res.json()) as SinkDelivery[];
+      bodies = all
+        .filter(
+          (d) =>
+            d.headers["x-paypal-emulator-mock"] === "1" &&
+            d.body.includes(orderId),
+        )
+        .map((d) => JSON.parse(d.body) as (typeof bodies)[number]);
+      types = bodies.map((b) => b.event_type);
+      expect(types).toHaveLength(2);
+    }).toPass({ timeout: 10_000 });
+
+    expect(types).toEqual([
+      "PAYMENT.CAPTURE.COMPLETED",
+      "CHECKOUT.ORDER.COMPLETED",
+    ]);
+    const [captured, completed] = [at(bodies, 0), at(bodies, 1)];
+    expect(completed.resource_type).toBe("checkout-order");
+    expect(completed.resource.id).toBe(orderId);
+    expect(completed.resource.status).toBe("COMPLETED");
+    const units = completed.resource.purchase_units as Array<{
+      payments: { captures: Array<Record<string, unknown>> };
+    }>;
+    const inner = at(at(units, 0).payments.captures, 0);
+    expect(inner.id).toBe(captured.resource.id);
+    expect(inner.amount).toEqual(captured.resource.amount);
+  });
+
+  test("the Test Lab simulator fires CHECKOUT.ORDER.COMPLETED with the order, not a capture, as its resource (#1267)", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox?tab=webhooks");
+    await page
+      .getByLabel("Event type")
+      .selectOption("CHECKOUT.ORDER.COMPLETED");
+    await page.getByRole("button", { name: "Send mock event" }).click();
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(
+      response.getByText("Webhook Simulator", { exact: true }),
+    ).toBeVisible();
+
+    await response.getByRole("button", { name: /Request body/ }).click();
+    const sent = response.getByRole("group", { name: "Request body" });
+    await expect(sent).toContainText(
+      '"event_type": "CHECKOUT.ORDER.COMPLETED"',
+    );
+    await expect(sent).toContainText('"resource_type": "checkout-order"');
+    await expect(sent).toContainText('"captures": [');
+
+    // The handler coverage report tracks it, with the simulator preseeded.
+    await page.goto("/dashboard/webhooks");
+    const coverage = page.locator("section", {
+      has: page.getByRole("heading", { name: "Handler Coverage" }),
+    });
+    await expect(
+      coverage.locator(
+        '[data-testid="coverage-chip"][data-type="CHECKOUT.ORDER.COMPLETED"]',
+      ),
+    ).toHaveAttribute(
+      "href",
+      "/dashboard/sandbox?simulate=CHECKOUT.ORDER.COMPLETED",
+    );
+  });
+
   test("a tunnel-origin delivery is refused before anything can be forwarded", async ({
     request,
   }) => {

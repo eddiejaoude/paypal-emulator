@@ -9,6 +9,8 @@ import {
   showsLegacyPaymentsV1Chip,
   isLegacyPaymentsV1Segments,
   linksSandboxStatus,
+  paypalDebugId,
+  bodyDebugId,
 } from "@/lib/paypal-errors";
 import { notFound } from "@/lib/emulator/wire";
 import { at } from "../support/at";
@@ -534,5 +536,128 @@ describe("linksSandboxStatus (#1033)", () => {
     ["", 503, "no target recorded"],
   ])("boundary: no link for a %s call answered %d: %s", (target, status) => {
     expect(linksSandboxStatus(target, status)).toBe(false);
+  });
+});
+
+describe("paypalDebugId (#852)", () => {
+  it("prefers the header PayPal's support tooling indexes", () => {
+    expect(
+      paypalDebugId(new Headers({ "Paypal-Debug-Id": "from-header" }), {
+        debug_id: "from-body",
+      }),
+    ).toBe("from-header");
+    expect(
+      paypalDebugId({ "paypal-debug-id": "from-record" }, { status: "OK" }),
+    ).toBe("from-record");
+  });
+
+  it("falls back to the error envelope when the header is missing", () => {
+    expect(paypalDebugId(new Headers(), { debug_id: "mock-ABC123" })).toBe(
+      "mock-ABC123",
+    );
+  });
+
+  it("boundary: an empty header falls back to the body", () => {
+    expect(
+      paypalDebugId(new Headers({ "paypal-debug-id": "" }), {
+        debug_id: "mock-BODY",
+      }),
+    ).toBe("mock-BODY");
+  });
+
+  it("is null when neither carries one, rather than a fake id", () => {
+    expect(paypalDebugId(new Headers(), { status: "CREATED" })).toBeNull();
+    expect(paypalDebugId({}, null)).toBeNull();
+  });
+});
+
+describe("bodyDebugId (#852)", () => {
+  it("reads the error envelope's debug_id", () => {
+    expect(bodyDebugId({ name: "X", debug_id: "mock-1" })).toBe("mock-1");
+  });
+
+  it.each([
+    ["no body", null],
+    ["a scalar", "debug_id"],
+    ["a success with no debug_id", { id: "ORDER-1" }],
+    ["an empty debug_id", { debug_id: "" }],
+    ["a debug_id that is not a string", { debug_id: 42 }],
+  ])("boundary: null for %s", (_label, body) => {
+    expect(bodyDebugId(body)).toBeNull();
+  });
+});
+
+describe("explaining a credential the emulator's pair caused (#1192)", () => {
+  const INVALID_CLIENT = body({
+    error: "invalid_client",
+    error_description: "Client Authentication failed",
+  });
+  const AUTH_FAILURE = body({
+    name: "AUTHENTICATION_FAILURE",
+    message: "Authentication failed due to invalid authentication credentials.",
+  });
+
+  it("names the emulator pair when a sandbox exchange sent it", () => {
+    const out = explainPayPalError(401, INVALID_CLIENT, {
+      path: "/v1/oauth2/token",
+      target: "sandbox",
+      credentialKind: "emulator-pair",
+    });
+    expect(out).toHaveLength(1);
+    expect(at(out, 0).code).toBe("invalid_client");
+    expect(at(out, 0).cause).toBe(
+      "Your app sent PayPal Emulator's paypal-emulator-mock pair, which only the local emulator accepts.",
+    );
+    expect(at(out, 0).fix).toBe(
+      "Put your sandbox app's client id and secret in your app's .env, restart it, and mint a new token through the proxy.",
+    );
+    // The meaning and the docs are the catalog's: only the guess is replaced.
+    expect(at(out, 0).meaning).toBe(
+      "The OAuth token exchange rejected the client credentials.",
+    );
+  });
+
+  it.each([
+    ["no stamp", { path: "/v1/oauth2/token", target: "sandbox" }],
+    [
+      "a PayPal-shaped id",
+      {
+        path: "/v1/oauth2/token",
+        target: "sandbox",
+        credentialKind: "paypal-shaped" as const,
+      },
+    ],
+    [
+      "the emulator pair on a cassette",
+      {
+        path: "/v1/oauth2/token",
+        target: "cassette",
+        credentialKind: "emulator-pair" as const,
+      },
+    ],
+    ["no request at all", undefined],
+  ])("boundary: %s keeps the extended static cause", (_, request) => {
+    const out = explainPayPalError(401, INVALID_CLIENT, request);
+    expect(at(out, 0).cause).toBe(
+      "Typo'd credentials, credentials from a production app rather than a sandbox one, or the emulator's paypal-emulator-mock pair still in your app's .env after switching to the sandbox.",
+    );
+    expect(at(out, 0).fix).toMatch(/Apps & Credentials/);
+  });
+
+  it("AUTHENTICATION_FAILURE names an emulator token sent to the sandbox, stamp or not", () => {
+    for (const request of [
+      undefined,
+      {
+        path: "/v2/checkout/orders",
+        target: "sandbox",
+        credentialKind: "emulator-pair" as const,
+      },
+    ]) {
+      const out = explainPayPalError(401, AUTH_FAILURE, request);
+      expect(at(out, 0).code).toBe("AUTHENTICATION_FAILURE");
+      expect(at(out, 0).cause).toMatch(
+        /, or a token the local emulator minted sent to PayPal's sandbox\.$/,
+      );
+    }
   });
 });

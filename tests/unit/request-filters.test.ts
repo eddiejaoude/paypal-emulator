@@ -8,8 +8,11 @@ import {
   activeFilters,
   apiLogFilterHref,
   apiLogFilterQuery,
+  BUILT_IN_VIEWS,
   canonicalViewQuery,
+  disclosedFilterCount,
   isIdOnlyFilter,
+  ORIGIN_FILTERS,
   parseApiLogFilter,
   withoutIdFilters,
 } from "@/lib/request-filters";
@@ -109,6 +112,21 @@ describe("reading a filter from the URL", () => {
       expect(parseApiLogFilter(params)).toEqual({});
     }
   });
+
+  it("keeps every sender the Sent by filter offers, as written", () => {
+    for (const origin of ORIGIN_FILTERS) {
+      expect(parseApiLogFilter({ origin }), origin).toEqual({ origin });
+    }
+  });
+
+  it.each([
+    ["unlisted, which names no sender anyone can pick", "unlisted"],
+    ["a sender in the wrong case", "Explorer"],
+    ["an empty value", ""],
+    ["a word that is no sender", "nobody"],
+  ])("drops a Sent by value that is %s", (_, origin) => {
+    expect(parseApiLogFilter({ origin })).toEqual({});
+  });
 });
 
 describe("writing a filter back to the URL", () => {
@@ -121,6 +139,20 @@ describe("writing a filter back to the URL", () => {
 
   it("links to the bare page when nothing is filtered", () => {
     expect(apiLogFilterHref({})).toBe("/dashboard/requests");
+  });
+
+  it("writes the sender straight after the target", () => {
+    expect(
+      apiLogFilterQuery({
+        since: "1h",
+        endpoint: "/capture",
+        origin: "app",
+        target: "sandbox",
+        status: "failed",
+      }),
+    ).toBe(
+      "status=failed&target=sandbox&origin=app&endpoint=%2Fcapture&since=1h",
+    );
   });
 
   it("round-trips through the parser unchanged", () => {
@@ -147,6 +179,22 @@ describe("the active filter chips", () => {
     ]);
     expect(chips[0]?.removeHref).toBe("/dashboard/requests?target=sandbox");
     expect(chips[1]?.removeHref).toBe("/dashboard/requests?status=failed");
+  });
+
+  it("names the sender on its chip, and removing it keeps the other filters", () => {
+    const app = activeFilters({ status: "failed", origin: "app" });
+    expect(app.map((chip) => [chip.label, chip.value])).toEqual([
+      ["Status", "Failed (any error)"],
+      ["Sent by", "Your app"],
+    ]);
+    expect(app[0]?.removeHref).toBe("/dashboard/requests?origin=app");
+    expect(app[1]?.removeHref).toBe("/dashboard/requests?status=failed");
+    expect(
+      activeFilters({ origin: "explorer" }).map((chip) => [
+        chip.label,
+        chip.value,
+      ]),
+    ).toEqual([["Sent by", "API Explorer"]]);
   });
 
   it("leaves the id lookup to its own header, and keeps it on every remove link", () => {
@@ -246,6 +294,37 @@ describe("which filters are an id lookup", () => {
   });
 });
 
+describe("which filters open the Filters disclosure", () => {
+  it("counts nothing unfiltered or for the search alone, which has its own row", () => {
+    expect(disclosedFilterCount({})).toBe(0);
+    expect(disclosedFilterCount({ q: "capture" })).toBe(0);
+  });
+
+  it("counts each field inside the disclosure that holds a value", () => {
+    expect(disclosedFilterCount({ status: "failed", target: "sandbox" })).toBe(
+      2,
+    );
+    expect(
+      disclosedFilterCount({ q: "capture", status: "failed", since: "1h" }),
+    ).toBe(2);
+  });
+
+  it("counts a resource id, its field, but not the kind riding beside it", () => {
+    expect(disclosedFilterCount({ resource: "X", kind: "order" })).toBe(1);
+  });
+
+  it("counts nothing for the ids another page links with as hidden inputs", () => {
+    expect(disclosedFilterCount({ log: "req-1" })).toBe(0);
+    expect(disclosedFilterCount({ errorGroup: "0000000000000000" })).toBe(0);
+    expect(disclosedFilterCount({ health: "api:all", ...WINDOW })).toBe(0);
+  });
+
+  it("counts the sender, a field inside the disclosure", () => {
+    expect(disclosedFilterCount({ origin: "app" })).toBe(1);
+    expect(disclosedFilterCount({ origin: "mcp", status: "failed" })).toBe(2);
+  });
+});
+
 describe("what a saved view may hold", () => {
   it("keeps only filter keys, so no body or header can be stored in one", () => {
     expect(
@@ -257,5 +336,21 @@ describe("what a saved view may hold", () => {
 
   it("is empty when the query applies no filter", () => {
     expect(canonicalViewQuery("page=2&unknown=1")).toBe("");
+  });
+
+  it("keeps the sender a view was saved with", () => {
+    expect(canonicalViewQuery("origin=workflow&page=2")).toBe(
+      "origin=workflow",
+    );
+    expect(canonicalViewQuery("origin=unlisted")).toBe("");
+  });
+
+  it("ships My app only and Agent calls as views that survive a re-read", () => {
+    const views = new Map(BUILT_IN_VIEWS.map((view) => [view.name, view]));
+    expect(views.get("My app only")?.query).toBe("origin=app");
+    expect(views.get("Agent calls")?.query).toBe("origin=mcp");
+    for (const view of BUILT_IN_VIEWS) {
+      expect(canonicalViewQuery(view.query), view.name).toBe(view.query);
+    }
   });
 });

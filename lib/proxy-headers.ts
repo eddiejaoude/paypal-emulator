@@ -33,6 +33,12 @@
  *
  * Client-safe: one array of literal strings, no `server-only` import, so the
  * Explorer's pure request builder can read it in the browser.
+ *
+ * One header travels beside this list and is not in it: ORIGIN_HEADER below.
+ * The proxy adds it to a call it forwards to the EMULATOR, and only there,
+ * so the emulator's verify-webhook-signature handler can tell PayPal
+ * Emulator's own senders from the developer's handler before it stamps a
+ * delivery verified (#1268). It is never sent toward the sandbox.
  */
 export const FORWARD_REQUEST_HEADERS = [
   "authorization",
@@ -57,6 +63,65 @@ export type ForwardedRequestHeader = (typeof FORWARD_REQUEST_HEADERS)[number];
 export const LOG_ID_HEADER = "x-paypal-emulator-log-id";
 
 /**
+ * The RESPONSE header naming why a verify-webhook-signature call answered
+ * FAILURE (#1268): one of the VerificationFailureReason codes in
+ * lib/webhook-policy.ts. PayPal's own answer gives no reason, so the body
+ * stays PayPal's `{"verification_status":"FAILURE"}` byte for byte and the
+ * reason rides here, the way `x-paypal-emulator-verified-by` marks a
+ * poll-mode answer. Never on a SUCCESS, and never on a sandbox answer.
+ */
+export const VERIFICATION_REASON_HEADER =
+  "x-paypal-emulator-verification-reason";
+
+/**
+ * The RESPONSE headers the proxy records on the API Requests row (#1220):
+ * the ones that drive rate-limit, idempotency and cassette debugging after
+ * the fact. PayPal's correlation id, its rate-limit wait, and PayPal
+ * Emulator's own markers for an idempotent replay, a cassette outcome, an
+ * unreadable cassette entry, a poll-mode verification it answered and why a
+ * verification answered FAILURE.
+ * https://developer.paypal.com/api/rest/responses/
+ * https://developer.paypal.com/api/rest/reference/rate-limiting/
+ * https://developer.paypal.com/api/rest/reference/idempotency/
+ *
+ * Recording them changes nothing on the wire: the proxy already hands every
+ * one back to the caller. LOG_ID_HEADER is deliberately absent, because it
+ * names the row it would be stored in.
+ *
+ * Widening this list is a decision, like FORWARD_REQUEST_HEADERS above:
+ * every entry is stored and shown on the Requests page and in its exports,
+ * so a header that can carry a credential or a cookie never belongs here.
+ */
+export const RECORDED_RESPONSE_HEADERS = [
+  "content-type",
+  "paypal-debug-id",
+  "retry-after",
+  "x-paypal-emulator-idempotent-replay",
+  "x-paypal-emulator-cassette",
+  "x-paypal-emulator-cassette-unreadable",
+  "x-paypal-emulator-verified-by",
+  VERIFICATION_REASON_HEADER,
+] as const;
+
+/**
+ * The recorded subset of an answer's headers, names lowercased. Takes the
+ * plain object the proxy builds its answer from, whatever case its keys
+ * arrived in (a cassette stores PayPal's headers as PayPal sent them).
+ */
+export function recordedResponseHeaders(
+  headers: Record<string, string>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    const key = name.toLowerCase();
+    if ((RECORDED_RESPONSE_HEADERS as readonly string[]).includes(key)) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/**
  * The REQUEST header a sender inside PayPal Emulator names itself with when it calls
  * the recording proxy (#1052). The proxy records the value in
  * `api_logs.origin`, the way it records `x-paypal-emulator-scenario` in
@@ -68,11 +133,14 @@ export const LOG_ID_HEADER = "x-paypal-emulator-log-id";
  * added there, so PayPal is never told which part of PayPal Emulator sent a call. A
  * call with no header, which is every call the developer's app makes and
  * every row recorded before the column existed, stores NULL and is the
- * developer's.
+ * developer's. The proxy does pass a recognized value on to the EMULATOR
+ * (#1268), which is PayPal Emulator itself: that is how a verify call from
+ * the API Explorer or a workflow is kept from stamping a delivery as
+ * verified by the developer's handler.
  *
  * Any local caller can send it. That is acceptable because the only thing it
- * can do is take the sender's own calls out of the "your app" counts, which
- * is what it is for.
+ * can do is take the sender's own calls out of the "your app" counts, and
+ * out of the handler-verified stamp, which is what it is for.
  */
 export const ORIGIN_HEADER = "x-paypal-emulator-origin";
 
@@ -81,6 +149,14 @@ export const ORIGIN_HEADER = "x-paypal-emulator-origin";
  * store (examples/nextjs-checkout), which is not the developer's app either.
  * A value outside this list is not recorded: a stored origin is a claim about
  * who sent the call, and an unknown word claims nothing a reader can name.
+ *
+ * The last two never arrive as a header. `mcp` and `dashboard` are the
+ * writes an MCP tool or a dashboard action sends itself without passing
+ * through the proxy, recorded in-process by lib/api-log-record.ts with the
+ * origin lib/call-origin.ts answers (#1239). They are listed here so the
+ * stored value reads back as a known sender with its own label; a local
+ * caller that sends one as a header only takes its own call out of the
+ * "your app" counts, like any other value.
  */
 export const PAYPAL_EMULATOR_ORIGINS = [
   "explorer",
@@ -88,6 +164,8 @@ export const PAYPAL_EMULATOR_ORIGINS = [
   "workflow",
   "test-lab",
   "example-store",
+  "mcp",
+  "dashboard",
 ] as const;
 
 export type PayPalEmulatorOrigin = (typeof PAYPAL_EMULATOR_ORIGINS)[number];
@@ -102,13 +180,28 @@ export type PayPalEmulatorOrigin = (typeof PAYPAL_EMULATOR_ORIGINS)[number];
  */
 export type RecordedOrigin = PayPalEmulatorOrigin | "unlisted";
 
-/** How each sender is named wherever a recorded call says who sent it. */
-export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
+/**
+ * How each known sender is named. Its own map, without `unlisted`, so a list
+ * of the senders a developer can pick (the Requests page's "Sent by" filter,
+ * lib/request-filters.ts) can be built from it without a value no filter
+ * offers riding along.
+ */
+export const PAYPAL_EMULATOR_ORIGIN_LABELS: Record<
+  PayPalEmulatorOrigin,
+  string
+> = {
   explorer: "API Explorer",
   replay: "Request replay",
   workflow: "Workflow run",
   "test-lab": "Test Lab scenario",
   "example-store": "Example store",
+  mcp: "MCP tool",
+  dashboard: "Dashboard action",
+};
+
+/** How each sender is named wherever a recorded call says who sent it. */
+export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
+  ...PAYPAL_EMULATOR_ORIGIN_LABELS,
   unlisted: "Unlisted PayPal Emulator sender",
 };
 

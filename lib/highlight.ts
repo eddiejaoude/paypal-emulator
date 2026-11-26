@@ -10,8 +10,9 @@
  * the connect wizard and every fenced block in the docs, which need template
  * literals, block comments, class and type names, a shell dialect that
  * knows a command from its arguments, an HTML one for the v6 SDK shim's
- * script tag swap, and a Python one for the Python SDK's host override on
- * the HTTP flavor (#1031). `tokenizeJson` reads the bodies PayPal Emulator
+ * script tag swap, a Python one for the Python SDK's host override on
+ * the HTTP flavor (#1031) and the Django handler, and a PHP one for the
+ * Laravel handler on step 2 (#1240). `tokenizeJson` reads the bodies PayPal Emulator
  * shows a developer — an API response, a webhook payload, the diagnostic
  * bundle — where the object key is the thing worth a colour of its own, and
  * where the input is regularly not JSON at all.
@@ -195,7 +196,7 @@ export function tokenizeTs(code: string): Token[] {
 // ─── Snippet dialect ─────────────────────────────────────────────────────────
 
 /** The language a hand-written snippet is in. */
-export type SnippetLang = "ts" | "bash" | "html" | "python";
+export type SnippetLang = "ts" | "bash" | "html" | "python" | "php";
 
 /**
  * Split `code` on `re`, typing each match by which capture group fired.
@@ -454,19 +455,32 @@ const PY_RE =
   /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(\b\d+(?:\.\d+)?\b)|(\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\b)|(\b(?:True|False|None)\b)|(\b[A-Z][A-Za-z0-9_]*\b)/g;
 
 /**
+ * The Laravel handler on Connect step 2 (#1240): `//`, `#` and block
+ * comments, quoted strings, numbers and keywords, everything else plain. A
+ * narrower set than the TypeScript and Python dialects on purpose: a `$name`
+ * variable and a `Class::method` call stay plain, because PHP capitalises
+ * class names and facades alike and painting them all as types tells the
+ * reader nothing. `true`, `false` and `null` are keywords here.
+ */
+const PHP_RE =
+  /(\/\/[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(\b\d+(?:\.\d+)?\b)|(\b(?:abstract|as|break|case|catch|class|const|default|echo|else|elseif|empty|false|finally|fn|for|foreach|function|if|isset|match|namespace|new|null|private|protected|public|return|static|switch|throw|true|try|use|void|while)\b)/g;
+const PHP_GROUPS = ["comment", "string", "number", "keyword"] as const;
+
+/**
  * Tokenize a hand-written snippet — the connect wizard's integration samples,
  * the `.env` blocks beside them, and every fenced block in the docs.
  *
  * `lang` picks the dialect: `bash` reads a shell block, command word included
  * ({@link tokenizeShell}); `html` colours comments and attribute values only;
- * `python` reads `#` comments and Python's keywords; `ts` knows template
- * literals, block comments, numbers, the full keyword set, literals and
- * capitalised types.
+ * `python` reads `#` comments and Python's keywords; `php` reads PHP's
+ * comments, strings and keywords; `ts` knows template literals, block
+ * comments, numbers, the full keyword set, literals and capitalised types.
  */
 export function tokenizeSnippet(code: string, lang: SnippetLang): Token[] {
   if (lang === "bash") return tokenizeShell(code);
   if (lang === "html") return splitByRegex(code, HTML_RE, HTML_GROUPS);
   if (lang === "python") return splitByRegex(code, PY_RE, TS_GROUPS);
+  if (lang === "php") return splitByRegex(code, PHP_RE, PHP_GROUPS);
   return splitByRegex(code, TS_RE, TS_GROUPS);
 }
 

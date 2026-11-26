@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   authenticationFailure,
   basicCredentials,
@@ -6,12 +6,14 @@ import {
   insufficientPermissions,
   issueLoginTokens,
   issueToken,
+  MAX_TOKENS,
   oauthError,
   restAuthFailure,
   revokeToken,
   tokenRecord,
   TOKEN_TTL_SECONDS,
 } from "@/lib/emulator/auth";
+import { emulatorAuthFailure } from "@/lib/emulator/handlers/router";
 
 /**
  * The emulator's OAuth internals: a token is honoured only until it expires,
@@ -49,15 +51,90 @@ describe("issueToken / tokenRecord", () => {
     expect(tokenRecord(accessToken)).toBeNull();
   });
 
-  it("bounds the store, evicting the oldest tokens first", () => {
-    // MAX_TOKENS is 500; mint past it and the earliest must be forgotten
-    // while the most recent are still honoured.
+  it("keeps the first token valid after 500 more are minted (issue #1334)", () => {
+    // The server caches its token for nine hours while a suite mints a fresh
+    // one per call; the cached one must still be honoured.
     const first = issueToken().accessToken;
-    for (let i = 0; i < 550; i++) issueToken();
-    const last = issueToken().accessToken;
+    for (let i = 0; i < 500; i++) issueToken();
+    expect(tokenRecord(first)).not.toBeNull();
+  });
+});
 
-    expect(tokenRecord(first)).toBeNull();
+describe("the token store at its bound", () => {
+  const start = new Date("2026-10-30T09:00:00Z").getTime();
+
+  beforeEach(() => {
+    delete (globalThis as { __paypalEmulatorEmulatorTokens?: unknown })
+      .__paypalEmulatorEmulatorTokens;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(start);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Mint `count` tokens at the default nine-hour lifetime. */
+  function mintLive(count: number): void {
+    for (let i = 0; i < count; i++) issueToken();
+  }
+
+  it("one below the bound, minting the last free slot evicts nothing", () => {
+    const first = issueToken().accessToken;
+    mintLive(MAX_TOKENS - 2);
+    const last = issueToken().accessToken;
+    expect(tokenRecord(first)).not.toBeNull();
     expect(tokenRecord(last)).not.toBeNull();
+  });
+
+  it("full, an expired token is forgotten before the oldest live one", () => {
+    const oldestLive = issueToken().accessToken;
+    issueToken(60); // expires at start + 60s, before the next mint
+    mintLive(MAX_TOKENS - 2);
+
+    vi.setSystemTime(start + 61_000);
+    const next = issueToken().accessToken;
+
+    // The short-lived token's own rejection proves nothing here: it is past
+    // its expiry either way. The witness is the oldest live token surviving
+    // a mint into a full store, which the old oldest-first eviction dropped.
+    expect(tokenRecord(oldestLive)).not.toBeNull();
+    expect(tokenRecord(next)).not.toBeNull();
+  });
+
+  it("full of live tokens, the one closest to expiry is forgotten and answers invalid_token", () => {
+    const oldestLive = issueToken().accessToken;
+    const soonest = issueToken(3600).accessToken;
+    mintLive(MAX_TOKENS - 2);
+
+    const next = issueToken().accessToken;
+    const gate = (token: string) =>
+      emulatorAuthFailure(
+        "v2/checkout/orders",
+        new Headers({ authorization: `Bearer ${token}` }),
+      );
+
+    // Still inside its hour, yet gone: the bound's only cost, and the REST
+    // gate answers it the way PayPal answers any token it does not know.
+    expect(gate(soonest)).toEqual({
+      status: 401,
+      body: {
+        error: "invalid_token",
+        error_description: "The token passed in was not found in the system",
+      },
+    });
+    expect(gate(oldestLive)).toBeNull();
+    expect(gate(next)).toBeNull();
+  });
+
+  it("full, a login token minted into it takes the same bound and order", () => {
+    const soonest = issueToken(3600).accessToken;
+    mintLive(MAX_TOKENS - 1);
+
+    const login = issueLoginTokens(GRANT, 28800).accessToken;
+
+    expect(tokenRecord(soonest)).toBeNull();
+    expect(tokenRecord(login)?.kind).toBe("login");
   });
 });
 

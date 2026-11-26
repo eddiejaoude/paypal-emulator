@@ -12,8 +12,18 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import type { Row } from "@libsql/client";
-import { getDb, removeOrphanedEnvDbs } from "./db";
+import type { InStatement, Row } from "@libsql/client";
+import {
+  backupEnvDb,
+  currentDbEnv,
+  getDb,
+  getDbForEnv,
+  OFFLINE_SEED_DECLINED_KEY,
+  removeOrphanedEnvDbs,
+  WEBHOOK_CERT_FETCHED_KEY,
+} from "./db";
+import { RESET_TABLES, type ResetSeed } from "./data-reset";
+import type { DbEnv } from "./state-store";
 import { roundMinorUnits, type Money } from "./money";
 import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains } from "./sql-like";
@@ -73,7 +83,12 @@ export interface SyncMeta {
 // rounded to the currency's minor units: in SQL where it is summed, and again
 // here, through roundMinorUnits (lib/money.ts), where sums are combined.
 
-const PAYMENT_STATUSES: readonly PaymentStatus[] = [
+/**
+ * Every status a stored payment can carry, in the order the Payments page
+ * offers them as filter chips. Exported for the page, which drops a `?status=`
+ * outside this list rather than querying for a status no row can hold.
+ */
+export const PAYMENT_STATUSES: readonly PaymentStatus[] = [
   "COMPLETED",
   "PENDING",
   "APPROVED",
@@ -84,6 +99,36 @@ const PAYMENT_STATUSES: readonly PaymentStatus[] = [
   "PENDING_SETTLEMENT",
   "DECLINED",
 ];
+
+/**
+ * The Orders v2 statuses a reporting row cannot hold. rowToPayment shows a
+ * reporting row stored with one as PENDING, so the status filter and the
+ * chips read them the same way.
+ */
+const ORDER_ONLY_STATUSES: readonly PaymentStatus[] = [
+  "APPROVED",
+  "AUTHORIZED",
+  "VOIDED",
+];
+
+/** The statuses a reporting row can hold: every status but the order-only. */
+const REPORTING_STATUSES = PAYMENT_STATUSES.filter(
+  (st) => !ORDER_ONLY_STATUSES.includes(st),
+) as PaymentTransaction["status"][];
+
+/**
+ * The status the Status column's badge shows for a stored row: what
+ * rowToPayment parses it to. A status outside {@link PAYMENT_STATUSES}, and
+ * an order-only status on a reporting row, both read PENDING.
+ */
+function shownStatus(status: string, kind: string): PaymentStatus {
+  const known = PAYMENT_STATUSES.find((st) => st === status);
+  if (!known) return "PENDING";
+  return kind !== "order" && ORDER_ONLY_STATUSES.includes(known)
+    ? "PENDING"
+    : known;
+}
+
 const ORDER_INTENTS: readonly Order["intent"][] = ["CAPTURE", "AUTHORIZE"];
 const PLAN_STATUSES: readonly BillingPlan["status"][] = ["ACTIVE", "INACTIVE"];
 const PLAN_INTERVALS: readonly BillingPlan["interval"][] = [
@@ -667,13 +712,7 @@ function rowToPayment(row: Row): StoredPayment {
       updatedAt: row.updated_at ? String(row.updated_at) : undefined,
       // A row can only reach an Orders-v2-only status by being an order, so
       // fall back rather than let a bad value widen the reporting type.
-      status: parseEnum(
-        row.status,
-        PAYMENT_STATUSES.filter(
-          (st) => st !== "APPROVED" && st !== "AUTHORIZED" && st !== "VOIDED",
-        ) as PaymentTransaction["status"][],
-        "PENDING",
-      ),
+      status: parseEnum(row.status, REPORTING_STATUSES, "PENDING"),
       paypalReferenceId: row.paypal_reference_id
         ? String(row.paypal_reference_id)
         : undefined,
@@ -757,7 +796,8 @@ export async function getCompletedOrderChoices(
 }
 
 /**
- * Search / date-range filters for the Payments list.
+ * Search / date-range / status / type / currency filters for the Payments
+ * list.
  *
  * The date bounds compare against `created_at` as TEXT, which is sound
  * because every writer stores the one fixed-width UTC form toUtcIso
@@ -780,8 +820,33 @@ export interface PaymentFilters {
   /** Inclusive ISO dates (yyyy-mm-dd). */
   from?: string;
   to?: string;
+  /**
+   * The status the Status column's badge shows, which is not always the
+   * stored text: see {@link shownStatus}.
+   */
+  status?: PaymentStatus;
+  /** An Orders v2 order or a Transaction Search reporting row. */
+  kind?: PaymentKind;
+  /** ISO 4217 code, upper case, as stored. */
+  currency?: string;
 }
 
+/** The two shapes a Payments row comes in, as the Type column names them. */
+export type PaymentKind = PaymentRecord["kind"];
+
+/** Both payment kinds, in the order the Payments page offers them. */
+export const PAYMENT_KINDS: readonly PaymentKind[] = ["order", "transaction"];
+
+/**
+ * The WHERE clause for {@link PaymentFilters}.
+ *
+ * Deliberately NOT indexed: status, kind and currency have two to nine
+ * values each over a table bounded by a 31-day Transaction Search window
+ * plus the emulator's own orders, so an index on any of them would select a
+ * large share of the table and SQLite would rightly scan instead, as the
+ * page's COUNT(*) already does. The same call as the API log's filters
+ * (lib/api-log-store.ts).
+ */
 function paymentWhere(filters: PaymentFilters): {
   where: string;
   args: (string | number)[];
@@ -818,6 +883,38 @@ function paymentWhere(filters: PaymentFilters): {
         ? filters.to
         : new Date(midnight + 24 * 60 * 60 * 1000).toISOString(),
     );
+  }
+  if (filters.status === "PENDING") {
+    // Every row the badge shows as PENDING (shownStatus): stored PENDING,
+    // stored as something this build does not know, or an order-only
+    // status on a reporting row. Without the last two arms a row reading
+    // PENDING is missing under the PENDING chip.
+    clauses.push(
+      `(status = 'PENDING' OR status NOT IN (${PAYMENT_STATUSES.map(() => "?").join(", ")}) ` +
+        `OR (kind <> 'order' AND status IN (${ORDER_ONLY_STATUSES.map(() => "?").join(", ")})))`,
+    );
+    args.push(...PAYMENT_STATUSES, ...ORDER_ONLY_STATUSES);
+  } else if (filters.status) {
+    // An order-only status matches orders only: a reporting row stored
+    // with one reads PENDING, so it belongs to that chip instead.
+    clauses.push(
+      ORDER_ONLY_STATUSES.includes(filters.status)
+        ? "status = ? AND kind = 'order'"
+        : "status = ?",
+    );
+    args.push(filters.status);
+  }
+  if (filters.kind) {
+    // rowToPayment reads anything not stored as an order as a reporting
+    // row, so the filter has to draw the same line or a row could show as
+    // "Transaction" and still be missing under that chip.
+    clauses.push(
+      filters.kind === "order" ? "kind = 'order'" : "kind <> 'order'",
+    );
+  }
+  if (filters.currency) {
+    clauses.push("currency = ?");
+    args.push(filters.currency);
   }
   return {
     where: clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "",
@@ -968,6 +1065,53 @@ export async function getPaymentCurrencies(): Promise<string[]> {
   return result.rows.map((row) => String(row.currency));
 }
 
+/** The statuses and kinds the Payments page offers as filter chips. */
+export interface PaymentFacets {
+  statuses: PaymentStatus[];
+  kinds: PaymentKind[];
+}
+
+/**
+ * The facets of a set of rows, in the order the chips list them
+ * ({@link PAYMENT_STATUSES}, {@link PAYMENT_KINDS}). A status is read the
+ * way the badge shows it ({@link shownStatus}), so a chip never names
+ * stored text the table labels differently, and a kind the way rowToPayment
+ * reads it.
+ */
+export function paymentFacetsOf(
+  rows: Iterable<{ status: string; kind: string }>,
+): PaymentFacets {
+  const statuses = new Set<PaymentStatus>();
+  const kinds = new Set<PaymentKind>();
+  for (const row of rows) {
+    statuses.add(shownStatus(row.status, row.kind));
+    kinds.add(row.kind === "order" ? "order" : "transaction");
+  }
+  return {
+    statuses: PAYMENT_STATUSES.filter((status) => statuses.has(status)),
+    kinds: PAYMENT_KINDS.filter((kind) => kinds.has(kind)),
+  };
+}
+
+/**
+ * Every status and kind the stored payments hold, ledger or observed, for
+ * the same reason {@link getPaymentCurrencies} reads every row: a chip has to
+ * exist for any row on the page. One GROUP BY over two short text columns,
+ * so a handful of rows comes back however large the table is.
+ */
+export async function getPaymentFacets(): Promise<PaymentFacets> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT status, kind FROM synced_transactions GROUP BY status, kind`,
+  );
+  return paymentFacetsOf(
+    result.rows.map((row) => ({
+      status: String(row.status),
+      kind: String(row.kind),
+    })),
+  );
+}
+
 /**
  * Insert (or replace) a single payment row without wiping the table.
  *
@@ -1112,7 +1256,7 @@ export async function countPaymentsByTransactionId(
  * One round trip per kind for the whole page, because the Correlation panel
  * asks about every id every listed call named: a lookup per ref would be an
  * N+1 over a page of up to 100 rows. Bounded by the rows a page shows
- * (RECENT_LIMIT unfiltered, FILTERED_PAGE_SIZE otherwise, both in
+ * (UNFILTERED_PAGE_SIZE unfiltered, FILTERED_PAGE_SIZE otherwise, both in
  * app/dashboard/requests/page.tsx) times MAX_RESOURCE_REFS
  * (lib/request-correlation.ts), so 2,000 distinct ids at the very most.
  *
@@ -1856,31 +2000,6 @@ export async function getSubscriberById(
   return row ? rowToSubscriber(row) : null;
 }
 
-/**
- * Where a stored subscriber sits in getSubscribers' order: how many rows sort
- * before it, so 0 is the newest. null when no row has the id.
- *
- * Counted, not listed: "before" is the same `created_at DESC, id DESC` order
- * getSubscribers pages by, so a row whose created_at ties another's still
- * gets the position its page shows it at (#586).
- */
-export async function getSubscriberPosition(
-  id: string,
-): Promise<number | null> {
-  const db = await getDb();
-  const result = await db.execute({
-    sql: `SELECT COUNT(s.id) AS ahead
-          FROM (SELECT created_at, id FROM subscribers WHERE id = ?) AS t
-          LEFT JOIN subscribers AS s
-            ON s.created_at > t.created_at
-            OR (s.created_at = t.created_at AND s.id > t.id)
-          GROUP BY t.id`,
-    args: [id],
-  });
-  const row = result.rows[0];
-  return row ? Number(row.ahead) : null;
-}
-
 export async function hasSubscribers(): Promise<boolean> {
   const db = await getDb();
   const result = await db.execute(`SELECT 1 FROM subscribers LIMIT 1`);
@@ -2507,15 +2626,17 @@ export async function getSyncRunTotals(): Promise<{
  * database file owns, returning it to first-boot state: synced data,
  * subscribers, sync timestamps, received webhook events, sync history,
  * disputes, shipment trackers, saved payment methods, recorded API requests,
- * recorded journeys, and workflow runs. Backs the Settings "Reset all data"
- * button. Saved workflow DEFINITIONS are files beside state.json that every
+ * recorded journeys, workflow runs and health history. Backs the Settings
+ * "Reset all data" button, the reset control route and the MCP `reset_data`
+ * tool. Saved workflow DEFINITIONS are files beside state.json that every
  * environment shares (lib/workflow-store.ts), so they are left intact the
  * way the shared settings are.
  *
  * Scoped to one environment by design (getDb resolves the active file), so
  * resetting offline never touches sandbox subscribers and vice versa. Shared
  * settings in state.json (sync window, data source) are left intact. An
- * offline reset is put back on the sample dataset by its CALLER, before the
+ * offline reset is put back on the sample dataset (or deliberately left
+ * empty) by its CALLER, before the
  * dashboard revalidates (resetAllData in app/actions/reset.ts) — not by the
  * next page load, which would render against the empty store it is racing;
  * a real environment returns to the never-synced state.
@@ -2530,36 +2651,69 @@ export async function getSyncRunTotals(): Promise<{
  * per-environment scoping above, not an oversight. So is every sandbox file
  * when state.json cannot say which profiles exist: the sweep then refuses to
  * guess and says so (removeOrphanedEnvDbs in lib/db.ts).
+ *
+ * Before anything is deleted, `backupEnvDb` writes a copy of the file to
+ * `<file>.<stamp>.bak` in the data directory and keeps that file's two newest
+ * (#1258); a failed copy throws and nothing is deleted. The tables come from
+ * `RESET_TABLES` (lib/data-reset.ts), the list every surface describing the
+ * reset reads, so the Settings card cannot under-list it again (#924).
+ *
+ * Returns the environment it emptied, the backup's basename (null when the
+ * store held nothing to copy) and the orphaned files it swept, for the
+ * control route, the MCP tool and the card to report.
  */
-export async function resetAllPayPalEmulatorData(): Promise<void> {
-  const db = await getDb();
+export async function resetAllPayPalEmulatorData(
+  options: { seed?: ResetSeed } = {},
+): Promise<{
+  env: DbEnv;
+  backup: string | null;
+  removedFiles: string[];
+}> {
+  // Resolved once, so the file backed up is the file emptied.
+  const env = currentDbEnv();
+  const backup = await backupEnvDb(env);
+  const db = await getDbForEnv(env);
+  // An offline reset stores or clears the "keep it empty" choice in the SAME
+  // transaction as the deletes: written afterwards, an ensureOfflineSeed()
+  // landing in between (the app under test, a render, the boot) saw an empty
+  // store with no choice recorded and reseeded it.
+  const seedChoice: InStatement[] =
+    env !== "offline"
+      ? []
+      : options.seed === "none"
+        ? [
+            {
+              sql: `INSERT INTO paypal_emulator_config (key, value) VALUES (?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+              args: [OFFLINE_SEED_DECLINED_KEY, nowIso()],
+            },
+          ]
+        : [
+            {
+              sql: `DELETE FROM paypal_emulator_config WHERE key = ?`,
+              args: [OFFLINE_SEED_DECLINED_KEY],
+            },
+          ];
   await db.batch(
     [
-      `DELETE FROM synced_transactions`,
-      `DELETE FROM synced_plans`,
-      `DELETE FROM synced_products`,
-      `DELETE FROM synced_webhook_endpoints`,
-      `DELETE FROM subscribers`,
-      `DELETE FROM sync_meta`,
-      `DELETE FROM webhook_events`,
-      `DELETE FROM sync_runs`,
-      `DELETE FROM disputes`,
-      `DELETE FROM dispute_activity`,
-      `DELETE FROM order_trackers`,
-      `DELETE FROM vault_tokens`,
-      `DELETE FROM api_logs`,
-      `DELETE FROM api_log_resources`,
-      `DELETE FROM journeys`,
-      `DELETE FROM workflow_runs`,
-      `DELETE FROM health_buckets`,
+      ...Object.keys(RESET_TABLES).map((table) => `DELETE FROM ${table}`),
+      // The handler's certificate fetch is a fact about the deliveries this
+      // just deleted, so it goes with them (#1268): left behind, it would
+      // tick the first-session card's verify row on an empty store.
+      {
+        sql: `DELETE FROM paypal_emulator_config WHERE key = ?`,
+        args: [WEBHOOK_CERT_FETCHED_KEY],
+      },
+      ...seedChoice,
     ],
     "write",
   );
-  const orphaned = await removeOrphanedEnvDbs();
-  if (orphaned.length) {
+  const removedFiles = await removeOrphanedEnvDbs();
+  if (removedFiles.length) {
     console.info(
-      `[paypal-emulator] Reset also deleted ${orphaned.join(", ")} from the data ` +
+      `[paypal-emulator] Reset also deleted ${removedFiles.join(", ")} from the data ` +
         "directory: no mode and no stored profile can read those files.",
     );
   }
+  return { env, backup, removedFiles };
 }

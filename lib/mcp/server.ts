@@ -9,8 +9,8 @@
  *
  * This module is intentionally pure and transport-agnostic: it takes one parsed
  * JSON-RPC message plus the tool list and returns the reply (or null for a
- * notification). Its imports are lib/mcp/validate, which is pure too, and
- * package.json, which is data. All the Next.js/HTTP wiring lives in
+ * notification). Its static imports are lib/mcp/validate, which is pure too,
+ * and package.json, which is data. All the Next.js/HTTP wiring lives in
  * app/api/mcp/route.ts, and all the PayPal wiring lives in lib/mcp/tools.ts —
  * so the protocol logic can be unit-tested against a fake registry with no
  * server and no database.
@@ -98,6 +98,19 @@ export interface McpTool {
   handler: (args: Record<string, unknown>) => Promise<unknown>;
 }
 
+/**
+ * What the transport hands the dispatcher besides the message and the tools.
+ *
+ * `instructions` is the `InitializeResult.instructions` text (MCP 2025-06-18
+ * lifecycle), a thunk so this module stays pure: the route builds it from
+ * PayPal Emulator's wiring (lib/startup-wiring.ts formatMcpInstructions), and
+ * only `initialize` calls it, so no other method pays for the state read.
+ * Absent, `initialize` answers without the member, as the spec allows.
+ */
+export interface McpContext {
+  instructions?: () => Promise<string>;
+}
+
 // ─── Reply builders ────────────────────────────────────────────────────────────
 
 function ok(id: JsonRpcResponse["id"], result: unknown): JsonRpcResponse {
@@ -181,6 +194,7 @@ function asText(value: unknown): string {
 export async function handleMessage(
   message: unknown,
   tools: McpTool[],
+  context: McpContext = {},
 ): Promise<JsonRpcResponse | null> {
   if (
     typeof message !== "object" ||
@@ -220,11 +234,15 @@ export async function handleMessage(
       const protocolVersion = SUPPORTED_VERSIONS.includes(requested)
         ? requested
         : PROTOCOL_VERSION;
+      const instructions = context.instructions
+        ? await context.instructions()
+        : undefined;
       return reply(
         ok(id, {
           protocolVersion,
           capabilities: { tools: {} },
           serverInfo: SERVER_INFO,
+          ...(instructions ? { instructions } : {}),
         }),
       );
     }
@@ -282,7 +300,14 @@ export async function handleMessage(
         // Inside the try, so it surfaces as an isError result like every other
         // argument-validation failure rather than as a protocol error.
         rejectUnknownArgs(args, tool.inputSchema);
-        const result = await tool.handler(args);
+        // The one place an MCP tool runs, so the one place its origin is
+        // set: every write a tool causes, through a Server Action or an
+        // emulator handler, is recorded on the API Requests page as an MCP
+        // tool's rather than as the dashboard's (lib/call-origin.ts, #1239).
+        // Imported lazily like every non-MCP module here (eslint.config.mjs),
+        // though it holds no database: one AsyncLocalStorage and nothing else.
+        const { withCallOrigin } = await import("@/lib/call-origin");
+        const result = await withCallOrigin("mcp", () => tool.handler(args));
         return reply(ok(id, toolResult(asText(result))));
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);

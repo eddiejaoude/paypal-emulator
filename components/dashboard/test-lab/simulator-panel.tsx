@@ -8,8 +8,12 @@
 
 import React, { useState, useTransition } from "react";
 import Link from "next/link";
-import { customerLabelFor, orderIntent } from "@/types";
+import { customerLabelFor } from "@/types";
 import type { PaymentRecord, Subscriber } from "@/types";
+import {
+  paymentFireResource,
+  subscriberFireResource,
+} from "@/lib/fire-resource";
 import { Select } from "@/components/ui/select";
 import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
 import {
@@ -59,21 +63,7 @@ function buildResourceOptions(
       return {
         value: p.id,
         label: `…${p.id.slice(-10)}  ·  ${customerLabel.length > 28 ? customerLabel.slice(0, 28) + "…" : customerLabel}  ·  ${p.currency} ${p.amount.toFixed(2)}`,
-        data: {
-          id: p.id,
-          type: "order",
-          // Only an Orders v2 order carries an intent — a reporting row
-          // leaves it unset rather than claiming CAPTURE.
-          intent: orderIntent(p),
-          amount: p.amount,
-          currency: p.currency,
-          // The raw email, not the label: a handler looks the customer up
-          // by it, so "unknown" must never reach the payload. An empty one
-          // stays empty, and the console's chips drop it
-          // (app/actions/sandbox.ts, resourceMeta).
-          customer: p.customer,
-          status: p.status,
-        },
+        data: paymentFireResource(p),
       };
     });
   }
@@ -81,17 +71,7 @@ function buildResourceOptions(
   return subscribers.map((s): ResourceOption => ({
     value: s.id,
     label: `…${s.id.slice(-10)}  ·  ${s.email.length > 28 ? s.email.slice(0, 28) + "…" : s.email}  ·  ${s.planName}`,
-    data: {
-      id: s.id,
-      type: "subscription",
-      // Amount and currency only where PayPal stated them (#881): a
-      // subscription with no price fires its events without one.
-      ...s.price,
-      customer: s.email,
-      planId: s.planId,
-      planName: s.planName,
-      status: s.status,
-    },
+    data: subscriberFireResource(s),
   }));
 }
 

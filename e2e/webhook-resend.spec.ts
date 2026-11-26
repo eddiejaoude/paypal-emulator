@@ -304,6 +304,71 @@ test.describe("Webhook simulator", () => {
     });
     await expect.poll(countFor, { timeout: 10_000 }).toBe(before + 1);
   });
+
+  test("the drawer shows what the handler answered each attempt (#1220)", async ({
+    page,
+    request,
+  }) => {
+    // Its own event type, so this test can pick its delivery out of the
+    // sink's shared inbox without racing the one above.
+    const EVENT = "CUSTOMER.DISPUTE.RESOLVED";
+    const mine = async () =>
+      (await inbox(request)).filter((d) => d.body.includes(EVENT));
+    const before = new Set(
+      (await mine()).map((d) => d.headers["paypal-transmission-id"]),
+    );
+
+    await page.goto("/dashboard/sandbox?tab=webhooks");
+    await page.getByLabel("Event type").selectOption(EVENT);
+    await page.getByRole("button", { name: "Send mock event" }).click();
+    await expect(page.getByText("Delivered to forward URL.")).toBeVisible({
+      timeout: 15_000,
+    });
+    let delivery: SinkDelivery | undefined;
+    await expect
+      .poll(
+        async () => {
+          delivery = (await mine()).find(
+            (d) => !before.has(d.headers["paypal-transmission-id"]),
+          );
+          return delivery !== undefined;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(true);
+    const transmissionId = delivery?.headers["paypal-transmission-id"] ?? "";
+    const eventId = (JSON.parse(delivery?.body ?? "{}") as { id: string }).id;
+
+    // The Test Lab names the event only once it has fired, so the handler's
+    // failure is scripted for the next delivery of it: the drawer's retry.
+    const script = await request.post(`${SINK_URL}/_answer`, {
+      data: { eventId, answers: [500] },
+    });
+    expect(script.ok()).toBe(true);
+
+    await page.goto(
+      `/dashboard/webhooks?event=${encodeURIComponent(transmissionId)}`,
+    );
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: /Retry forward/ }).click();
+    await expect(
+      dialog.getByRole("heading", { name: "Delivery attempts (2)" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByText("HTTP 500")).toBeVisible();
+
+    // The newest attempt is the last row, and so is its answer.
+    const toggles = dialog.getByRole("button", { name: /^Response \(/ });
+    await expect(toggles).toHaveCount(2);
+    await toggles.last().click();
+    await expect(toggles.last()).toHaveAttribute("aria-expanded", "true");
+    const answer = dialog.getByTestId("attempt-response").last();
+    await expect(
+      answer.getByRole("group", { name: "Response headers" }),
+    ).toContainText("content-type: application/json");
+    await expect(
+      answer.getByRole("group", { name: "Response body" }),
+    ).toContainText('"received": false');
+  });
 });
 
 /**
@@ -549,7 +614,13 @@ test.describe("Fault tests", () => {
       page,
       "/dashboard/webhooks with fault test chips in the feed",
     );
-    await page.getByText("test: dropped").first().click();
+    // The row opens the drawer; the chip itself is an Explanation button,
+    // whose press is its own (components/ui/roving-rows.tsx, #1218). The
+    // click lands in the first cell's padding, outside every control.
+    await page
+      .locator("tbody tr", { has: page.getByText("test: dropped") })
+      .first()
+      .click({ position: { x: 8, y: 8 } });
     await expect(
       page.getByRole("dialog").getByTestId("fault-case"),
     ).toContainText("PayPal Emulator-generated test: dropped");

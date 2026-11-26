@@ -6,6 +6,11 @@
  * runtime, silent under PAYPAL_EMULATOR_E2E=1 and CI), and through the reader plus
  * formatter where they are about a value (the target, the port, what the
  * credentials line may contain).
+ *
+ * The same values as JSON, `GET /api/paypal-emulator/wiring` (#1258), are
+ * held here too, because they are the same reader and the same URL helper.
+ *
+ * @route /api/paypal-emulator/wiring
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
@@ -56,6 +61,7 @@ beforeEach(() => {
   vi.stubEnv("CI", undefined);
   vi.stubEnv("PAYPAL_EMULATOR_E2E", undefined);
   vi.stubEnv("PAYPAL_EMULATOR_MOCK_URL", undefined);
+  vi.stubEnv("PAYPAL_EMULATOR_MCP", undefined);
   vi.stubEnv("PAYPAL_EMULATOR_OFFLINE", undefined);
   vi.stubEnv("PAYPAL_EMULATOR_ALLOW_LIVE", undefined);
   vi.stubEnv("PAYPAL_ENVIRONMENT", undefined);
@@ -84,6 +90,16 @@ function row(block: string, label: string): string {
   return line.slice(line.indexOf(":") + 1).trim();
 }
 
+/** `GET /api/paypal-emulator/wiring`, as a script on this machine calls it. */
+async function wiringRoute(host = "localhost:2999"): Promise<Response> {
+  const { GET } = await import("@/app/api/paypal-emulator/wiring/route");
+  return GET(
+    new Request("http://localhost:2999/api/paypal-emulator/wiring", {
+      headers: { host },
+    }),
+  );
+}
+
 describe("the boot", () => {
   it("prints the block once, after the seed, on a fresh clone", async () => {
     await runRegister();
@@ -108,9 +124,24 @@ describe("the boot", () => {
     expect(row(block, "Forward target")).toBe(
       "none: set the forward target in Settings, under Webhooks & sync",
     );
-    expect(row(block, "MCP")).toBe(
-      "http://localhost:2999/api/mcp (off: turn it on with MCP in the toolbar)",
+    // What a handler configures to verify the deliveries PayPal Emulator
+    // signs, and the certificate those deliveries name (#1244): the same
+    // values Connect step 2 shows.
+    expect(row(block, "Webhook id")).toBe(
+      "PAYPAL_WEBHOOK_ID=WH-MOCK-EP-EMULATOR (for deliveries PayPal Emulator signs)",
     );
+    const { certificateUrl } = await import("@/lib/emulator/cert");
+    expect(row(block, "Cert URL")).toBe(
+      `${certificateUrl()} (PAYPAL-CERT-URL on those deliveries)`,
+    );
+    expect(certificateUrl()).toMatch(
+      /^http:\/\/localhost:2999\/api\/mock\/v1\/notifications\/certs\/CERT-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}$/,
+    );
+    expect(row(block, "MCP")).toBe(
+      "http://localhost:2999/api/mcp (off: turn it on with MCP in the toolbar, or start with PAYPAL_EMULATOR_MCP=1)",
+    );
+    // No command to register an endpoint that answers 404.
+    expect(block).not.toContain("Connect an agent");
   });
 
   it.each([
@@ -175,8 +206,8 @@ describe("the values", () => {
     const block = await currentBlock();
 
     const urls = block.match(/https?:\/\/[^\s)]+/g) ?? [];
-    // Dashboard, proxy, emulator and MCP.
-    expect(urls).toHaveLength(4);
+    // Dashboard, proxy, emulator, the certificate (#1244) and MCP.
+    expect(urls).toHaveLength(5);
     for (const url of urls) expect(new URL(url).port).toBe("3999");
   });
 
@@ -215,6 +246,15 @@ describe("the values", () => {
       expect(row(block, "Emulator base")).toBe(
         "http://localhost:2999/api/mock (off while the API target is PayPal sandbox)",
       );
+      // The id to configure is the endpoint PayPal delivers to, never the
+      // emulator's own (#1244), and the emulator's cert route is off with it.
+      expect(row(block, "Webhook id")).toBe(
+        "the id of the endpoint PayPal delivers to; with the tunnel on, Connect shows it",
+      );
+      expect(block).not.toContain("WH-MOCK-EP-EMULATOR");
+      expect(row(block, "Cert URL")).toMatch(
+        /^http:\/\/localhost:2999\/api\/mock\/v1\/notifications\/certs\/CERT-\S+ \(PAYPAL-CERT-URL on deliveries PayPal Emulator signs; off while the API target is PayPal sandbox\)$/,
+      );
       expect(block).not.toContain(TEST_CLIENT_ID);
       expect(block).not.toContain(TEST_CLIENT_SECRET);
       expect(block).not.toContain("paypal-emulator-mock");
@@ -237,6 +277,71 @@ describe("the values", () => {
       expect(row(block, "API target")).toBe(
         "Local emulator (locked by PAYPAL_EMULATOR_OFFLINE=1)",
       );
+    });
+
+    it("tells an agent to use its own sandbox app's pair and prints no stored credential", async () => {
+      const { formatMcpInstructions, readStartupWiring } =
+        await import("@/lib/startup-wiring");
+      const text = formatMcpInstructions(await readStartupWiring());
+
+      expect(text).toContain(
+        "PAYPAL_API_BASE=http://localhost:2999/api/paypal with your sandbox app's client id and secret",
+      );
+      expect(text).toContain("in sandbox a real buyer approves");
+      expect(text).not.toContain(TEST_CLIENT_ID);
+      expect(text).not.toContain(TEST_CLIENT_SECRET);
+      expect(text).not.toContain("paypal-emulator-mock");
+    });
+  });
+
+  describe("the webhook id rule Connect shares (#1337 review)", () => {
+    it.each([
+      ["the emulator, no tunnel", "offline", null, "WH-MOCK-EP-EMULATOR"],
+      ["the sandbox, no tunnel", "sandbox", null, null],
+      ["the sandbox, a tunnel", "sandbox", "WH-TUNNEL-1", "WH-TUNNEL-1"],
+      // A tunnel registration kept through a switch to the emulator signs
+      // nothing the emulator sends (lib/emulator/events.ts, webhookIdFor).
+      [
+        "the emulator, a tunnel kept",
+        "offline",
+        "WH-TUNNEL-1",
+        "WH-MOCK-EP-EMULATOR",
+      ],
+    ] as const)("on %s", async (_case, mode, tunnel, expected) => {
+      const { handlerWebhookId } = await import("@/lib/emulator/cert");
+      expect(handlerWebhookId(mode, tunnel)).toBe(expected);
+    });
+
+    it("prints the tunnel's id on the sandbox target, named as the endpoint PayPal delivers to", async () => {
+      const { formatStartupWiring, readStartupWiring } =
+        await import("@/lib/startup-wiring");
+      const block = formatStartupWiring({
+        ...(await readStartupWiring()),
+        target: { kind: "sandbox", snapshot: false },
+        webhookId: "WH-TUNNEL-1",
+      });
+      expect(row(block, "Webhook id")).toBe(
+        "PAYPAL_WEBHOOK_ID=WH-TUNNEL-1 (the tunnel's endpoint, which PayPal delivers to)",
+      );
+    });
+
+    it("prints the emulator's id on the emulator target while a tunnel registration is kept", async () => {
+      const { getTunnelState, setTunnelWebhookId } =
+        await import("@/lib/tunnel");
+      setTunnelWebhookId("WH-TUNNEL-KEPT", null);
+      try {
+        expect(getTunnelState().webhookId).toBe("WH-TUNNEL-KEPT");
+        const block = await currentBlock();
+        expect(row(block, "API target")).toBe("Local emulator");
+        expect(row(block, "Webhook id")).toBe(
+          "PAYPAL_WEBHOOK_ID=WH-MOCK-EP-EMULATOR (for deliveries PayPal Emulator signs)",
+        );
+        expect(block).not.toContain("WH-TUNNEL-KEPT");
+      } finally {
+        // Back to no tunnel state at all, as the other cases expect, the way
+        // webhook-route-edge-headers.test.ts resets it.
+        delete globalThis.__paypalEmulatorTunnel;
+      }
     });
   });
 
@@ -261,12 +366,229 @@ describe("the values", () => {
       );
     });
 
-    it("says when the MCP endpoint is on", async () => {
+    it("says when the MCP endpoint is on from the toolbar, and how to connect", async () => {
       const { setMcpEnabled } = await import("@/lib/mcp/enabled");
       await setMcpEnabled(true);
-      expect(row(await currentBlock(), "MCP")).toBe(
-        "http://localhost:2999/api/mcp (on)",
+      const block = await currentBlock();
+      expect(row(block, "MCP")).toBe("http://localhost:2999/api/mcp (on)");
+      expect(row(block, "Connect an agent")).toBe(
+        "claude mcp add --transport http paypal-emulator http://localhost:2999/api/mcp",
       );
+    });
+
+    it("says the endpoint is locked on under PAYPAL_EMULATOR_MCP=1, with nothing stored", async () => {
+      vi.stubEnv("PAYPAL_EMULATOR_MCP", "1");
+      const block = await currentBlock();
+      expect(row(block, "MCP")).toBe(
+        "http://localhost:2999/api/mcp (on, locked by PAYPAL_EMULATOR_MCP=1)",
+      );
+      expect(row(block, "Connect an agent")).toBe(
+        "claude mcp add --transport http paypal-emulator http://localhost:2999/api/mcp",
+      );
+      // The pin never writes the flag the toolbar owns.
+      const { getConfig } = await import("@/lib/state-store");
+      expect(await getConfig("mcp_enabled", "false")).toBe("false");
+    });
+
+    it.each(["true", "0", "yes", ""])(
+      "boundary: PAYPAL_EMULATOR_MCP=%j is not a pin, so the stored flag decides",
+      async (value) => {
+        vi.stubEnv("PAYPAL_EMULATOR_MCP", value);
+        expect(row(await currentBlock(), "MCP")).toBe(
+          "http://localhost:2999/api/mcp (off: turn it on with MCP in the toolbar, or start with PAYPAL_EMULATOR_MCP=1)",
+        );
+
+        const { setMcpEnabled } = await import("@/lib/mcp/enabled");
+        await setMcpEnabled(true);
+        expect(row(await currentBlock(), "MCP")).toBe(
+          "http://localhost:2999/api/mcp (on)",
+        );
+      },
+    );
+  });
+});
+
+describe("the MCP initialize instructions", () => {
+  async function instructions(): Promise<string> {
+    const { formatMcpInstructions, readStartupWiring } =
+      await import("@/lib/startup-wiring");
+    return formatMcpInstructions(await readStartupWiring());
+  }
+
+  it("names get_status first, the block's proxy base and pair, the approval tools and the guide", async () => {
+    const text = await instructions();
+    const block = await currentBlock();
+
+    expect(text.split("\n")[1]).toMatch(/^1\. Call get_status first/);
+    // The same values the terminal prints, not a second copy of them.
+    expect(text).toContain(row(block, "Point your app at"));
+    expect(text).toContain(row(block, "Credentials"));
+    expect(text).toContain(
+      "PAYPAL_CLIENT_ID=paypal-emulator-mock PAYPAL_CLIENT_SECRET=paypal-emulator-mock",
+    );
+    for (const tool of [
+      "create_order",
+      "approve_order",
+      "capture_order",
+      "authorize_order",
+      "create_subscription",
+      "approve_subscription",
+      "cancel_approval",
+      "fire_mock_webhook",
+    ]) {
+      expect(text).toContain(tool);
+    }
+    // No forward target: a sentence, not the block's "none: set …" value.
+    expect(text).toContain(
+      "4. fire_mock_webhook sends a signed webhook event to the forward target. None is set: set the forward target in Settings, under Webhooks & sync.",
+    );
+    expect(text).toContain("http://localhost:2999/docs/failure-simulation");
+    expect(text).toContain("http://localhost:2999/docs/mcp");
+  });
+
+  it("boundary: names the forward target's URL when one is set", async () => {
+    const { formatMcpInstructions, readStartupWiring } =
+      await import("@/lib/startup-wiring");
+    const text = formatMcpInstructions({
+      ...(await readStartupWiring()),
+      forward: { url: "http://127.0.0.1:4100/hooks", source: "settings" },
+    });
+    expect(text).toContain(
+      "4. fire_mock_webhook sends a signed webhook event to the forward target, http://127.0.0.1:4100/hooks.",
+    );
+    expect(text).not.toContain("None is set");
+  });
+
+  it("boundary: stays under 1,500 characters with the longest values, with no em or en dash", async () => {
+    const { formatMcpInstructions, readStartupWiring } =
+      await import("@/lib/startup-wiring");
+    const text = formatMcpInstructions({
+      ...(await readStartupWiring()),
+      target: { kind: "sandbox", snapshot: false },
+      forward: {
+        url: `http://127.0.0.1:4100/${"hooks/".repeat(20)}`,
+        source: "env",
+      },
+    });
+
+    expect(text.length).toBeLessThan(1500);
+    expect(text).not.toMatch(/[\u2013\u2014]/);
+  });
+});
+
+describe("GET /api/paypal-emulator/wiring", () => {
+  const OFFLINE_ANSWER = {
+    origin: "http://localhost:2999",
+    proxyBaseUrl: "http://localhost:2999/api/paypal",
+    emulatorBaseUrl: "http://localhost:2999/api/mock",
+    target: { kind: "emulator", pinned: false },
+    forward: null,
+    mcpEnabled: false,
+    mcpPinned: false,
+    webhookId: "WH-MOCK-EP-EMULATOR",
+    // The certificate's id is its fingerprint, minted per data dir.
+    certUrl: expect.stringMatching(
+      /^http:\/\/localhost:2999\/api\/mock\/v1\/notifications\/certs\/CERT-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}$/,
+    ),
+    dashboardUrl: "http://localhost:2999/dashboard",
+    mcpUrl: "http://localhost:2999/api/mcp",
+    emulatorCredentials: {
+      clientId: "paypal-emulator-mock",
+      clientSecret: "paypal-emulator-mock",
+    },
+  };
+
+  it("answers the block's values as JSON, with the emulator's pair", async () => {
+    const res = await wiringRoute();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(OFFLINE_ANSWER);
+  });
+
+  it.each([
+    ["CI=1", "CI", "1"],
+    ["PAYPAL_EMULATOR_E2E=1", "PAYPAL_EMULATOR_E2E", "1"],
+  ])(
+    "answers the same under %s, where the block is not printed",
+    async (_name, variable, value) => {
+      vi.stubEnv(variable, value);
+      expect(await (await wiringRoute()).json()).toEqual(OFFLINE_ANSWER);
+    },
+  );
+
+  it("says MCP is on and pinned under PAYPAL_EMULATOR_MCP=1", async () => {
+    vi.stubEnv("PAYPAL_EMULATOR_MCP", "1");
+    expect(await (await wiringRoute()).json()).toEqual({
+      ...OFFLINE_ANSWER,
+      mcpEnabled: true,
+      mcpPinned: true,
+    });
+  });
+
+  it("follows the bound port, as the printed block does", async () => {
+    vi.stubEnv("PAYPAL_EMULATOR_MOCK_URL", "http://127.0.0.1:3999/api/mock");
+    const body = (await (await wiringRoute()).json()) as Record<
+      string,
+      unknown
+    >;
+
+    for (const key of [
+      "origin",
+      "proxyBaseUrl",
+      "emulatorBaseUrl",
+      "dashboardUrl",
+      "mcpUrl",
+      "certUrl",
+    ]) {
+      expect(new URL(String(body[key])).port, key).toBe("3999");
+    }
+  });
+
+  it("composes the dashboard and MCP URLs with the block's own helper", async () => {
+    const { readStartupWiring, wiringJson, wiringUrls } =
+      await import("@/lib/startup-wiring");
+    const wiring = await readStartupWiring();
+    const { dashboardUrl, mcpUrl } = wiringUrls(wiring.origin);
+
+    const block = await currentBlock();
+    expect(row(block, "Dashboard")).toBe(dashboardUrl);
+    expect(row(block, "MCP").startsWith(`${mcpUrl} (`)).toBe(true);
+    expect(wiringJson(wiring)).toMatchObject({ dashboardUrl, mcpUrl });
+  });
+
+  it("refuses a tunneled Host", async () => {
+    const res = await wiringRoute("friendly-turtle-runs.trycloudflare.com");
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      name: "PAYPAL_EMULATOR_FORBIDDEN_HOST",
+    });
+  });
+
+  describe("with a sandbox profile active", () => {
+    beforeEach(async () => {
+      const { ACTIVE_PROFILE_KEY, setConfig, setDataSource } =
+        await import("@/lib/state-store");
+      await restoreStoredProfile();
+      await setConfig(ACTIVE_PROFILE_KEY, TEST_PROFILE_ID);
+      await setDataSource("real");
+    });
+
+    afterEach(async () => {
+      const { setDataSource } = await import("@/lib/state-store");
+      await setDataSource("mock");
+      await clearStoredProfiles();
+    });
+
+    it("names the sandbox target and returns no credential at all", async () => {
+      const text = await (await wiringRoute()).text();
+      const body = JSON.parse(text) as Record<string, unknown>;
+
+      expect(body.target).toEqual({ kind: "sandbox", snapshot: false });
+      expect(body).not.toHaveProperty("emulatorCredentials");
+      expect(text).not.toContain(TEST_CLIENT_ID);
+      expect(text).not.toContain(TEST_CLIENT_SECRET);
+      expect(text).not.toContain("paypal-emulator-mock");
     });
   });
 });

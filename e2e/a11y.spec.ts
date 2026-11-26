@@ -29,6 +29,7 @@ import {
 import { appPageRoutes } from "./support/routes";
 import { openSimulateMenu } from "./support/simulate";
 import { TEST_LAB_TABS } from "@/lib/test-lab";
+import { WORKFLOW_FORMAT, WORKFLOW_VERSION } from "@/lib/workflow";
 
 /**
  * The automated accessibility audit (#73 §2.8): axe over every surface PayPal Emulator
@@ -95,6 +96,9 @@ test.describe("Accessibility", () => {
     expect(PAGE_ROUTES).toContain("/");
     expect(PAGE_ROUTES).toContain("/setup");
     expect(PAGE_ROUTES).toContain("/dashboard/settings");
+    // The env reference moved out of README.md into a page (#1275), so it
+    // is audited like every other screen a reader opens.
+    expect(PAGE_ROUTES).toContain("/docs/configuration");
     // The app has more pages than any one menu lists.
     expect(PAGE_ROUTES.length).toBeGreaterThan(30);
     // An exemption for a page that no longer exists is a route quietly
@@ -139,8 +143,9 @@ test.describe("Accessibility", () => {
       if (AUDITED_ELSEWHERE[route]) continue;
       test(route, async ({ page }) => {
         await page.goto(route);
-        // Audit the settled page: a route audited mid-stream is an audit of
-        // a skeleton (#99). Every page carries one <main> and one <h1> — the
+        // Audit the settled page: a route audited before its <h1> is there
+        // is an audit of a loader (Accounts and Sandboxes keep their own,
+        // #99). Every page carries one <main> and one <h1> — the
         // setup wizard used to have neither, which axe reported as moderate
         // (landmark-one-main, page-has-heading-one, region), so the
         // structure is asserted here and not merely printed (#134).
@@ -187,17 +192,14 @@ test.describe("Accessibility", () => {
   // The Accounts loading state renders only while a navigation to Accounts
   // is in flight, so no route audit ever saw it, and its line sat at 4.12:1
   // in zinc-500 (#864). The navigation is held at the server until the
-  // audit is done, the way e2e/dashboard.spec.ts holds Payments for its
-  // skeleton. The click waits on a different prefetch from the Payments
-  // test, because the `/_tree` wait that test uses was tried here first and
-  // was not enough: with it, a traced run committed an empty main. The trace
+  // audit is done. The click waits on the prefetch that carries this
+  // route's loading shell, not on `/_tree`: that wait was tried here first
+  // and was not enough, and a traced run committed an empty main. The trace
   // showed this route's prefetches in order, `/_tree` first and then a
-  // second one with no segment header and a `next-router-state-tree` (not
-  // the `metadata-only` prefetch Payments sees), and the click 2ms after
-  // that second one started. Accounts has its own loading.tsx, where the
-  // Payments skeleton is the dashboard's. So this waits on the second
-  // prefetch alone (`loadingShellLanded`): in that trace it started 28ms
-  // after `/_tree` answered, so waiting on it covers both.
+  // second one with no segment header and a `next-router-state-tree`, and
+  // the click 2ms after that second one started. So this waits on the
+  // second prefetch alone (`loadingShellLanded`): in that trace it started
+  // 28ms after `/_tree` answered, so waiting on it covers both.
   test("the Accounts loading state meets text contrast", async ({ page }) => {
     const navigation = await holdNavigation(page, "/dashboard/accounts");
     try {
@@ -370,21 +372,62 @@ test.describe("Accessibility", () => {
       page,
     }) => {
       // The ?event= deep link, not a row click: it opens the same drawer on a
-      // named seeded delivery, so the audit is of one known payload.
+      // named seeded delivery, so the audit is of one known payload. The
+      // failing one, with its handler's answer open, so the Response
+      // disclosure and the blocks inside it are audited too (#1220).
       await page.goto(
-        `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+        `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureDenied}`,
       );
 
       const drawer = page.getByRole("dialog", { name: /Webhook event/ });
       await expect(drawer).toBeVisible();
-      await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
+      await expect(drawer).toContainText(SAMPLE_EVENTS.captureDenied);
+      const response = drawer.getByRole("button", { name: /^Response \(/ });
+      await response.click();
+      await expect(response).toHaveAttribute("aria-expanded", "true");
+      await expect(
+        drawer.getByRole("group", { name: "Response body" }),
+      ).toBeVisible();
+      // The "Your handler" block (#1268) is in the audit too: plain text
+      // and a docs link here, because this server forwards nowhere and so
+      // nothing can stamp a delivery. The stamped block is audited on the
+      // forwarding server, in e2e/webhook-verify.spec.ts.
+      await expect(drawer.getByTestId("handler-verification")).toContainText(
+        "No verification by your handler seen yet.",
+      );
+      await expect(
+        drawer.getByRole("link", { name: "Read how to verify a delivery" }),
+      ).toBeVisible();
       // The same axe-core workaround as the test above (#669).
       await fitToViewport(page, drawer);
       await expectNoSeriousA11yViolations(
         page,
-        "/dashboard/webhooks with the payload drawer open",
+        "/dashboard/webhooks with the payload drawer and a handler's answer open",
       );
     });
+  });
+
+  test("an API Requests row with its response headers open has no serious violations (#1220)", async ({
+    page,
+  }) => {
+    // The seeded rate-limited create: its row carries a Retry-After. Reduced
+    // motion, so the trace panel is audited at rest rather than mid-fade
+    // (its enter transition is motion-safe gated, requests-client.tsx).
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ has: page.getByText("429", { exact: true }) })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    await expect(
+      page.getByText("Response headers", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/retry-after: 1/)).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with a row's response headers open",
+    );
   });
 
   test("a subscription status reason meets text contrast", async ({
@@ -448,9 +491,15 @@ test.describe("Accessibility", () => {
     await expect(payoutStatus).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("subscriber cancel, plan-change and Simulate menus have no serious violations", async ({
+  test("subscriber cancel, plan-change and Simulate menus, the Advance to date… picker and the Simulated to chip have no serious violations", async ({
     page,
+    request,
   }) => {
+    // A subscriber of this spec's own to advance, so the seeded rows the
+    // other audits read keep their real-time billing.
+    const advanced = await approvedSubscription(request, {
+      email: "a11y-advance@test.example.com",
+    });
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${SAMPLE_SUBSCRIBERS.chen}"]`);
 
@@ -478,6 +527,55 @@ test.describe("Accessibility", () => {
     await page.keyboard.press("Escape");
     await openSimulateMenu(row);
     await expectNoSeriousA11yViolations(page, "the subscriber Simulate menu");
+
+    // Expire term asks first in the row, like Cancel (#975).
+    await page.keyboard.press("Escape");
+    await (
+      await openSimulateMenu(row)
+    )
+      .getByRole("menuitem", { name: "Expire term" })
+      .click();
+    await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the subscriber expire confirmation",
+    );
+    await page.keyboard.press("Escape");
+    await expect(row.getByRole("button", { name: /^Simulate/ })).toBeFocused();
+
+    // The date picker shares the row's Actions cell (#1182), and its input
+    // carries a visible label.
+    await page.keyboard.press("Escape");
+    const advancedRow = page.locator(`tr[id="${advanced}"]`);
+    const picker = advancedRow.getByLabel("Advance billing to");
+    await (
+      await openSimulateMenu(advancedRow)
+    )
+      .getByRole("menuitem", { name: "Advance to date…" })
+      .click();
+    await expect(picker).toBeFocused();
+    await expect(
+      advancedRow.getByText("Advance billing to", { exact: true }),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "the Advance to date… picker");
+
+    // The picker starts on the next billing date, so Advance bills that one
+    // cycle, dated after today: the row shows the chip.
+    await advancedRow.getByRole("button", { name: "Advance" }).click();
+    const chip = advancedRow.getByRole("button", { name: /^Simulated to / });
+    await expect(chip).toBeVisible();
+    await expect(chip).toHaveAccessibleName(
+      /\. Billing for this subscription has been simulated up to \d{4}-\d{2}-\d{2}\. Real date: \d{4}-\d{2}-\d{2}\.$/,
+    );
+    const measured = await paintedContrast(chip);
+    expect(
+      measured,
+      `the Simulated to chip is ${measured}:1`,
+    ).toBeGreaterThanOrEqual(4.5);
+    await expectNoSeriousA11yViolations(
+      page,
+      "a row with the Simulated to chip",
+    );
   });
 
   test("dispute forms have no serious violations", async ({ page }) => {
@@ -498,6 +596,65 @@ test.describe("Accessibility", () => {
       page,
       "the dispute accept confirmation",
     );
+
+    // The two adjudications ask the same way (#1193). Escape backs out to
+    // the button that asked, so nothing on the sample dispute changes.
+    for (const [asked, trigger, state] of [
+      ["Accept claim", "Win as seller", "the dispute seller-win confirmation"],
+      ["Win as seller", "Buyer wins", "the dispute buyer-win confirmation"],
+    ] as const) {
+      await page.keyboard.press("Escape");
+      await expect(row.getByRole("button", { name: asked })).toBeFocused();
+      await row.getByRole("button", { name: trigger }).click();
+      await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
+      await expectNoSeriousA11yViolations(page, state);
+    }
+    await page.keyboard.press("Escape");
+    await expect(row.getByRole("button", { name: "Buyer wins" })).toBeFocused();
+  });
+
+  test("the saved method Forget confirmation has no serious violations", async ({
+    page,
+    request,
+  }) => {
+    // A wallet vaulted at capture, so a saved method of this spec's own is
+    // on the buyer's page (the sample dataset seeds none).
+    const email = "a11y-forget@personal.example.com";
+    const created = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: { ...(await authed(request)), Prefer: "return=representation" },
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "31.00" } }],
+        payment_source: {
+          paypal: {
+            email_address: email,
+            attributes: {
+              vault: { store_in_vault: "ON_SUCCESS", usage_type: "MERCHANT" },
+            },
+          },
+        },
+      },
+    });
+    const { id: orderId } = (await created.json()) as { id: string };
+    expect((await request.get(`${MOCK}/approve?token=${orderId}`)).ok()).toBe(
+      true,
+    );
+    const captured = await request.post(
+      `${MOCK}/v2/checkout/orders/${orderId}/capture`,
+      { headers: await authed(request) },
+    );
+    expect(captured.status()).toBe(201);
+
+    await page.goto(`/dashboard/customers/${encodeURIComponent(email)}`);
+    const forget = page.getByRole("button", { name: "Forget" }).first();
+    await forget.click();
+    await expect(page.getByRole("button", { name: "Keep" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the saved method Forget confirmation",
+    );
+    await page.keyboard.press("Escape");
+    await expect(forget).toBeFocused();
   });
 
   test("invoice and payout cancellation confirmations have no serious violations", async ({
@@ -541,6 +698,35 @@ test.describe("Accessibility", () => {
         page.getByRole("tab", { name: label, selected: true }),
       ).toBeVisible();
       await expectNoSeriousA11yViolations(page, settingsUrl(id));
+    }
+  });
+
+  test("Connect step 2 has no serious violations on any handler framework tab", async ({
+    page,
+  }) => {
+    // The route loop audits /dashboard/connect on step 1, the only step it
+    // renders. Step 2 holds the forward target field, the handler tabs
+    // (#1240), the verification values (#1244) and the fire control
+    // (#1248), so each framework tab is audited here, text contrast
+    // included.
+    await page.goto("/dashboard/connect");
+    const step = page
+      .getByRole("tablist", { name: "Connect steps" })
+      .getByRole("tab", { name: "2. Receive webhooks" });
+    await step.click();
+    await expect(step).toHaveAttribute("aria-selected", "true");
+    const frameworks = page.getByRole("tablist", { name: "Handler framework" });
+    for (const name of ["Next.js", "Laravel (PHP)", "Django (Python)"]) {
+      const tab = frameworks.getByRole("tab", { name });
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      await expect(
+        page.getByText("No PayPal SDK ships a verify method"),
+      ).toBeVisible();
+      await expectNoSeriousA11yViolations(
+        page,
+        `/dashboard/connect step 2, ${name}`,
+      );
     }
   });
 
@@ -674,7 +860,7 @@ test.describe("Accessibility", () => {
   });
 
   test("filtered payments have no serious violations", async ({ page }) => {
-    const url = `/dashboard/payments?from=2020-01-01&to=2099-12-31&q=${encodeURIComponent(SAMPLE_ORDERS.chenCaptured)}`;
+    const url = `/dashboard/payments?from=2020-01-01&to=2099-12-31&q=${encodeURIComponent(SAMPLE_ORDERS.chenCaptured)}&status=COMPLETED&type=order&currency=USD`;
     await page.goto(url);
 
     await expect(page.getByLabel("Search", { exact: true })).toHaveValue(
@@ -692,6 +878,36 @@ test.describe("Accessibility", () => {
         exact: true,
       }),
     ).toBeVisible();
+
+    // The chips are links, one current per group, told apart by
+    // aria-current as well as style, at least 24px square, and reached by
+    // Tab in the order Status, Type, Currency (#1193).
+    const groups = ["Status", "Type", "Currency"].map((name) =>
+      page.getByRole("list", { name, exact: true }).getByRole("link"),
+    );
+    for (const [index, current] of ["COMPLETED", "Order", "USD"].entries()) {
+      const chips = groups[index];
+      if (!chips) throw new Error("A chip group is missing");
+      await expect(chips.and(page.locator('[aria-current="page"]'))).toHaveText(
+        [current],
+      );
+      for (const chip of await chips.all()) {
+        const box = await chip.boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+        expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
+      }
+    }
+    const [status, type, currency] = groups;
+    if (!status || !type || !currency) {
+      throw new Error("A chip group is missing");
+    }
+    await status.last().focus();
+    await page.keyboard.press("Tab");
+    await expect(type.first()).toBeFocused();
+    await type.last().focus();
+    await page.keyboard.press("Tab");
+    await expect(currency.first()).toBeFocused();
+
     // The timeline expander column was an empty <th> (#514): a minor
     // finding, which the severity-gated audit below only logs.
     await expectNoViolationsOfRule(page, url, "empty-table-header");
@@ -767,6 +983,13 @@ test.describe("Accessibility", () => {
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("12.34");
     await expect(amount).toHaveValue("12.34");
+    // Workaround for an axe-core defect (#669, #730): the filter chips
+    // (#1193) push the table down, so the table's horizontal scroller, a
+    // scroll region inside the scrolling <main>, has its midpoint past the
+    // fold at 1280 by 720, and color-contrast throws on the first header
+    // instead of checking the page. Upstream and the measurement are on
+    // fitToViewport.
+    await fitToViewport(page, page.locator("main"));
     await expectNoSeriousA11yViolations(
       page,
       "/dashboard/payments with the refund question open",
@@ -814,6 +1037,139 @@ test.describe("Accessibility", () => {
     await waitForSoftNavigation(page, /\/dashboard\/customers\/.+/);
     await expect(page.locator("h1").first()).toBeVisible();
     await expectNoSeriousA11yViolations(page, page.url());
+  });
+
+  // A workflow page is a dynamic route, so the static walk never sees it,
+  // and the Run in CI card has two states (#1254): the CI step for a
+  // headless workflow, and the refusal for one with a buyer approval step.
+  test("a workflow's Run in CI card has no serious violations, with its step and with its refusal", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/dashboard/workflows");
+    await page.getByLabel("Workflow definition (JSON)").fill(
+      JSON.stringify({
+        format: WORKFLOW_FORMAT,
+        version: WORKFLOW_VERSION,
+        name: "Run in CI card audit (e2e)",
+        steps: [
+          {
+            kind: "request",
+            name: "Create order",
+            method: "POST",
+            path: "/v2/checkout/orders",
+            body: {
+              intent: "CAPTURE",
+              purchase_units: [
+                { amount: { currency_code: "USD", value: "8.00" } },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    await page.getByRole("button", { name: "Import workflow" }).click();
+    await waitForSoftNavigation(page, /\/dashboard\/workflows\/wf-/);
+    const ci = page.getByRole("region", { name: "Run in CI" });
+    // Operable from the keyboard, and the outcome is announced in its name.
+    const copy = ci.getByRole("button", { name: "Copy CI step" });
+    await copy.focus();
+    await page.keyboard.press("Enter");
+    await expect(ci.getByRole("button", { name: "Copied" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the Run in CI card with its step",
+    );
+
+    await page.goto("/dashboard/workflows");
+    await page
+      .getByRole("button", { name: "Add the checkout example" })
+      .click();
+    await waitForSoftNavigation(page, /\/dashboard\/workflows\/wf-/);
+    await expect(ci).toContainText("This workflow cannot run in CI.");
+    await expectNoSeriousA11yViolations(
+      page,
+      "the Run in CI card with its refusal",
+    );
+  });
+
+  // #1218: the subscription page, followed from its row like the two above,
+  // on both tabs and on the not-found state an unknown id gets.
+  test("the subscription detail route, both tabs and its not-found page have no serious violations", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/subscriptions");
+    await page
+      .locator(`a[href="/dashboard/subscriptions/${SAMPLE_SUBSCRIBERS.chen}"]`)
+      .click();
+    await waitForSoftNavigation(
+      page,
+      `/dashboard/subscriptions/${SAMPLE_SUBSCRIBERS.chen}`,
+    );
+    await expect(page.getByText("Lifecycle timeline")).toBeVisible();
+    await expectNoSeriousA11yViolations(page, page.url());
+
+    await page
+      .getByRole("tab", { name: "Resource JSON (as your app receives it)" })
+      .click();
+    await waitForSoftNavigation(page, /\?tab=json$/);
+    await expect(
+      page.getByRole("group", { name: "Subscription JSON" }),
+    ).toBeVisible();
+    // Below the fold of the scrolling <main>, axe's color-contrast throws
+    // on the JSON block instead of checking it (#669, fitToViewport).
+    await fitToViewport(page, page.locator("main"));
+    await expectNoSeriousA11yViolations(page, page.url());
+
+    await page.goto("/dashboard/subscriptions/I-NO-SUCH-ID");
+    await expect(
+      page.getByRole("heading", { name: /No subscription has the id/ }),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, page.url());
+  });
+
+  // #1223: every tab of the payment, invoice, payout and customer pages, and
+  // the inspector's not-found and refusal answers (`/dashboard/inspect` with
+  // no id is a static route, audited by the route loop above).
+  test("each object page tab and the object inspector have no serious violations", async ({
+    page,
+  }) => {
+    const pages = [
+      [`/dashboard/payments/${SAMPLE_ORDERS.chenCaptured}`, "Payment views"],
+      [`/dashboard/invoices/${SAMPLE_INVOICES.paid}`, "Invoice views"],
+      [`/dashboard/payouts/${SAMPLE_PAYOUT_BATCHES.success}`, "Payout views"],
+      [
+        `/dashboard/customers/${encodeURIComponent(SAMPLE_EMAILS.chen)}`,
+        "Customer views",
+      ],
+    ] as const;
+    for (const [href, label] of pages) {
+      await page.goto(href);
+      const tabs = page.getByRole("tablist", { name: label });
+      const names = await tabs.getByRole("tab").allTextContents();
+      expect(names[0]).toBe("Overview");
+      for (const name of names) {
+        const tab = tabs.getByRole("tab", { name, exact: true });
+        await tab.click();
+        await expect(tab).toHaveAttribute("aria-selected", "true");
+        // Below the fold of the scrolling <main>, axe's color-contrast
+        // throws on a JSON block instead of checking it (#669).
+        await fitToViewport(page, page.locator("main"));
+        await expectNoSeriousA11yViolations(page, `${page.url()} (${name})`);
+      }
+    }
+
+    for (const [id, heading] of [
+      ["NO-RECORD-1223", "No record has the id NO-RECORD-1223"],
+      ["..%2Fx", /^No record has the id /],
+    ] as const) {
+      await page.goto(`/dashboard/inspect/${id}`);
+      await expect(
+        page.getByRole("heading", { level: 1, name: heading }),
+      ).toBeVisible();
+      await expectNoSeriousA11yViolations(page, `/dashboard/inspect/${id}`);
+    }
   });
 
   test("every customer timeline kind pill meets text contrast", async ({
@@ -1049,10 +1405,9 @@ test.describe("Accessibility", () => {
     // app, and nothing here counts rows: what is audited is the menu,
     // whatever it happens to list.
     await page.goto("/dashboard");
-    // The settled page, heading included: /dashboard streams its content, so
-    // an audit that only waited for <main> can still be an audit of the
-    // skeleton — and it reports the skeleton's missing <h1> against a page
-    // that has one (#99).
+    // The settled page, heading included: an audit that only waited for
+    // <main> could run before the page's <h1> is there, and report it
+    // missing against a page that has one (#99).
     await expect(page.locator("main")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 

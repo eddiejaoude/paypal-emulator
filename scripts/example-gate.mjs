@@ -11,11 +11,12 @@
  * Why it exists. The packages under examples/ are what a developer copies,
  * and each is its own npm project with its own lockfile, lint, typecheck,
  * unit tests and Playwright suite. Their workflows
- * (.github/workflows/nextjs-checkout.yml, nextjs-login.yml) are `if: false`
- * while the repository has no Actions allowance, and `.husky/pre-push` ran
- * nothing of theirs but `audit:prod`. So a change to the Log in with PayPal
- * provider (lib/emulator/login.ts, app/connect/page.tsx, the oauth and
- * identity handlers) could pass the gate and still break the sign-in flow
+ * (.github/workflows/nextjs-checkout.yml, nextjs-login.yml,
+ * nextjs-subscriptions.yml) are `if: false` while the repository has no
+ * Actions allowance, and `.husky/pre-push` ran nothing of theirs but
+ * `audit:prod`. So a change to the Log in with PayPal provider
+ * (lib/emulator/login.ts, app/connect/page.tsx, the oauth and identity
+ * handlers) could pass the gate and still break the sign-in flow
  * nextjs-login documents.
  *
  * EXAMPLES below is the one list. scripts/audit-gate.mjs reads it too, and a
@@ -25,7 +26,7 @@
  * is the gap this file closes.
  *
  * `check` runs format:check, lint, typecheck and test:unit for every
- * example, on every push: about ten seconds for the two of them. test:unit
+ * example, on every push: about ten seconds for the three of them. test:unit
  * gets `--allowOnly=false` for the reason the root suite does (gate step 6):
  * Vitest allows `it.only` whenever $CI is unset. Every check of every example
  * runs even after one fails, so one run lists everything there is to fix,
@@ -68,7 +69,7 @@
  *
  * Not reproduced: the guarded runner's watchdog (process count, free memory,
  * twenty minutes). It exists for `next dev`'s build worker restarting itself
- * thousands of times over a stale cache, and both suites here start
+ * thousands of times over a stale cache, and every suite here starts
  * production servers with `next start`, never `next dev`.
  *
  * Dependencies. An example's checks need its node_modules, and the gate
@@ -151,6 +152,13 @@ export const EXAMPLES = [
       "lib/request-origin.ts",
       "lib/env.ts",
     ],
+  },
+  {
+    dir: "examples/nextjs-subscriptions",
+    workflow: ".github/workflows/nextjs-subscriptions.yml",
+    // Its suite drives a stub (tests/support/paypal-emulator-stub.mjs), not
+    // the emulator, so nothing outside the example can break it.
+    e2eTriggers: ["examples/nextjs-subscriptions/"],
   },
 ];
 

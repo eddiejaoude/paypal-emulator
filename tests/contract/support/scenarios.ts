@@ -3146,6 +3146,36 @@ const webhookSteps: ScenarioStep[] = [
     },
   },
   {
+    // #1267: PayPal publishes no sample for CHECKOUT.ORDER.COMPLETED, so the
+    // emulator's order-shaped resource (buildResourcePayload in
+    // lib/emulator/events.ts) is inferred. The response here carries the
+    // event PayPal builds; a credentialed run compares its resource_type,
+    // resource_version and resource key paths with the emulator's and
+    // records the result on the issue.
+    name: "ask PayPal to simulate an order completed event",
+    sandboxOnly:
+      "simulate-event is PayPal's own delivery simulator; offline PayPal Emulator " +
+      "sends CHECKOUT.ORDER.COMPLETED itself after an order capture " +
+      "(lib/emulator/events.ts), so there is nothing to compare",
+    request: async (context) => {
+      // Deferred for the same reason as the step above: the suite's temp
+      // data dir must exist before lib/paypal-api first loads.
+      const { simulateEventBody } = await import("@/lib/paypal-api");
+      return {
+        method: "POST",
+        path: "/v1/notifications/simulate-event",
+        json: simulateEventBody(
+          context.get("webhookId"),
+          WEBHOOK_EVENTS.ORDER_COMPLETED,
+        ),
+      };
+    },
+    expect: (exchange) => {
+      expect([200, 202]).toContain(exchange.status);
+      expect(text(exchange, "event_type")).toBe(WEBHOOK_EVENTS.ORDER_COMPLETED);
+    },
+  },
+  {
     name: "verify a signature that was never valid",
     request: (context) => ({
       method: "POST",

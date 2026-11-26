@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK, authed, createOrder, createSubscription } from "./support/api";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 import { SDK_SHIM_ID, SDK_SHIM_PARAMS } from "@/lib/sdk-shim/protocol";
 import { at } from "@/tests/support/at";
 
@@ -42,6 +43,50 @@ async function pendingOrder(
   const approveUrl = order.links?.find((l) => l.rel === "approve")?.href ?? "";
   expect(approveUrl).toContain("/approve?token=");
   return { id: order.id, approveUrl };
+}
+
+/**
+ * An order naming its redirects in payment_source.paypal.experience_context,
+ * PayPal's current field (#838), and the id the buyer approves.
+ */
+async function walletOrder(
+  request: APIRequestContext,
+  experienceContext: Record<string, string>,
+): Promise<string> {
+  const created = await request.post(`${MOCK}/v2/checkout/orders`, {
+    headers: await authed(request),
+    data: {
+      intent: "CAPTURE",
+      purchase_units: [{ amount: { currency_code: "USD", value: "55.00" } }],
+      payment_source: { paypal: { experience_context: experienceContext } },
+    },
+  });
+  expect(created.status()).toBe(200);
+  return String(((await created.json()) as { id: string }).id);
+}
+
+/** Press `buttonName` until the result card titled `heading` takes focus. */
+async function settleInto(
+  page: Page,
+  buttonName: string,
+  heading: string,
+): Promise<void> {
+  const title = page.getByRole("heading", { name: heading });
+  await clickUntil(page, buttonName, async () => {
+    await expect(title).toBeVisible({ timeout: 2_000 });
+  });
+  await expect(title).toBeFocused();
+}
+
+/**
+ * The result card fits its width: a long URL wraps (`break-all`) rather
+ * than pushing the card wider than a 320 px screen.
+ */
+async function expectStatusFits(page: Page): Promise<void> {
+  const status = page.getByRole("status");
+  expect(await status.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
 }
 
 test.describe("Buyer approval page", () => {
@@ -280,5 +325,184 @@ test.describe("Buyer approval page", () => {
     const landed = new URL(page.url());
     expect(landed.searchParams.get("token")).toBe(id);
     expect(landed.searchParams.get("PayerID")).toBe("MOCKPAYER123");
+  });
+
+  test("a subscription's Approve follows return_url with subscription_id, ba_token and token, and no PayerID", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { id } = await createSubscription(request, {
+      email: "return-query@test.example.com",
+      applicationContext: {
+        return_url: `${baseURL}/dashboard/payments?e2e=sub-return`,
+        cancel_url: `${baseURL}/dashboard/payments?e2e=sub-cancel`,
+      },
+    });
+
+    await page.goto(`/approve?token=${id}`);
+    await clickUntil(page, "Approve subscription", async () => {
+      await page.waitForURL(/e2e=sub-return/, { timeout: 2_000 });
+    });
+    const landed = new URL(page.url());
+    expect(landed.searchParams.get("subscription_id")).toBe(id);
+    expect(landed.searchParams.get("ba_token")).toMatch(/^BA-/);
+    expect(landed.searchParams.get("token")).toMatch(/^EC-/);
+    expect(landed.searchParams.has("PayerID")).toBe(false);
+  });
+
+  test("a subscription's Cancel follows cancel_url with the same three parameters", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { id } = await createSubscription(request, {
+      email: "cancel-query@test.example.com",
+      applicationContext: {
+        return_url: `${baseURL}/dashboard/payments?e2e=sub-return`,
+        cancel_url: `${baseURL}/dashboard/payments?e2e=sub-cancel`,
+      },
+    });
+
+    await page.goto(`/approve?token=${id}`);
+    await clickUntil(page, "Cancel and return", async () => {
+      await page.waitForURL(/e2e=sub-cancel/, { timeout: 2_000 });
+    });
+    const landed = new URL(page.url());
+    expect(landed.searchParams.get("subscription_id")).toBe(id);
+    expect(landed.searchParams.get("ba_token")).toMatch(/^BA-/);
+    expect(landed.searchParams.get("token")).toMatch(/^EC-/);
+    expect(landed.searchParams.has("PayerID")).toBe(false);
+
+    const get = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
+      headers: await authed(request),
+    });
+    expect(((await get.json()) as { status: string }).status).toBe(
+      "APPROVAL_PENDING",
+    );
+  });
+
+  test("a Test Lab subscription returning to PayPal Emulator's own /approve shows it already approved", async ({
+    page,
+  }) => {
+    // The Test Lab sends PayPal Emulator's own /approve as return_url
+    // (lib/env.ts getApprovalReturnUrls). The standalone page follows it,
+    // and the return carries PayPal's subscription query, where token is a
+    // placeholder EC token: the page must find the subscription by
+    // subscription_id rather than look up an order called EC-….
+    await page.goto("/dashboard/sandbox?tab=subscriptions");
+    await page
+      .getByLabel("Subscriber email")
+      .fill("test-lab-return@personal.example.com");
+    await page
+      .getByRole("button", { name: "POST /v1/billing/subscriptions" })
+      .click();
+    const link = page
+      .getByRole("region", { name: "Response" })
+      .getByRole("link", { name: /^I-/ });
+    await expect(link).toBeVisible();
+    // The link reads "I-… →": the id is the part before the arrow.
+    const id = (await link.textContent())?.match(/I-[A-Z0-9]+/)?.[0] ?? "";
+    expect(id).toMatch(/^I-/);
+
+    await page.goto(`/approve?token=${id}`);
+    await clickUntil(page, "Approve subscription", async () => {
+      await page.waitForURL(/subscription_id=/, { timeout: 2_000 });
+    });
+    const landed = new URL(page.url());
+    expect(landed.pathname).toBe("/approve");
+    expect(landed.searchParams.get("subscription_id")).toBe(id);
+    await expect(
+      page.getByText("Already approved: this subscription is active."),
+    ).toBeVisible();
+  });
+
+  test("a custom-scheme return_url and cancel_url are followed, and the card names where the buyer went", async ({
+    page,
+    request,
+  }) => {
+    // A phone-width viewport: the named URL must wrap inside the card.
+    await page.setViewportSize({ width: 320, height: 800 });
+
+    const approved = await walletOrder(request, {
+      return_url: "myapp://checkout/done",
+      cancel_url: "myapp://checkout/cancel",
+    });
+    await page.goto(`/approve?token=${approved}`);
+    await settleInto(page, "Approve payment", "Order approved");
+    await expect(page.getByRole("status")).toContainText(
+      `PayPal Emulator sent the buyer to myapp://checkout/done?token=${approved}&PayerID=MOCKPAYER123. If no app opened, nothing on this device is registered for myapp:.`,
+    );
+    await expectStatusFits(page);
+    await expectNoSeriousA11yViolations(
+      page,
+      "/approve after approving an order with a custom-scheme return_url",
+    );
+
+    const cancelled = await walletOrder(request, {
+      return_url: "myapp://checkout/done",
+      cancel_url: "myapp://checkout/cancel",
+    });
+    await page.goto(`/approve?token=${cancelled}`);
+    await settleInto(page, "Cancel and return", "Checkout cancelled");
+    await expect(page.getByRole("status")).toContainText(
+      `PayPal Emulator sent the buyer to myapp://checkout/cancel?token=${cancelled}.`,
+    );
+    await expectStatusFits(page);
+    await expectNoSeriousA11yViolations(
+      page,
+      "/approve after cancelling an order with a custom-scheme cancel_url",
+    );
+
+    const context = {
+      return_url: "com.example.app:/callback/done",
+      cancel_url: "com.example.app:/callback/cancel",
+    };
+    const subscription = await createSubscription(request, {
+      email: "deep-link@test.example.com",
+      applicationContext: context,
+    });
+    await page.goto(`/approve?token=${subscription.id}`);
+    await settleInto(page, "Approve subscription", "Subscription approved");
+    await expect(page.getByRole("status")).toContainText(
+      `PayPal Emulator sent the buyer to com.example.app:/callback/done?subscription_id=${subscription.id}&ba_token=BA-`,
+    );
+    await expectStatusFits(page);
+    await expectNoSeriousA11yViolations(
+      page,
+      "/approve after approving a subscription with a custom-scheme return_url",
+    );
+
+    const pending = await createSubscription(request, {
+      email: "deep-link-cancel@test.example.com",
+      applicationContext: context,
+    });
+    await page.goto(`/approve?token=${pending.id}`);
+    await settleInto(page, "Cancel and return", "Subscription not approved");
+    await expect(page.getByRole("status")).toContainText(
+      `PayPal Emulator sent the buyer to com.example.app:/callback/cancel?subscription_id=${pending.id}&ba_token=BA-`,
+    );
+    await expectStatusFits(page);
+    await expectNoSeriousA11yViolations(
+      page,
+      "/approve after cancelling a subscription with a custom-scheme cancel_url",
+    );
+  });
+
+  test("a javascript: return_url is not followed, and the approved card names it and why", async ({
+    page,
+    request,
+  }) => {
+    const id = await walletOrder(request, {
+      return_url: "javascript:alert(1)",
+    });
+    await page.goto(`/approve?token=${id}`);
+    await settleInto(page, "Approve payment", "Order approved");
+    const status = page.getByRole("status");
+    await expect(status).toContainText(
+      "Your return_url javascript:alert(1) was ignored: PayPal Emulator does not redirect to javascript: URLs.",
+    );
+    await expect(status.getByRole("link")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/approve\?token=/);
   });
 });

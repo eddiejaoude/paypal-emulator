@@ -87,3 +87,40 @@ export function credentialLooksPlausible(value: string): boolean {
   const credential = value.trim();
   return credential.length >= MIN_CREDENTIAL_LENGTH && !/\s/.test(credential);
 }
+
+/**
+ * The client id the emulator documents (README "30-second start"), used as both
+ * halves of the pair. Not a secret: the emulator's token handler accepts any
+ * non-empty pair, and PayPal's sandbox refuses this one.
+ */
+export const EMULATOR_CLIENT_ID = "paypal-emulator-mock";
+
+export const CREDENTIAL_KINDS = [
+  "emulator-pair",
+  "paypal-shaped",
+  "other",
+] as const;
+
+/**
+ * What kind of client id a developer's app sent on a token exchange
+ * (#1192): the emulator's documented one, one shaped like a PayPal
+ * credential, or neither.
+ */
+export type CredentialKind = (typeof CREDENTIAL_KINDS)[number];
+
+/** A stored value read back without trusting it: a later build's kind is not one. */
+export function isCredentialKind(value: unknown): value is CredentialKind {
+  return (CREDENTIAL_KINDS as readonly unknown[]).includes(value);
+}
+
+/**
+ * Classify a client id, never the secret: the function takes no secret, so
+ * nothing that reaches it can store, log or compare one. Equality with
+ * EMULATOR_CLIENT_ID comes first because that literal is exactly
+ * MIN_CREDENTIAL_LENGTH characters and would otherwise pass the shape rule.
+ */
+export function classifyClientId(clientId: string): CredentialKind {
+  const id = clientId.trim();
+  if (id === EMULATOR_CLIENT_ID) return "emulator-pair";
+  return credentialLooksPlausible(id) ? "paypal-shaped" : "other";
+}

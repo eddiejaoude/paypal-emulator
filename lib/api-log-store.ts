@@ -30,12 +30,16 @@ import {
 } from "./error-groups";
 import type { ApiOutcome, TimeRange } from "./health-history";
 import { parseRecordedOrigin, type RecordedOrigin } from "./proxy-headers";
+import { isCredentialKind, type CredentialKind } from "./setup-credentials";
+import type { AuthAssertionClaims } from "./redact";
 
 /**
  * Recorded API requests — everything that flows through the /api/paypal
- * recording proxy. Request headers arrive with credential values already
- * masked, bodies are put through redactForStorage() (lib/redact.ts) and
- * truncated at ingest, and only the most recent MAX_LOGS rows are kept.
+ * recording proxy, plus the writes MCP tools and dashboard actions send
+ * themselves (lib/api-log-record.ts, the one recorder both use). Request
+ * headers arrive with credential values already masked, bodies are put
+ * through redactForStorage() (lib/redact.ts) and truncated at ingest, and
+ * only the most recent MAX_LOGS rows are kept.
  */
 
 export interface ApiLogEntry {
@@ -76,16 +80,50 @@ export interface ApiLogEntry {
    */
   scenarioId?: string;
   /**
-   * Which sender inside PayPal Emulator made this call through the proxy, from its
-   * `x-paypal-emulator-origin` header (lib/proxy-headers.ts, #1052). Absent means the
-   * developer's app sent it, and so does a row recorded before the column
-   * existed: the readers that mean "your app" count exactly the absent ones.
-   * `unlisted` is a stored value this build does not know (a later build's
-   * sender), still PayPal Emulator's (parseRecordedOrigin).
+   * Which sender inside PayPal Emulator made this call: from its
+   * `x-paypal-emulator-origin` header through the proxy (lib/proxy-headers.ts,
+   * #1052), or `mcp` / `dashboard` for a write an MCP tool or a dashboard
+   * action sent itself, recorded in-process (lib/api-log-record.ts, #1239).
+   * Absent means the developer's app sent it, and so does a row recorded
+   * before the column existed: the readers that mean "your app" count
+   * exactly the absent ones. `unlisted` is a stored value this build does
+   * not know (a later build's sender), still PayPal Emulator's
+   * (parseRecordedOrigin).
    */
   origin?: RecordedOrigin;
+  /**
+   * What kind of client id the developer's app sent on this token exchange
+   * (lib/setup-credentials.ts `classifyClientId`, #1192): never the id
+   * itself and never the secret. Set by the proxy only on `POST
+   * /v1/oauth2/token` with no `origin` and a Basic header that parses.
+   * Absent on every other row and on a row recorded before the column
+   * existed: neither can be classified after the fact, because the stored
+   * Authorization value is masked (lib/db.ts).
+   */
+  credentialKind?: CredentialKind;
+  /**
+   * The caller's `User-Agent`, masked and cut (redactUserAgent in
+   * lib/redact.ts, #1243). Absent when none was sent, on a row PayPal
+   * Emulator sent itself, and on a row recorded before the column existed.
+   */
+  userAgent?: string;
+  /**
+   * The named claims of the caller's `PayPal-Auth-Assertion`
+   * (readAuthAssertion in lib/redact.ts, #1243), never the token. A column
+   * of its own rather than a request header, because requestHeaders feeds
+   * Replay, Copy as curl and the exports, and the proxy drops this header.
+   */
+  authAssertion?: AuthAssertionClaims;
   /** Redacted, interesting-only request headers. */
   requestHeaders: Record<string, string>;
+  /**
+   * The answer's headers the proxy records (RECORDED_RESPONSE_HEADERS in
+   * lib/proxy-headers.ts, #1220), lowercased. Two different absences:
+   * `undefined` is "not recorded" (a row from before the column existed, or
+   * a writer that never saw the answer's headers), and `{}` is "recorded,
+   * and none of the listed headers were sent".
+   */
+  responseHeaders?: Record<string, string>;
   requestBody: string;
   responseBody: string;
   createdAt: string;
@@ -108,13 +146,6 @@ const MAX_LOGS = 500;
 /** How many inserts pass between trims. */
 const PRUNE_EVERY = 50;
 
-/**
- * What the recording proxy appends to a body it cut at its storage cap, so a
- * reader can tell a stored body was truncated before trying to parse it
- * (the sandbox comparison refuses one by name, lib/emulator/contract-compare.ts).
- */
-export const TRUNCATED_SUFFIX = "… [truncated]";
-
 function rowToEntry(row: Row): ApiLogEntry {
   return {
     id: String(row.id),
@@ -126,12 +157,26 @@ function rowToEntry(row: Row): ApiLogEntry {
     debugId: row.debug_id ? String(row.debug_id) : undefined,
     requestId: row.request_id ? String(row.request_id) : undefined,
     requestHeaders: parseJson<Record<string, string>>(row.request_headers, {}),
+    // NULL stays undefined: "not recorded" is not "none were sent".
+    ...(row.response_headers == null
+      ? {}
+      : {
+          responseHeaders: parseJson<Record<string, string>>(
+            row.response_headers,
+            {},
+          ),
+        }),
     requestBody: String(row.request_body),
     responseBody: String(row.response_body),
     createdAt: String(row.created_at),
     ...(row.session_id ? { sessionId: String(row.session_id) } : {}),
     ...(row.scenario_id ? { scenarioId: String(row.scenario_id) } : {}),
     ...withOrigin(row.origin),
+    ...(isCredentialKind(row.credential_kind)
+      ? { credentialKind: row.credential_kind }
+      : {}),
+    ...(row.user_agent ? { userAgent: String(row.user_agent) } : {}),
+    ...withAuthAssertion(row.auth_assertion),
   };
 }
 
@@ -145,6 +190,22 @@ function rowToEntry(row: Row): ApiLogEntry {
 function withOrigin(value: unknown): { origin?: RecordedOrigin } {
   const origin = parseRecordedOrigin(value);
   return origin ? { origin } : {};
+}
+
+/**
+ * The stored assertion claims as a spreadable field. The column is written
+ * only by this module from readAuthAssertion's answer, so a value that does
+ * not parse back to an object is a damaged row and reads as absent rather
+ * than as an assertion it no longer proves.
+ */
+function withAuthAssertion(value: unknown): {
+  authAssertion?: AuthAssertionClaims;
+} {
+  if (typeof value !== "string" || !value) return {};
+  const parsed = parseJson<unknown>(value, null);
+  return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+    ? { authAssertion: parsed as AuthAssertionClaims }
+    : {};
 }
 
 /**
@@ -206,8 +267,9 @@ function apiLogStatements(entry: ApiLogEntry) {
       sql: `INSERT OR REPLACE INTO api_logs
             (id, method, path, status, duration_ms, target, debug_id,
              request_headers, request_body, response_body, created_at,
-             request_id, session_id, scenario_id, origin)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             request_id, session_id, scenario_id, origin, response_headers,
+             credential_kind, user_agent, auth_assertion)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         entry.id,
         entry.method,
@@ -224,6 +286,10 @@ function apiLogStatements(entry: ApiLogEntry) {
         entry.sessionId ?? null,
         entry.scenarioId ?? null,
         entry.origin ?? null,
+        entry.responseHeaders ? JSON.stringify(entry.responseHeaders) : null,
+        entry.credentialKind ?? null,
+        entry.userAgent ?? null,
+        entry.authAssertion ? JSON.stringify(entry.authAssertion) : null,
       ],
     },
     ...refs.map((ref, position) => ({
@@ -370,12 +436,12 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 // EXPLAIN QUERY PLAN confirms each (see #354): the id lookups SEARCH their
 // index and sort the handful of matches in a temporary b-tree.
 //
-// Deliberately NOT indexed: method, target and status have three to six
-// values each over a table capped at MAX_LOGS rows, so an index on any of
-// them would select a large share of the table and SQLite would rightly scan
-// instead. The free-text search, the endpoint match and the error code are
-// substring and JSON predicates no b-tree can answer; they are bounded by the
-// same cap.
+// Deliberately NOT indexed: method, target, status and origin have three to
+// nine values each over a table capped at MAX_LOGS rows, so an index on any
+// of them would select a large share of the table and SQLite would rightly
+// scan instead. The free-text search, the endpoint match and the error code
+// are substring and JSON predicates no b-tree can answer; they are bounded by
+// the same cap.
 //
 // Two filters have no column at all, and are resolved to primary keys before
 // the WHERE is built:
@@ -440,6 +506,32 @@ const ERROR_CODE_SQL = `(CASE WHEN response_body LIKE ? ${LIKE_ESCAPE}
   ELSE 0 END)`;
 
 /**
+ * The calls the developer's own app made, as one predicate with its args:
+ * no `origin` (no sender inside PayPal Emulator named itself, #1052), not a
+ * seeded sample (MOCK_REQUEST_ID_PREFIX), and not PayPal Emulator's
+ * credential test (CONNECTION_TEST_LOG_ID_PREFIX).
+ *
+ * One definition for the readers that mean "your app": Health's API counts
+ * and the rows behind them (healthMemberIds), the Overview's Connect your
+ * app tick (hasDeveloperProxyCall) and the Requests page's "Sent by: Your
+ * app" filter (filterWhere, #1249). Written once so the three cannot drift
+ * into answering the same question differently.
+ *
+ * One deliberate exception: latestDeveloperTokenExchange (the credential
+ * hint, #1192) reads `origin IS NULL` on its own. Its `credential_kind IS
+ * NOT NULL` already rules out the seeded samples and the credential test,
+ * which are recorded without a kind (lib/sample-requests.ts,
+ * lib/credential-exchange.ts), so this predicate would add nothing there.
+ */
+const APP_CALL_SQL = `(id NOT LIKE ? ${LIKE_ESCAPE}
+                      AND id NOT LIKE ? ${LIKE_ESCAPE}
+                      AND origin IS NULL)`;
+const APP_CALL_ARGS: readonly InValue[] = [
+  likeStartsWith(MOCK_REQUEST_ID_PREFIX),
+  likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
+];
+
+/**
  * The WHERE clause for one filter, as of `now`. Every key present adds one
  * predicate and the predicates are ANDed, so the clause for `{}` is empty and
  * matches every row.
@@ -487,6 +579,15 @@ function filterWhere(
   if (filter.target !== undefined) {
     clauses.push("target = ?");
     args.push(filter.target);
+  }
+  if (filter.origin === "app") {
+    clauses.push(APP_CALL_SQL);
+    args.push(...APP_CALL_ARGS);
+  } else if (filter.origin !== undefined) {
+    // An exact match, so a stored value this build does not know (read back
+    // as `unlisted`) is under no sender, and never under "Your app" either.
+    clauses.push("origin = ?");
+    args.push(filter.origin);
   }
   if (filter.endpoint !== undefined) {
     clauses.push(`path LIKE ? ${LIKE_ESCAPE}`);
@@ -676,16 +777,9 @@ async function healthMemberIds(
                       THEN response_body ELSE '' END AS response_body
             FROM api_logs
            WHERE created_at >= ? AND created_at < ?
-             AND id NOT LIKE ? ${LIKE_ESCAPE}
-             AND id NOT LIKE ? ${LIKE_ESCAPE}
-             AND origin IS NULL
+             AND ${APP_CALL_SQL}
            ORDER BY created_at DESC, id`,
-    args: [
-      range.from,
-      range.to,
-      likeStartsWith(MOCK_REQUEST_ID_PREFIX),
-      likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
-    ],
+    args: [range.from, range.to, ...APP_CALL_ARGS],
   });
   return result.rows
     .filter(
@@ -707,7 +801,9 @@ async function healthMemberIds(
  * which writes a row of its own without the developer's app sending
  * anything; and a call a sender inside PayPal Emulator made through the proxy (the API
  * Explorer, a replay, a workflow run, a Test Lab scenario, the example
- * store), which the proxy recorded with its `origin` (#1052). A fourth is
+ * store), which the proxy recorded with its `origin` (#1052), or without it
+ * (an MCP tool's or a dashboard action's write, recorded in-process with
+ * `mcp` or `dashboard`, #1239). A fourth is
  * left out because the developer already said where it came from: a call
  * stamped with a recording opened for the example store or a Test Lab
  * scenario. Those recordings say outright that no request comes from the
@@ -723,19 +819,48 @@ export async function hasDeveloperProxyCall(): Promise<boolean> {
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT 1 FROM api_logs
-           WHERE id NOT LIKE ? ${LIKE_ESCAPE}
-             AND id NOT LIKE ? ${LIKE_ESCAPE}
-             AND origin IS NULL
+           WHERE ${APP_CALL_SQL}
              AND (session_id IS NULL
                   OR session_id NOT IN (SELECT recording_id FROM journeys
                                          WHERE source <> 'app'))
            LIMIT 1`,
-    args: [
-      likeStartsWith(MOCK_REQUEST_ID_PREFIX),
-      likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
-    ],
+    args: [...APP_CALL_ARGS],
   });
   return result.rows.length > 0;
+}
+
+/** The newest token exchange the developer's app sent, as the hint reads it. */
+export interface DeveloperTokenExchange {
+  id: string;
+  target: string;
+  credentialKind: CredentialKind;
+  createdAt: string;
+}
+
+/**
+ * The newest token exchange the developer's app sent through the proxy with
+ * a classified client id (#1192), or null when there is none in the
+ * retained window. A row PayPal Emulator sent itself carries an `origin`
+ * and no stamp, and both are asked for anyway so the rule reads here. A
+ * stored kind this build does not know reads as none: the hint has nothing
+ * true to say about it.
+ */
+export async function latestDeveloperTokenExchange(): Promise<DeveloperTokenExchange | null> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT id, target, credential_kind, created_at FROM api_logs
+      WHERE credential_kind IS NOT NULL AND origin IS NULL
+      ORDER BY created_at DESC, id DESC
+      LIMIT 1`,
+  );
+  const row = result.rows[0];
+  if (!row || !isCredentialKind(row.credential_kind)) return null;
+  return {
+    id: String(row.id),
+    target: String(row.target),
+    credentialKind: row.credential_kind,
+    createdAt: String(row.created_at),
+  };
 }
 
 /** Enough of a recorded call to list it beside the resource it named. */
@@ -773,7 +898,12 @@ export async function getApiLogSummariesForResource(
            LIMIT ?`,
     args: [resourceId, kind, limit],
   });
-  return result.rows.map((row) => ({
+  return result.rows.map(rowToSummary);
+}
+
+/** One stored summary row, as both summary reads select it. */
+function rowToSummary(row: Row): ApiLogSummary {
+  return {
     id: String(row.id),
     method: String(row.method),
     path: String(row.path),
@@ -781,7 +911,105 @@ export async function getApiLogSummariesForResource(
     target: String(row.target),
     ...(row.request_id ? { requestId: String(row.request_id) } : {}),
     createdAt: String(row.created_at),
-  }));
+  };
+}
+
+/**
+ * The newest calls that named ANY of several resources, each call once, and
+ * how many such calls there are: the customer page's Logs tab (#1223), where
+ * a customer is the orders and subscriptions grouped under one email and no
+ * single id names them all.
+ *
+ * Each ref is an id AND its kind, the pair api_log_resources is keyed by,
+ * for the reason getApiLogSummariesForResource gives: an id string is only
+ * unique within a kind. A call naming two of the refs (a capture naming its
+ * order and the subscription it billed) is listed and counted once.
+ */
+export async function getApiLogSummariesForResources(
+  refs: readonly { id: string; kind: ResourceKind }[],
+  limit: number,
+): Promise<{ calls: ApiLogSummary[]; total: number }> {
+  if (refs.length === 0) return { calls: [], total: 0 };
+  const pairs = refs.map(() => "(?, ?)").join(", ");
+  const pairArgs = refs.flatMap((ref) => [ref.id, ref.kind]);
+  const named = `SELECT log_id FROM api_log_resources
+                  WHERE (resource_id, resource_kind) IN (VALUES ${pairs})`;
+  const db = await getDb();
+  const [result, count] = await Promise.all([
+    db.execute({
+      sql: `SELECT id, method, path, status, target, request_id, created_at
+              FROM api_logs
+             WHERE id IN (${named})
+             ORDER BY created_at DESC, id
+             LIMIT ?`,
+      args: [...pairArgs, limit],
+    }),
+    db.execute({
+      sql: `SELECT COUNT(DISTINCT log_id) AS count FROM (${named})`,
+      args: pairArgs,
+    }),
+  ]);
+  return {
+    calls: result.rows.map(rowToSummary),
+    total: Number(count.rows[0]?.count ?? 0),
+  };
+}
+
+/** A recorded successful read your app made, with the body it received. */
+export interface RecordedRead {
+  id: string;
+  responseBody: string;
+  createdAt: string;
+}
+
+/**
+ * The newest successful `GET <path>` your app made for a resource, with its
+ * stored response body, or null when it made none: what an object page
+ * shows as "the resource as your app receives it" when PayPal Emulator is
+ * pointed at PayPal's sandbox and must not call PayPal to render (#1218).
+ *
+ * Your app's calls only (APP_CALL_SQL): a read the API Explorer, an MCP
+ * tool or a workflow sent is PayPal Emulator's, and labeling its answer as
+ * the app's would claim a call the app never made.
+ *
+ * `path` is the exact path the read addresses, with or without a query
+ * string after it (`?fields=…`), so a call to a sub-resource such as
+ * `…/transactions` is never taken for a read of the resource itself.
+ * Narrowed through api_log_resources first, the indexed half
+ * (idx_alr_resource_kind), so only the calls that named the id are read.
+ * Only a 2xx answer is the resource: a 404 body is an error object.
+ */
+export async function getLatestRecordedRead(
+  resourceId: string,
+  kind: ResourceKind,
+  path: string,
+): Promise<RecordedRead | null> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT l.id, l.response_body, l.created_at
+            FROM api_log_resources r
+            JOIN api_logs l ON l.id = r.log_id
+           WHERE r.resource_id = ? AND r.resource_kind = ?
+             AND l.method = 'GET' AND l.status BETWEEN 200 AND 299
+             AND (l.path = ? OR l.path LIKE ? ${LIKE_ESCAPE})
+             AND ${APP_CALL_SQL}
+           ORDER BY l.created_at DESC, l.id DESC
+           LIMIT 1`,
+    args: [
+      resourceId,
+      kind,
+      path,
+      likeStartsWith(`${path}?`),
+      ...APP_CALL_ARGS,
+    ],
+  });
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    responseBody: String(row.response_body),
+    createdAt: String(row.created_at),
+  };
 }
 
 /**

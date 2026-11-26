@@ -40,6 +40,7 @@ const { setDataSource } = await import("@/lib/state-store");
 const { getApiBase } = await import("@/lib/env");
 const { REPORTING_SCOPE } = await import("@/lib/token-exchange");
 const { MINT_TOKEN_ACTION } = await import("@/lib/mode-copy");
+const { getDb } = await import("@/lib/db");
 
 const OLD_TOKEN = "A21AAJ-old-bearer-0001";
 const NEW_TOKEN = "A21AAJ-new-bearer-0002";
@@ -81,6 +82,12 @@ async function stubPayPal(opts: {
 beforeEach(async () => {
   await setDataSource("real");
   clearPayPalToken();
+  // Each case counts the terminate rows it made, so none may carry over.
+  const db = await getDb();
+  await db.batch(
+    ["DELETE FROM api_logs", "DELETE FROM api_log_resources"],
+    "write",
+  );
 });
 
 afterEach(() => {
@@ -113,13 +120,17 @@ describe("mintNewToken", () => {
     await mintNewToken();
 
     const logs = await getApiLogs(50);
-    const recorded = logs.find(
+    // One click, one row: paypalRequest records it, as a dashboard action's
+    // call, and the action writes no second row of its own (#1239).
+    const terminates = logs.filter(
       (log) => log.path === "/v1/oauth2/token/terminate",
     );
-    expect(recorded).toBeDefined();
+    expect(terminates).toHaveLength(1);
+    const recorded = terminates[0];
     expect(recorded?.method).toBe("POST");
     expect(recorded?.status).toBe(200);
     expect(recorded?.target).toBe("sandbox");
+    expect(recorded?.origin).toBe("dashboard");
     expect(recorded?.requestBody).toBe("token=••••••••");
     expect(recorded?.requestHeaders.authorization).toBe("Basic ••••••••");
     for (const log of logs) {
@@ -195,7 +206,7 @@ describe("mintNewToken", () => {
     const logs = await getApiLogs(50);
     expect(
       logs.filter((log) => log.path === "/v1/oauth2/token/terminate"),
-    ).not.toHaveLength(0);
+    ).toHaveLength(1);
   });
 
   it("refuses on the local emulator before anything is sent", async () => {

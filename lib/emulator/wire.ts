@@ -610,7 +610,8 @@ export function orderIdForAuthorization(
  * Note the one approval shape it cannot claim: a plain subscription id
  * (`I-` + 12 characters) is minted the same way by both sides, so it is
  * deliberately absent. The classifier separates those by query shape instead
- * — only real PayPal returns a subscription via `subscription_id`.
+ * — in sandbox mode only real PayPal returns a subscription via
+ * `subscription_id` (offline sends it too, but is never classified).
  */
 export function isEmulatorApprovalId(id: string): boolean {
   return (
@@ -2458,6 +2459,10 @@ export const WEBHOOK_EVENT_DESCRIPTIONS: Partial<
   "PAYMENT.CAPTURE.PENDING":
     "The state of a payment capture changes to pending.",
   "CHECKOUT.ORDER.APPROVED": "A buyer approved a checkout order",
+  // PayPal's trigger sentence alone. Its "For use by marketplaces and
+  // platforms only." note is a difference, recorded in
+  // lib/emulator/compatibility-matrix.ts, not part of the trigger.
+  "CHECKOUT.ORDER.COMPLETED": "A checkout order is processed.",
   // CHECKOUT.PAYMENT-APPROVAL.REVERSED is absent on purpose: what PayPal
   // publishes for it is a paragraph of guidance ("A problem occurred after
   // the buyer approved the order but before you captured the payment. Refer

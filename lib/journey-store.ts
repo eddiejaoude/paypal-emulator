@@ -922,6 +922,7 @@ async function assemble(input: {
     target: log.target,
     ...(log.debugId ? { debugId: log.debugId } : {}),
     ...(log.requestId ? { requestId: log.requestId } : {}),
+    ...(log.credentialKind ? { credentialKind: log.credentialKind } : {}),
     createdAt: log.createdAt,
     requestHeaders: log.requestHeaders,
     requestBody: log.requestBody,

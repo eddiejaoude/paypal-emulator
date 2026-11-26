@@ -3,7 +3,9 @@ import type {
   EventVerification,
   FaultCase,
   ForwardBlockReason,
+  ForwardAttemptResponse,
   ForwardTrigger,
+  HandlerVerification,
   ProcessedReason,
 } from "@/lib/webhook-policy";
 import type { Money } from "@/lib/money";
@@ -492,7 +494,11 @@ export interface WebhookEndpoint {
 
 export interface WebhookDeliveryAttempt {
   timestamp: string;
-  httpStatus: number;
+  /**
+   * The status the handler answered with, or null when nothing answered at
+   * all (a refused connection or a timeout). Never 0: no server sends that.
+   */
+  httpStatus: number | null;
   latencyMs: number;
   url: string;
   error?: string;
@@ -500,6 +506,12 @@ export interface WebhookDeliveryAttempt {
   transmissionId?: string;
   /** What sent it; absent on attempts recorded before PayPal Emulator tracked it. */
   trigger?: ForwardTrigger;
+  /**
+   * What the handler answered (#1220). Present only on the drawer's read,
+   * and only when an HTTP status arrived after PayPal Emulator started
+   * keeping answers: a transport error and an older attempt carry none.
+   */
+  response?: ForwardAttemptResponse;
 }
 
 export interface WebhookEvent {
@@ -557,6 +569,18 @@ export interface WebhookEvent {
    * test traffic, and keeps it out of the handler's acceptance rate.
    */
   faultCase?: FaultCase | null;
+  /**
+   * What PayPal Emulator saw the developer's handler do about this delivery's
+   * signature (#1268): its verify-webhook-signature verdict, or a
+   * certificate fetch while it was in flight. Null when nothing was seen.
+   */
+  handlerVerification?: HandlerVerification | null;
+  /**
+   * When the handler last fetched the signing certificate, on the drawer's
+   * detail read only: what the drawer says about a delivery that carries no
+   * stamp of its own, because a handler caches the certificate.
+   */
+  certFetchedAt?: string | null;
   timestamp: string;
   /**
    * How many times PayPal Emulator's Retry forward re-sent this delivery. A PayPal
@@ -577,6 +601,11 @@ export interface PaymentTimelineEvent {
   detail?: string;
   timestamp: string;
   type: "info" | "success" | "error" | "webhook";
+  /**
+   * The delivery this entry is, open in the Webhooks drawer. Set on stored
+   * webhook entries only: no other step has a page of its own to open.
+   */
+  href?: string;
 }
 
 /**
@@ -691,11 +720,16 @@ export interface DashboardStats {
   activeSubscriptions: number;
   /**
    * Handler acceptance over PayPal Emulator's recent REAL webhook deliveries — the one
-   * shared definition in lib/webhook-health. `rate` is null when there are no
-   * real deliveries to measure (seeded samples never count), and `measured`
-   * says how many deliveries it is measured over.
+   * shared definition in lib/webhook-health. `rate` is measured over the
+   * `answered` deliveries and is null when none was answered (seeded samples
+   * never count); `noAnswer` counts the forwards nothing answered at all,
+   * which are never rejections.
    */
-  webhookAcceptance: { rate: number | null; measured: number };
+  webhookAcceptance: {
+    rate: number | null;
+    answered: number;
+    noAnswer: number;
+  };
 }
 
 // ─── Activity feed ───────────────────────────────────────────────────────────
@@ -829,6 +863,10 @@ export const WEBHOOK_EVENTS = {
   CAPTURE_REVERSED: "PAYMENT.CAPTURE.REVERSED",
   CAPTURE_PENDING: "PAYMENT.CAPTURE.PENDING",
   ORDER_APPROVED: "CHECKOUT.ORDER.APPROVED",
+  // PayPal documents it "for use by marketplaces and platforms only"; the
+  // emulator models no platform context, so it sends it after every order
+  // capture that completes (lib/emulator/compatibility-matrix.ts records it).
+  ORDER_COMPLETED: "CHECKOUT.ORDER.COMPLETED",
   PAYMENT_APPROVAL_REVERSED: "CHECKOUT.PAYMENT-APPROVAL.REVERSED",
   SUBSCRIPTION_CREATED: "BILLING.SUBSCRIPTION.CREATED",
   SUBSCRIPTION_UPDATED: "BILLING.SUBSCRIPTION.UPDATED",

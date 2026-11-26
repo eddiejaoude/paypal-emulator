@@ -1,19 +1,25 @@
 import "server-only";
 
 import type { Row } from "@libsql/client";
-import { getDb } from "./db";
+import { getDb, WEBHOOK_CERT_FETCHED_KEY } from "./db";
 import {
   FORWARD_BLOCK_REASONS,
   isFaultCase,
   isProcessedReason,
+  isVerificationFailureReason,
   type DeliveryOrigin,
   type EventVerification,
   type FaultCase,
+  type ForwardAttemptResponse,
   type ForwardBlockReason,
   type ForwardTrigger,
+  type HandlerVerification,
+  type HandlerVerificationState,
   type ProcessedReason,
   type ProcessRecord,
+  type VerificationFailureReason,
 } from "./webhook-policy";
+import { inFlightForward, releaseInFlightForward } from "./forward";
 import { isMockEvent } from "./webhook-health";
 import { MOCK_EVENT_ID_PREFIX } from "./sample-ids";
 import { parseEnum, parseJson } from "./row-parse";
@@ -56,6 +62,23 @@ export interface ForwardAttempt {
    * #345.
    */
   trigger?: ForwardTrigger;
+  /**
+   * What the handler answered (#1220). Absent on a transport error, on a
+   * timeout before any status arrived, and on every attempt recorded before
+   * the answer was kept.
+   *
+   * Stored in its own column, `attempt_responses`, not in `attempts`: every
+   * list, feed, stat and timeline reads `attempts` and shows none of this,
+   * so only the reads that go through rowToEvent (the drawer's) carry it.
+   */
+  response?: ForwardAttemptResponse;
+  /**
+   * The handler's own postback verdict on this delivery, reached while this
+   * attempt was on the wire (lib/forward.ts, #1268). Never stored with the
+   * attempt: addAttempt and addEvent move it onto the row's
+   * handler_verification columns, where every other verdict lands.
+   */
+  handlerVerification?: HandlerVerification;
 }
 
 /**
@@ -152,6 +175,15 @@ export interface ReceivedEventSummary {
    * rate.
    */
   faultCase?: FaultCase | null;
+  /**
+   * What PayPal Emulator saw the developer's HANDLER do about this delivery's
+   * signature (#1268): its verify-webhook-signature answer, or a certificate
+   * fetch while the delivery was in flight. Null when nothing was seen.
+   * Never written by the insert paths: only recordHandlerVerification and
+   * the attempt writes stamp it, so a sample re-base or a poller re-upsert
+   * leaves it alone.
+   */
+  handlerVerification?: HandlerVerification | null;
 }
 
 /** A stored delivery with the bytes PayPal sent — the drawer's shape. */
@@ -253,7 +285,35 @@ const PRUNABLE = `verification NOT IN ('verified', 'paypal-emulator-signed', 'po
 const EVENT_COLUMNS = `id, type, received_at, forwarded, attempts,
   verification, delivery_origin, forward_block_reason, processed_state,
   processed_reason, verification_webhook_id, resource_id, resource_type,
-  related_order_id, related_subscription_id, fault_case`;
+  related_order_id, related_subscription_id, fault_case,
+  handler_verification, handler_verification_at, handler_verification_reason`;
+
+const HANDLER_VERIFICATION_STATES: readonly HandlerVerificationState[] = [
+  "verified",
+  "failed",
+  "self-verified",
+];
+
+/**
+ * The stored stamp, or null. An unknown state or a missing time reads as no
+ * stamp, and an unknown reason as none, as the other columns' unknown names
+ * do, so an older or damaged row never breaks the feed read.
+ */
+function rowToHandlerVerification(row: Row): HandlerVerification | null {
+  const stored = String(row.handler_verification ?? "");
+  const state = HANDLER_VERIFICATION_STATES.find((known) => known === stored);
+  const at = row.handler_verification_at
+    ? String(row.handler_verification_at)
+    : "";
+  if (!state || !at) return null;
+  const reason = String(row.handler_verification_reason ?? "");
+  return {
+    state,
+    at,
+    reason:
+      state === "failed" && isVerificationFailureReason(reason) ? reason : null,
+  };
+}
 
 function rowToEventSummary(row: Row): ReceivedEventSummary {
   const fault = row.fault_case ? String(row.fault_case) : "";
@@ -296,13 +356,66 @@ function rowToEventSummary(row: Row): ReceivedEventSummary {
     // An unknown name reads as an ordinary delivery rather than failing
     // the whole feed read, as parseEnum does for the columns above.
     faultCase: isFaultCase(fault) ? fault : null,
+    handlerVerification: rowToHandlerVerification(row),
   };
 }
 
-/** Only for the reads that SELECT * — the drawer, the poller, the re-base. */
-function rowToEvent(row: Row): ReceivedEvent {
+/**
+ * The attempts with each one's stored answer merged back in (#1220).
+ * `attempt_responses` is keyed by attempt index; an index with no entry (a
+ * transport error, or an attempt recorded before the column existed) reads
+ * back with no `response`, and so does every attempt of a row whose column
+ * is the migrated-in `{}`.
+ */
+function withResponses(
+  attempts: ForwardAttempt[],
+  stored: unknown,
+): ForwardAttempt[] {
+  const responses = parseJson<Record<string, ForwardAttemptResponse>>(
+    stored,
+    {},
+  );
+  return attempts.map((attempt, index) => {
+    const key = String(index);
+    // Own keys only, as isSecretKey in lib/redact.ts reads them.
+    return Object.hasOwn(responses, key)
+      ? { ...attempt, response: responses[key] }
+      : attempt;
+  });
+}
+
+/**
+ * The two columns a list of attempts is stored as: `attempts` without any
+ * answer, and `attempt_responses` holding each answer under its attempt's
+ * index. The reverse of withResponses.
+ */
+function splitAttempts(attempts: readonly ForwardAttempt[]): {
+  attempts: string;
+  responses: string;
+} {
+  const responses: Record<string, ForwardAttemptResponse> = {};
+  const bare = attempts.map(
+    ({ response, handlerVerification: _verdict, ...attempt }, index) => {
+      if (response) responses[String(index)] = response;
+      return attempt;
+    },
+  );
   return {
-    ...rowToEventSummary(row),
+    attempts: JSON.stringify(bare),
+    responses: JSON.stringify(responses),
+  };
+}
+
+/**
+ * Only for the reads that SELECT * — the drawer, the poller, the re-base.
+ * The one mapper that reads `attempt_responses`: the summary reads list
+ * `attempts` alone, so a feed never loads a handler's answer.
+ */
+function rowToEvent(row: Row): ReceivedEvent {
+  const summary = rowToEventSummary(row);
+  return {
+    ...summary,
+    attempts: withResponses(summary.attempts, row.attempt_responses),
     headers: parseJson<Record<string, string>>(row.headers, {}),
     rawBody: String(row.raw_body ?? ""),
     verificationProfileId: row.verification_profile_id
@@ -359,6 +472,7 @@ const INSERT_COLUMN_NAMES = [
   "related_subscription_id",
   "first_seen_at",
   "fault_case",
+  "attempt_responses",
 ] as const;
 
 const INSERT_COLUMNS = `(${INSERT_COLUMN_NAMES.join(", ")})`;
@@ -396,6 +510,7 @@ function eventInsertArgs(event: ReceivedEvent) {
   // The body is read for its ids HERE and nowhere else: every read takes them
   // from the columns below instead of parsing raw_body again.
   const refs = extractEventRefs(event.rawBody);
+  const attempts = splitAttempts(event.attempts);
   return [
     event.id,
     event.type,
@@ -403,7 +518,7 @@ function eventInsertArgs(event: ReceivedEvent) {
     JSON.stringify(event.headers),
     event.rawBody,
     event.forwarded ? 1 : 0,
-    JSON.stringify(event.attempts),
+    attempts.attempts,
     event.verification ?? "unverified",
     // "unknown" is a read-time reading of a missing value, never a written
     // one: a row PayPal Emulator writes today always knows where it came from.
@@ -429,6 +544,7 @@ function eventInsertArgs(event: ReceivedEvent) {
     // re-base; this is not (see PRESERVED_ON_UPSERT).
     nowIso(),
     event.faultCase ?? null,
+    attempts.responses,
   ];
 }
 
@@ -484,10 +600,17 @@ export function eventUpserts(events: ReceivedEvent[]) {
  * The emulator calls this once per event it fires, so that is when the
  * delivery reaches the health history. The seeder writes through addEvents,
  * and its fixed-id samples are excluded by id regardless.
+ *
+ * The emulator also stores a delivery's FIRST attempt through here, after
+ * the handler answered it, so each attempt's handler verdict lands here as
+ * it does in addAttempt (#1268).
  */
 export async function addEvent(event: ReceivedEvent): Promise<void> {
   const db = await getDb();
   await db.execute(eventUpsert(event));
+  for (const attempt of event.attempts) {
+    await stampFromAttempt(event.id, attempt);
+  }
   await recordHealthSamples(storedDeliverySamples(event));
 }
 
@@ -571,6 +694,30 @@ export async function hasEventWithPayloadId(eventId: string): Promise<boolean> {
     args: match.args,
   });
   return result.rows.length > 0;
+}
+
+/**
+ * The stored delivery an id names, payload-free, or null: the object
+ * inspector's webhook lookup (#1223). Either id a developer holds works:
+ * the row's own (the transmission id the Webhooks drawer opens by) or
+ * PayPal's event id from the body (`WH-…`, what a handler logs), which the
+ * UNIQUE payload_event_id index answers. A pasted id is matched exactly,
+ * never as a pattern.
+ */
+export async function findEventSummaryById(
+  id: string,
+): Promise<ReceivedEventSummary | null> {
+  if (!id) return null;
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT ${EVENT_COLUMNS} FROM webhook_events
+           WHERE id = ? OR payload_event_id = ?
+           ORDER BY id = ? DESC
+           LIMIT 1`,
+    args: [id, id, id],
+  });
+  const row = result.rows[0];
+  return row ? rowToEventSummary(row) : null;
 }
 
 /**
@@ -842,6 +989,27 @@ export async function getCoverageStats(): Promise<CoverageStat[]> {
   }));
 }
 
+/**
+ * Whether the developer's handler has ever accepted (2xx) a real delivery:
+ * the first-session card's forward tick (#1181). Real means the rows
+ * getCoverageStats counts: no seeded MOCK-RCV-* sample, whose `forwarded`
+ * is a fixture, and no Test Lab fault case. `forwarded` is only ever set by
+ * an attempt the handler answered 2xx (ReceivedEventSummary.forwarded), so a
+ * delivery nothing answered never matches.
+ */
+export async function hasAcceptedRealDelivery(): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT 1 FROM webhook_events
+           WHERE forwarded = 1
+             AND id NOT LIKE ? ${LIKE_ESCAPE}
+             AND fault_case IS NULL
+           LIMIT 1`,
+    args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],
+  });
+  return result.rows.length > 0;
+}
+
 /** Total stored events, optionally excluding seeded MOCK-RCV-* samples. */
 export async function countEvents(excludeMockSeeds = false): Promise<number> {
   const db = await getDb();
@@ -955,6 +1123,195 @@ export async function getEventSummariesForResources(
 }
 
 /**
+ * Every delivery about one subscription, newest first and payload-free: the
+ * subscription page's timeline (#1218).
+ *
+ * getEventSummariesForResources with the subscription's id finds the
+ * `BILLING.SUBSCRIPTION.*` deliveries (their resource is the subscription)
+ * and the `PAYMENT.SALE.COMPLETED` ones (they name it in
+ * `related_subscription_id`). It cannot find a refund or a reversal of one
+ * of its sales: a v1 refund names only the `sale_id` it reversed, exactly
+ * like production, so the third predicate matches those against the sale
+ * ids the subscription's own sales carry, the same join
+ * getSubscriptionSaleDeliveries makes for the transactions list.
+ *
+ * Unlike that ledger read, a delivery whose signature failed is kept: a
+ * timeline lists what arrived, and the Webhooks drawer it links to says why
+ * it was refused. The body is read only for the two refund types, and only
+ * when it parses, so a stored body that is not JSON cannot fail the read.
+ *
+ * `limit` and `total` follow getEventSummariesForResources: the total is
+ * counted only when the read came back full.
+ */
+export async function getEventSummariesForSubscription(
+  subscriptionId: string,
+  opts: { limit: number; excludeMockSeeds: boolean },
+): Promise<{ events: ReceivedEventSummary[]; total: number }> {
+  if (!subscriptionId) return { events: [], total: 0 };
+  const sales = `WITH sales AS (
+                   SELECT resource_id FROM webhook_events
+                    WHERE type = ? AND related_subscription_id = ?
+                 )`;
+  const where = `WHERE (resource_id = ?
+                        OR related_subscription_id = ?
+                        OR (type IN (?, ?)
+                            AND CASE WHEN json_valid(raw_body)
+                                     THEN json_extract(raw_body, '$.resource.sale_id')
+                                END IN (SELECT resource_id FROM sales)))
+                 ${opts.excludeMockSeeds ? `AND id NOT LIKE ? ${LIKE_ESCAPE}` : ""}`;
+  const whereArgs: string[] = [
+    WEBHOOK_EVENTS.SALE_COMPLETED,
+    subscriptionId,
+    subscriptionId,
+    subscriptionId,
+    WEBHOOK_EVENTS.SALE_REFUNDED,
+    WEBHOOK_EVENTS.SALE_REVERSED,
+  ];
+  if (opts.excludeMockSeeds) {
+    whereArgs.push(likeStartsWith(MOCK_EVENT_ID_PREFIX));
+  }
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `${sales} SELECT ${EVENT_COLUMNS} FROM webhook_events ${where}
+           ORDER BY received_at DESC, id DESC
+           LIMIT ?`,
+    args: [...whereArgs, opts.limit],
+  });
+  const events = result.rows.map(rowToEventSummary);
+  if (events.length < opts.limit) return { events, total: events.length };
+  const count = await db.execute({
+    sql: `${sales} SELECT COUNT(*) AS count FROM webhook_events ${where}`,
+    args: whereArgs,
+  });
+  return { events, total: Number(count.rows[0]?.count ?? 0) };
+}
+
+/**
+ * Every delivery about one payout batch, newest first and payload-free: the
+ * payout page's Events tab (#1223).
+ *
+ * A payout delivery has no `id` to store in `resource_id`: PayPal's
+ * PAYMENT.PAYOUTSBATCH.* resource is the batch header alone, which names the
+ * batch in `payout_batch_id`, and a PAYMENT.PAYOUTS-ITEM.* resource names
+ * its item in `payout_item_id` and its batch in `payout_batch_id`
+ * (lib/emulator/events.ts). So the batch is matched in the body, and only
+ * in the bodies of payout deliveries: the type prefix is checked first, so
+ * no other delivery's body is read, and a body that is not JSON cannot fail
+ * the read.
+ * https://developer.paypal.com/docs/api/payments.payouts-batch/v1/#payouts_get
+ *
+ * `limit` and `total` follow getEventSummariesForResources: the total is
+ * counted only when the read came back full.
+ */
+export async function getEventSummariesForPayoutBatch(
+  batchId: string,
+  opts: { limit: number; excludeMockSeeds: boolean },
+): Promise<{ events: ReceivedEventSummary[]; total: number }> {
+  if (!batchId) return { events: [], total: 0 };
+  const where = `WHERE type LIKE ? ${LIKE_ESCAPE}
+                   AND CASE WHEN json_valid(raw_body)
+                            THEN json_extract(raw_body, '$.resource.payout_batch_id')
+                       END = ?
+                 ${opts.excludeMockSeeds ? `AND id NOT LIKE ? ${LIKE_ESCAPE}` : ""}`;
+  const whereArgs: string[] = [likeStartsWith("PAYMENT.PAYOUTS"), batchId];
+  if (opts.excludeMockSeeds) {
+    whereArgs.push(likeStartsWith(MOCK_EVENT_ID_PREFIX));
+  }
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT ${EVENT_COLUMNS} FROM webhook_events ${where}
+           ORDER BY received_at DESC, id DESC
+           LIMIT ?`,
+    args: [...whereArgs, opts.limit],
+  });
+  const events = result.rows.map(rowToEventSummary);
+  if (events.length < opts.limit) return { events, total: events.length };
+  const count = await db.execute({
+    sql: `SELECT COUNT(*) AS count FROM webhook_events ${where}`,
+    args: whereArgs,
+  });
+  return { events, total: Number(count.rows[0]?.count ?? 0) };
+}
+
+/** What `findEvents` narrows by. Every filter is optional; `limit` is not. */
+export interface EventFilter {
+  /** An exact event name, e.g. PAYMENT.CAPTURE.COMPLETED. */
+  type?: string;
+  /** A PayPal id the delivery names: what it is about, or its order or subscription. */
+  resource?: string;
+  /** A UTC ISO instant: only deliveries PayPal Emulator stored at or after it. */
+  since?: string;
+  limit: number;
+  /** Rows to skip, for the next page. Defaults to 0. */
+  offset?: number;
+}
+
+/**
+ * The deliveries matching a filter, newest first and payload-free: the
+ * control route's list (GET /api/paypal-emulator/webhooks, #1263) and the
+ * workflow runner's webhook assertion (#854) read the same predicate.
+ *
+ * `resource` matches the three id columns getEventSummariesForResources
+ * matches, each indexed, so a delivery that names an order only through
+ * `related_order_id`, or a subscription only through
+ * `related_subscription_id`, is found. `type` is an exact match on the
+ * indexed column.
+ *
+ * `since` compares when PayPal Emulator STORED the delivery
+ * (`first_seen_at`), not the instant the delivery claims (`received_at`): a
+ * polled delivery carries PayPal's own, earlier time, and it is still new to
+ * a caller who asked "what arrived after I started". A row stored before
+ * `first_seen_at` existed falls back to `received_at`.
+ *
+ * Ordered `received_at DESC, id DESC` with the LIMIT in SQL, so the newest
+ * match is the first row however many older ones the store holds. The
+ * runner used to read the OLDEST 50 rows for a resource and pick its match
+ * out of those, which missed the delivery a run had just caused (#854).
+ *
+ * `total` is how many deliveries match. It is counted only when the rows
+ * cannot say it themselves: a short first page IS the total, and a short
+ * later page is the offset plus its rows (the getEventSummariesForResources
+ * rule, extended to pages).
+ */
+export async function findEvents(
+  filter: EventFilter,
+): Promise<{ events: ReceivedEventSummary[]; total: number }> {
+  const clauses: string[] = [];
+  const whereArgs: string[] = [];
+  if (filter.type !== undefined) {
+    clauses.push("type = ?");
+    whereArgs.push(filter.type);
+  }
+  if (filter.resource !== undefined) {
+    clauses.push(`(resource_id = ? OR related_order_id = ?
+                   OR related_subscription_id = ?)`);
+    whereArgs.push(filter.resource, filter.resource, filter.resource);
+  }
+  if (filter.since !== undefined) {
+    clauses.push("COALESCE(first_seen_at, received_at) >= ?");
+    whereArgs.push(filter.since);
+  }
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+  const offset = filter.offset ?? 0;
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT ${EVENT_COLUMNS} FROM webhook_events ${where}
+           ORDER BY received_at DESC, id DESC
+           LIMIT ? OFFSET ?`,
+    args: [...whereArgs, filter.limit, offset],
+  });
+  const events = result.rows.map(rowToEventSummary);
+  if (events.length < filter.limit && (offset === 0 || events.length > 0)) {
+    return { events, total: offset + events.length };
+  }
+  const count = await db.execute({
+    sql: `SELECT COUNT(*) AS count FROM webhook_events ${where}`,
+    args: whereArgs,
+  });
+  return { events, total: Number(count.rows[0]?.count ?? 0) };
+}
+
+/**
  * The raw bodies of specific stored deliveries, keyed by id.
  *
  * The one bulk read of `raw_body`, and deliberately opt-in: the MCP
@@ -1039,6 +1396,16 @@ export async function getSampleDeliveries(): Promise<ReceivedEvent[]> {
  * of one event can land together (a tunnel redelivery relayed while an
  * earlier attempt is still in flight, #345), and a read-modify-write keeps
  * only the last of them.
+ *
+ * The handler's answer goes into `attempt_responses` in the SAME statement,
+ * keyed by the new attempt's index (#1220). SQLite evaluates every SET
+ * expression against the row as it was before the UPDATE, so
+ * `json_array_length(attempts)` there is the index the attempt is appended
+ * at, and two concurrent appends can never file an answer under the other's
+ * attempt.
+ *
+ * What the handler did about the signature while the attempt was on the
+ * wire is stamped right after (stampFromAttempt, #1268).
  */
 export async function addAttempt(
   id: string,
@@ -1047,19 +1414,217 @@ export async function addAttempt(
   const db = await getDb();
   const accepted =
     attempt.status !== null && attempt.status >= 200 && attempt.status < 300;
+  const { response, handlerVerification: _verdict, ...bare } = attempt;
+  const answer = response ? JSON.stringify(response) : null;
   const result = await db.execute({
     sql: `UPDATE webhook_events
              SET attempts = json_insert(attempts, '$[#]', json(?)),
+                 attempt_responses = CASE WHEN ? IS NULL
+                   THEN attempt_responses
+                   ELSE json_set(attempt_responses,
+                                 '$."' || json_array_length(attempts) || '"',
+                                 json(?))
+                 END,
                  forwarded = CASE WHEN ? THEN 1 ELSE forwarded END
            WHERE id = ?`,
-    args: [JSON.stringify(attempt), accepted ? 1 : 0, id],
+    args: [JSON.stringify(bare), answer, answer, accepted ? 1 : 0, id],
   });
+  if (result.rowsAffected === 0) return;
+  await stampFromAttempt(id, attempt);
   // Every attempt is one handler answer in the health history (#353), in the
   // bucket of the attempt itself: a retry an hour later is evidence about
   // the handler an hour later.
-  if (result.rowsAffected > 0 && !isMockEvent({ id })) {
+  if (!isMockEvent({ id })) {
     await recordHealthSamples([attemptHealthSample(attempt)]);
   }
+}
+
+// ─── The handler's own verification (#1268) ──────────────────────────────────
+
+/**
+ * Stamp what the handler did about the signature while one attempt was on
+ * the wire, once that attempt is stored.
+ *
+ * The postback verdict is the latest one parked on the forward
+ * (lib/forward.ts), which stays findable until here so a handler that
+ * answers 2xx first and verifies right after is still counted, or else the
+ * one the attempt came back with. It is written unless the row already
+ * holds a later one: a postback that arrives once the forward is released
+ * stamps the row directly, and the latest wins whichever way it went. The
+ * forward is released as soon as its verdict is read, before any await, so
+ * no postback can be parked on an entry nothing will read again.
+ *
+ * Then, for an attempt the handler accepted 2xx, a certificate fetch inside
+ * the attempt's window (from `timestamp - latencyMs`, when the request went
+ * out, to `timestamp`) is PayPal's self-verification method:
+ * `self-verified`, written only where nothing is stamped yet, so it never
+ * overwrites a postback verdict. A handler caches the certificate, so later
+ * deliveries cannot be told apart this way, and are not stamped.
+ */
+async function stampFromAttempt(
+  id: string,
+  attempt: ForwardAttempt,
+): Promise<void> {
+  // Only a forward that has resolved is this attempt's: a newer one with the
+  // same transmission id, still on the wire, keeps its entry and its verdict.
+  const forward = attempt.transmissionId
+    ? inFlightForward(attempt.transmissionId)
+    : undefined;
+  const parked = forward?.settled ? forward : undefined;
+  if (parked) releaseInFlightForward(parked);
+  const verdict = parked?.verdict ?? attempt.handlerVerification;
+  const db = await getDb();
+  if (verdict) {
+    await db.execute({
+      sql: `UPDATE webhook_events
+               SET handler_verification = ?, handler_verification_at = ?,
+                   handler_verification_reason = ?
+             WHERE id = ?
+               AND (handler_verification_at IS NULL
+                    OR handler_verification = 'self-verified'
+                    OR handler_verification_at <= ?)`,
+      args: [verdict.state, verdict.at, verdict.reason, id, verdict.at],
+    });
+  }
+  const accepted =
+    attempt.status !== null && attempt.status >= 200 && attempt.status < 300;
+  const sentAt = Date.parse(attempt.timestamp) - attempt.latencyMs;
+  if (!accepted || !Number.isFinite(sentAt)) return;
+  await db.execute({
+    sql: `UPDATE webhook_events
+             SET handler_verification = 'self-verified',
+                 handler_verification_at = (
+                   SELECT value FROM paypal_emulator_config WHERE key = ?),
+                 handler_verification_reason = NULL
+           WHERE id = ?
+             AND handler_verification IS NULL
+             AND EXISTS (SELECT 1 FROM paypal_emulator_config
+                          WHERE key = ? AND value >= ? AND value <= ?)`,
+    args: [
+      WEBHOOK_CERT_FETCHED_KEY,
+      id,
+      WEBHOOK_CERT_FETCHED_KEY,
+      new Date(sentAt).toISOString(),
+      attempt.timestamp,
+    ],
+  });
+}
+
+/**
+ * Stamp the handler's verify-webhook-signature verdict on the delivery it
+ * names, and report whether one was stamped.
+ *
+ * Only a delivery one of whose forwards carried `transmissionId` is ever
+ * stamped: that is what makes the call the HANDLER's. PayPal Emulator's own
+ * checks before a forward (lib/webhook-ingest.ts) name a transmission id no
+ * forward has carried yet, and so does any id the handler never received.
+ *
+ * A forward whose attempt is not stored yet (the usual case: a handler
+ * verifies before it answers, or right after a fast 2xx) is where the
+ * verdict is parked, and it lands with the attempt (stampFromAttempt).
+ * Otherwise the stored row is
+ * stamped now. Either way the latest postback wins: a SUCCESS after a
+ * FAILURE replaces it, and so does the reverse.
+ */
+export async function recordHandlerVerification(input: {
+  transmissionId: string;
+  eventId: string;
+  verdict: "verified" | "failed";
+  reason: VerificationFailureReason | null;
+}): Promise<boolean> {
+  if (!input.transmissionId || !input.eventId) return false;
+  const stamp: HandlerVerification = {
+    state: input.verdict,
+    at: nowIso(),
+    reason: input.verdict === "failed" ? input.reason : null,
+  };
+  const inFlight = inFlightForward(input.transmissionId);
+  if (inFlight && payloadEventId(inFlight.rawBody) === input.eventId) {
+    inFlight.verdict = stamp;
+    return true;
+  }
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `UPDATE webhook_events
+             SET handler_verification = ?, handler_verification_at = ?,
+                 handler_verification_reason = ?
+           WHERE (id = ? OR payload_event_id = ?)
+             AND EXISTS (SELECT 1 FROM json_each(webhook_events.attempts)
+                          WHERE json_extract(value, '$.transmissionId') = ?)`,
+    args: [
+      stamp.state,
+      stamp.at,
+      stamp.reason,
+      input.eventId,
+      input.eventId,
+      input.transmissionId,
+    ],
+  });
+  return result.rowsAffected > 0;
+}
+
+/**
+ * Note that the developer's handler fetched the signing certificate just
+ * now (`GET /v1/notifications/certs/{id}` over HTTP). Per database, like
+ * every other fact the first-session card reads, and cleared by a reset
+ * (resetAllPayPalEmulatorData in lib/sync-store.ts).
+ */
+export async function recordWebhookCertFetch(): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: `INSERT INTO paypal_emulator_config (key, value) VALUES (?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)`,
+    args: [WEBHOOK_CERT_FETCHED_KEY, nowIso()],
+  });
+}
+
+/** When the handler last fetched the signing certificate, or null. */
+export async function readWebhookCertFetchedAt(): Promise<string | null> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT value FROM paypal_emulator_config WHERE key = ? LIMIT 1`,
+    args: [WEBHOOK_CERT_FETCHED_KEY],
+  });
+  const value = result.rows[0]?.value;
+  return typeof value === "string" ? value : null;
+}
+
+/**
+ * Whether the handler has verified a real delivery, by postback or by the
+ * certificate: the first-session card's verify tick. Real means the rows
+ * hasAcceptedRealDelivery counts: no seeded MOCK-RCV-* sample and no Test
+ * Lab fault case, whose FAILURE is the correct answer rather than news.
+ */
+export async function hasHandlerVerifiedDelivery(): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT 1 FROM webhook_events
+           WHERE handler_verification IN ('verified', 'self-verified')
+             AND id NOT LIKE ? ${LIKE_ESCAPE}
+             AND fault_case IS NULL
+           LIMIT 1`,
+    args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],
+  });
+  return result.rows.length > 0;
+}
+
+/**
+ * The most recent stamp on a real delivery (no sample, no Test Lab fault
+ * case, as hasHandlerVerifiedDelivery), or null for none.
+ */
+export async function latestHandlerVerification(): Promise<HandlerVerificationState | null> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT handler_verification FROM webhook_events
+           WHERE handler_verification IS NOT NULL
+             AND id NOT LIKE ? ${LIKE_ESCAPE}
+             AND fault_case IS NULL
+           ORDER BY handler_verification_at DESC
+           LIMIT 1`,
+    args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],
+  });
+  const stored = String(result.rows[0]?.handler_verification ?? "");
+  return HANDLER_VERIFICATION_STATES.find((state) => state === stored) ?? null;
 }
 
 /**
@@ -1205,6 +1770,49 @@ export async function getSubscriptionSaleDeliveries(
   return result.rows.map((row) => ({
     type: String(row.type),
     rawBody: String(row.raw_body),
+    receivedAt: String(row.received_at),
+  }));
+}
+
+/**
+ * The sales half of {@link getSubscriptionSaleDeliveries}, for many
+ * subscriptions in one query: every PAYMENT.SALE.COMPLETED delivered for any
+ * of them, reduced to what dates a sale. The Subscriptions page reads its
+ * whole visible page with this rather than one ledger read per row, and the
+ * customer timeline reads a customer's subscriptions the same way.
+ *
+ * Same rows and the same rule as the ledger (a delivery whose signature
+ * failed is no payment), so a date read from here cannot disagree with
+ * `GET …/transactions`. `createTime` is the sale's own `create_time`, or
+ * null when the body carries none; `saleTimeOf` (lib/emulator/sales.ts)
+ * turns the pair into the sale's time exactly as the ledger does.
+ */
+export async function getSaleCompletedTimes(
+  subscriptionIds: readonly string[],
+): Promise<
+  Array<{
+    subscriptionId: string;
+    saleId: string;
+    createTime: string | null;
+    receivedAt: string;
+  }>
+> {
+  if (subscriptionIds.length === 0) return [];
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT related_subscription_id, resource_id,
+                 json_extract(raw_body, '$.resource.create_time') AS create_time,
+                 received_at
+            FROM webhook_events
+           WHERE type = ? AND verification != 'failed'
+             AND related_subscription_id IN (${subscriptionIds.map(() => "?").join(", ")})
+           ORDER BY received_at ASC`,
+    args: [WEBHOOK_EVENTS.SALE_COMPLETED, ...subscriptionIds],
+  });
+  return result.rows.map((row) => ({
+    subscriptionId: String(row.related_subscription_id),
+    saleId: String(row.resource_id ?? ""),
+    createTime: typeof row.create_time === "string" ? row.create_time : null,
     receivedAt: String(row.received_at),
   }));
 }

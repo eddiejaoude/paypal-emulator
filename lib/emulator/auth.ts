@@ -20,8 +20,11 @@
  *     clients (lib/emulator/login.ts), because the code is bound to a client;
  *   • tokens are minted here and remembered here, so a made-up bearer value
  *     never passes;
- *   • the store is bounded and prunes expired entries — a long-running
- *     PayPal Emulator that mints a token per request must not grow without limit;
+ *   • a minted token stays valid for its whole stated lifetime, as PayPal's
+ *     do: a client may cache one for nine hours and keep using it. The store
+ *     is still bounded, because a long-running PayPal Emulator that mints a
+ *     token per request must not grow without limit, but the bound only
+ *     ever costs an expired token in a realistic run (see MAX_TOKENS);
  *   • every token has a KIND (#983). A merchant token from the
  *     client-credentials exchange authorizes the REST API and identifies no
  *     one; a login token from Log in with PayPal's authorization-code exchange
@@ -42,8 +45,28 @@ import type { LoginGrant } from "@/lib/emulator/login";
 /** PayPal's own token lifetime: 9 hours. */
 export const TOKEN_TTL_SECONDS = 32400;
 
-/** Bound on remembered tokens; the oldest are dropped past it. */
-const MAX_TOKENS = 500;
+/**
+ * Bound on remembered tokens. Reaching it first forgets every expired token;
+ * only a store still full of live tokens after that loses one, the token
+ * closest to its expiry. Its holder then gets the answer PayPal gives any
+ * token it does not know: 401 `invalid_token`, "The token passed in was not
+ * found in the system" (restAuthFailure). A client that re-mints on that 401
+ * recovers, as it would against PayPal.
+ *
+ * At PayPal's nine-hour lifetime, holding this many live tokens means minting
+ * more than 1.5 a second for nine hours straight, far past any test suite
+ * (the full e2e run mints hundreds). Measured on this store's own shape
+ * (Node 24.20.0, heapUsed after two forced GCs, 50,000 tokens minted through
+ * issueToken or issueLoginTokens): a full store of merchant records holds
+ * about 26 MiB, most of it the token strings `randomId` builds (the same
+ * tokens in a `Map<string, number>` hold about 24 MiB); a full store of login
+ * records, each with its own grant, about 13 MiB. A mint at the bound walks
+ * it in under half a millisecond at the median, under 3 ms at worst. The
+ * bound was 500 with oldest-first eviction, which dropped the token the
+ * server itself caches for nine hours once a suite minted 500 more (issue
+ * #1334).
+ */
+export const MAX_TOKENS = 50_000;
 
 /** What the store remembers about a token: its kind, and its expiry. */
 export type TokenRecord =
@@ -63,20 +86,14 @@ function tokenStore(): Map<string, TokenRecord> {
   return (globalForTokens.__paypalEmulatorEmulatorTokens ??= new Map());
 }
 
-/** Remember `token`, pruning the expired and then the oldest past the bound. */
+/**
+ * Remember `token`, making room first when the store is full. Every kind of
+ * token shares the one bound and the one eviction order (see MAX_TOKENS).
+ */
 function remember(token: string, record: TokenRecord): void {
   const store = tokenStore();
-  const now = Date.now();
-  for (const [known, { expiresAt }] of store) {
-    if (expiresAt <= now) store.delete(known);
-  }
+  if (store.size >= MAX_TOKENS) evictForRoom(store, Date.now());
   store.set(token, record);
-  // Map iteration is insertion-ordered, so this drops the oldest first.
-  while (store.size > MAX_TOKENS) {
-    const oldest = store.keys().next().value;
-    if (oldest === undefined) break;
-    store.delete(oldest);
-  }
 }
 
 /**
@@ -98,6 +115,29 @@ export function issueToken(expiresInSeconds: number = TOKEN_TTL_SECONDS): {
     expiresAt: Date.now() + expiresInSeconds * 1000,
   });
   return { accessToken, expiresIn: expiresInSeconds };
+}
+
+/**
+ * Make room for one more token in a full store: every expired token goes
+ * first, and only when none has expired does the live token closest to its
+ * expiry go, because it has the least life left to lose. Runs only at the
+ * bound, so an ordinary mint never walks the store, and walks it once: the
+ * live token closest to expiry is tracked during the expired pass. Deleting
+ * the current entry mid-iteration is safe on a Map.
+ */
+function evictForRoom(store: Map<string, TokenRecord>, now: number): void {
+  let soonest: string | null = null;
+  let soonestExpiry = Infinity;
+  for (const [token, { expiresAt }] of store) {
+    if (expiresAt <= now) {
+      store.delete(token);
+    } else if (expiresAt < soonestExpiry) {
+      soonest = token;
+      soonestExpiry = expiresAt;
+    }
+  }
+  if (store.size < MAX_TOKENS) return;
+  if (soonest !== null) store.delete(soonest);
 }
 
 /**

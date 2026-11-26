@@ -8,23 +8,35 @@ import {
 import { rebaseLinkBytes, SANDBOX_LINK_ORIGINS } from "@/lib/proxy-links";
 import { snapshotRefusal } from "@/lib/mode-copy";
 import { sandboxSnapshotActive } from "@/lib/state-store";
-import { addApiLog, TRUNCATED_SUFFIX } from "@/lib/api-log-store";
-import { apiHealthSamples } from "@/lib/health-history";
-import { recordHealthSamples } from "@/lib/health-history-store";
+import {
+  announceApiCall,
+  bodyForLog,
+  debugIdFrom,
+  mediaType,
+  newApiLogId,
+  recordApiCall,
+  recordedRequestHeaders,
+} from "@/lib/api-log-record";
 import { activeRecordingId, noteFocusOrder } from "@/lib/journey-store";
-import { extractResourceRefs } from "@/lib/request-correlation";
-import { redactForStorage, redactUrl } from "@/lib/redact";
+import { redactUrl } from "@/lib/redact";
 import {
   verifyWebhookDelivery,
   POLL_TRANSMISSION_PREFIX,
 } from "@/lib/emulator/signature";
-import { eventBus, emitTransfer, REFRESH_UI } from "@/lib/event-bus";
+import type { VerifyPostback } from "@/lib/emulator/verification-diagnosis";
+import { asObject } from "@/lib/emulator/wire";
+import {
+  explainVerificationFailure,
+  readVerifyPostback,
+  stampHandlerVerdict,
+} from "@/lib/handler-verification";
 import { forbiddenLocalControl } from "@/lib/request-origin";
 import {
   FORWARD_REQUEST_HEADERS,
   LOG_ID_HEADER,
   ORIGIN_HEADER,
   parsePayPalEmulatorOrigin,
+  VERIFICATION_REASON_HEADER,
 } from "@/lib/proxy-headers";
 import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
 import {
@@ -38,7 +50,6 @@ import {
   recordExchange,
   unreadableCassettes,
 } from "@/lib/cassette-store";
-import { nowIso } from "@/lib/now";
 import {
   isTimeout,
   isUnexpectedRedirect,
@@ -51,6 +62,8 @@ import {
   scenarioById,
   scenarioOperationFor,
 } from "@/lib/sandbox-scenarios";
+import { basicCredentials } from "@/lib/emulator/auth";
+import { classifyClientId, type CredentialKind } from "@/lib/setup-credentials";
 
 /**
  * Recording API proxy — point your app here instead of directly at PayPal:
@@ -94,9 +107,6 @@ import {
 
 export const runtime = "nodejs";
 
-const MAX_REQUEST_BODY_STORED = 10_000;
-const MAX_RESPONSE_BODY_STORED = 20_000;
-
 /**
  * The proxy is a debugging tap, not an upload service. The same 1MB ceiling
  * the webhook route puts on inbound deliveries: far above any legitimate
@@ -111,6 +121,7 @@ const PASSTHROUGH_RESPONSE_HEADERS = [
   "paypal-debug-id",
   "retry-after",
   "x-paypal-emulator-idempotent-replay",
+  VERIFICATION_REASON_HEADER,
 ];
 
 /**
@@ -133,8 +144,44 @@ const ORDER_WRITE_PATH =
  */
 const CREATE_ORDER_PATH = /^v2\/checkout\/orders$/;
 
-function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max)}${TRUNCATED_SUFFIX}` : text;
+/** The OAuth token exchange, the one call whose Basic pair is classified. */
+const TOKEN_EXCHANGE_PATH = /^v1\/oauth2\/token\/?$/;
+
+/**
+ * What kind of client id the developer's own token exchange sent (#1192),
+ * or undefined for every other call. Only the CLASS leaves this function:
+ * the decoded pair goes out of scope here, and neither half is logged,
+ * stored, returned or put in an error. A call PayPal Emulator sent itself
+ * (`origin`), any other path, a Bearer call and a header that does not
+ * parse get no stamp.
+ */
+function developerCredentialKind(
+  req: Request,
+  path: string,
+  origin: string | undefined,
+): CredentialKind | undefined {
+  if (origin || req.method !== "POST" || !TOKEN_EXCHANGE_PATH.test(path)) {
+    return undefined;
+  }
+  const pair = basicCredentials(req.headers);
+  return pair ? classifyClientId(pair.clientId) : undefined;
+}
+
+/**
+ * The verification status a verify-webhook-signature answer states, or null
+ * for an answer that is not one (an error object, a body that is not JSON).
+ */
+function verificationStatusOf(
+  bytes: ArrayBuffer,
+): "SUCCESS" | "FAILURE" | null {
+  let answer: unknown;
+  try {
+    answer = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+  const status = asObject(answer).verification_status;
+  return status === "SUCCESS" || status === "FAILURE" ? status : null;
 }
 
 /**
@@ -159,20 +206,6 @@ function setCassetteHeader(
   value: CassetteHeaderValue,
 ): void {
   headers["x-paypal-emulator-cassette"] = value;
-}
-
-/** The interesting request headers, with credential values redacted. */
-function redactedHeaders(req: Request): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const name of FORWARD_REQUEST_HEADERS) {
-    const value = req.headers.get(name);
-    if (!value) continue;
-    out[name] =
-      name === "authorization"
-        ? `${value.split(" ")[0] ?? "Bearer"} ••••••••`
-        : value;
-  }
-  return out;
 }
 
 /**
@@ -211,46 +244,10 @@ async function readBodyCapped(
   return body.buffer;
 }
 
-/** The media type alone: "application/json; charset=utf-8" → "application/json". */
-function mediaType(contentType: string | null): string {
-  return (contentType?.split(";")[0] ?? "").trim().toLowerCase();
-}
-
-/**
- * The body as the log should hold it. Text is decoded; anything else is
- * described, because a PNG forced through a UTF-8 decoder is neither
- * readable nor recoverable — and the bytes the target got were fine.
- */
-function bodyForLog(bytes: Uint8Array, contentType: string | null): string {
-  if (bytes.byteLength === 0) return "";
-  const type = mediaType(contentType);
-  const textual =
-    type === "application/json" ||
-    type === "application/x-www-form-urlencoded" ||
-    type.endsWith("+json") ||
-    type.startsWith("text/");
-  if (textual) return new TextDecoder().decode(bytes);
-  return `<binary ${type || "unknown type"}, ${bytes.byteLength} bytes>`;
-}
-
-function extractDebugId(
-  responseBody: string,
-  res: Response,
-): string | undefined {
-  const headerId = res.headers.get("paypal-debug-id");
-  if (headerId) return headerId;
-  try {
-    const parsed = JSON.parse(responseBody) as { debug_id?: string };
-    return typeof parsed.debug_id === "string" ? parsed.debug_id : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 async function handle(req: Request): Promise<Response> {
-  // Only this machine may spend PayPal Emulator's sandbox token through the proxy: a
-  // non-loopback Host or a Cloudflare edge header is refused here and not
-  // only in proxy.ts, so a regression there cannot publish it at the tunnel
+  // Only this machine, or a host listed in PAYPAL_EMULATOR_TRUSTED_HOSTS
+  // (#1186), may spend PayPal Emulator's sandbox token through the proxy: any
+  // other Host or a Cloudflare edge header is refused here and not only in proxy.ts, so a regression there cannot publish it at the tunnel
   // URL (#944). And a browser page the developer visited must not be able to
   // drive PayPal (or the emulator) through the proxy. The Origin header is
   // not forwarded to the target, so this is the only place the check can
@@ -319,7 +316,7 @@ async function handle(req: Request): Promise<Response> {
   const sessionId = await activeRecordingId().catch(() => null);
 
   /** The row every `record()` below writes, named on the answer too. */
-  const logId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const logId = newApiLogId();
   /**
    * The API Explorer test scenario this call was sent under (#351), from
    * PayPal Emulator's own `x-paypal-emulator-scenario` header. Like the session id it is
@@ -343,13 +340,17 @@ async function handle(req: Request): Promise<Response> {
    * PAYPAL_EMULATOR_ORIGINS is not recorded.
    */
   const origin = parsePayPalEmulatorOrigin(req.headers.get(ORIGIN_HEADER));
+  const credentialKind = developerCredentialKind(req, path, origin);
 
   /** Set once the body has been read — every recording below reads it. */
   let requestLogBody = "";
 
   /**
    * The single way this route records anything: same id, same masked headers,
-   * same redaction pass, same UI nudge, whatever the outcome was.
+   * same redaction pass, same UI nudge, whatever the outcome was. The shared
+   * steps are lib/api-log-record.ts's, which MCP tools and dashboard actions
+   * record through too (#1239); the observed-order write and the focus stamp
+   * below are the proxy's alone.
    */
   const record = async (outcome: {
     status: number;
@@ -364,30 +365,17 @@ async function handle(req: Request): Promise<Response> {
      * (#353); a call PayPal Emulator answered itself has no round trip to report.
      */
     targetMs?: number;
+    /**
+     * The headers this answer goes back to the caller with, exactly as the
+     * branch hands them to its Response (#1220). Required, so no branch can
+     * record without answering for them; filtered to
+     * RECORDED_RESPONSE_HEADERS on the way into the row, which is also what
+     * keeps LOG_ID_HEADER out of the row it names.
+     */
+    responseHeaders: Record<string, string>;
   }): Promise<void> => {
-    const redacted = redactForStorage({
-      path: pathWithQuery,
-      requestBody: requestLogBody,
-      responseBody: outcome.responseBody,
-    });
-    // Extracted from the WHOLE redacted answer, before the storage
-    // truncation below. A Transaction Search page runs to tens of kilobytes
-    // and the stored copy stops mid-string, so JSON.parse of it fails and
-    // the ids in it are lost rather than partly kept (found in review).
     // Read once here because the focus stamp below reads the same order id.
-    const resourceRefs = extractResourceRefs({
-      path: pathWithQuery,
-      responseBody: redacted.responseBody,
-    });
-    const createdAt = nowIso();
-    // The copy the log stores, and the copy the health history classifies:
-    // the same string, so a call's counted class and the class a later read
-    // of its row gives can never disagree.
-    const storedResponseBody = truncate(
-      redacted.responseBody,
-      MAX_RESPONSE_BODY_STORED,
-    );
-    await addApiLog({
+    const { resourceRefs } = await recordApiCall({
       id: logId,
       method: req.method,
       path: pathWithQuery,
@@ -395,9 +383,8 @@ async function handle(req: Request): Promise<Response> {
       durationMs: outcome.durationMs,
       target: outcome.target ?? target,
       debugId: outcome.debugId,
-      // The caller's own idempotency key, stored in a column of its own so
-      // "which calls carried this id" is an indexed lookup rather than a
-      // LIKE over the stored header blob. Sent as-is or not at all: a
+      targetMs: outcome.targetMs,
+      // The caller's own idempotency key. Sent as-is or not at all: a
       // request with no header records none, never a placeholder, because a
       // placeholder is a value a later reader would match on (issue #283
       // item 14). Trimmed only, never truncated — an id cut short is a
@@ -411,34 +398,32 @@ async function handle(req: Request): Promise<Response> {
       // every proxied offline call and log PayPal Emulator's own calls as the
       // developer's.
       requestId: req.headers.get("paypal-request-id")?.trim() || undefined,
-      // The recording this call belongs to, resolved above. Spread rather
-      // than written as `undefined`, so a call recorded with no recording
-      // open stores NULL: the absence is the answer (#444).
+      // The recording this call belongs to, resolved above (#444).
       ...(sessionId ? { sessionId } : {}),
       ...(scenarioId ? { scenarioId } : {}),
       ...(origin ? { origin } : {}),
-      requestHeaders: redactedHeaders(req),
-      requestBody: truncate(redacted.requestBody, MAX_REQUEST_BODY_STORED),
-      responseBody: storedResponseBody,
-      resourceRefs,
-      createdAt,
-    }).catch(() => undefined);
-    // The health history counts what the developer's app did through the
-    // proxy (#353), so a call PayPal Emulator sent itself adds no sample, the same
-    // way its credential test never does (#1052). The row above is still
-    // written: the call happened and the log is where it is inspected.
-    if (!origin) {
-      await recordHealthSamples(
-        apiHealthSamples({
-          at: createdAt,
-          status: outcome.status,
-          responseBody: storedResponseBody,
-          ...(outcome.targetMs === undefined
-            ? {}
-            : { targetMs: outcome.targetMs }),
-        }),
-      );
-    }
+      // A cassette answer is a recording, not the target this exchange was
+      // meant for, so it carries no stamp and can never raise the hint.
+      ...(credentialKind && (outcome.target ?? target) !== "cassette"
+        ? { credentialKind }
+        : {}),
+      requestHeaders: recordedRequestHeaders((name) => req.headers.get(name)),
+      responseHeaders: outcome.responseHeaders,
+      requestBody: requestLogBody,
+      responseBody: outcome.responseBody,
+      // The developer's own client, recorded, never forwarded (#1243):
+      // neither header is in FORWARD_REQUEST_HEADERS, and the recorder keeps
+      // only the masked agent and the assertion's named claims, never the
+      // token. Not for a call PayPal Emulator sent itself: its fetch says
+      // `node`, which names no client of the developer's.
+      ...(origin
+        ? {}
+        : {
+            userAgentHeader: req.headers.get("user-agent") ?? undefined,
+            authAssertionHeader:
+              req.headers.get("paypal-auth-assertion") ?? undefined,
+          }),
+    });
 
     // An order PayPal Emulator watched pass through on its way back to the developer's
     // app is real, and Transaction Search will not report it for hours yet —
@@ -514,17 +499,7 @@ async function handle(req: Request): Promise<Response> {
       }
     }
 
-    eventBus.emit(REFRESH_UI);
-
-    // The typed half of the same nudge (#523): the generic frame above
-    // still drives the refresh; this one says WHAT moved — a call from the
-    // developer's app out through the proxy — so listeners can paint the
-    // transfer rather than re-reading to find it.
-    emitTransfer({
-      kind: "api-request",
-      direction: "outbound",
-      outcome: outcome.status >= 200 && outcome.status < 400 ? "ok" : "failed",
-    });
+    announceApiCall(outcome.status);
   };
 
   // Forward the request as-is (selected headers only, no hop-by-hop noise).
@@ -535,6 +510,12 @@ async function handle(req: Request): Promise<Response> {
     const value = req.headers.get(name);
     if (value) forwardHeaders[name] = value;
   }
+  // PayPal Emulator's own senders name themselves to the EMULATOR as well
+  // (#1268), so its verify-webhook-signature handler does not stamp a
+  // delivery verified by the developer's handler when the API Explorer or a
+  // workflow asked. Never toward the sandbox: PayPal is not told which part
+  // of PayPal Emulator sent a call (ORIGIN_HEADER, lib/proxy-headers.ts).
+  if (target === "emulator" && origin) forwardHeaders[ORIGIN_HEADER] = origin;
 
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
   const requestBytes = hasBody
@@ -547,16 +528,42 @@ async function handle(req: Request): Promise<Response> {
       name: "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
       message,
     });
-    await record({ status: 413, durationMs: 0, responseBody });
-    return new NextResponse(responseBody, {
+    const headers = {
+      "content-type": "application/json",
+      [LOG_ID_HEADER]: logId,
+    };
+    await record({
       status: 413,
-      headers: { "content-type": "application/json", [LOG_ID_HEADER]: logId },
+      durationMs: 0,
+      responseBody,
+      responseHeaders: headers,
     });
+    return new NextResponse(responseBody, { status: 413, headers });
   }
   requestLogBody = bodyForLog(
     new Uint8Array(requestBytes),
     req.headers.get("content-type"),
   );
+
+  // A verify-webhook-signature call, read once: the poll-mode branch below
+  // answers from it, and a sandbox answer stamps the delivery it names
+  // (#1268). The one place that needs the body as text for its own sake
+  // rather than for the log, so the one place that decodes whatever the
+  // type. Not JSON: null, and the real target rejects it.
+  let postback: VerifyPostback | null = null;
+  if (
+    req.method === "POST" &&
+    path === "v1/notifications/verify-webhook-signature"
+  ) {
+    try {
+      const parsed: unknown = JSON.parse(
+        new TextDecoder().decode(requestBytes),
+      );
+      postback = parsed === null ? null : readVerifyPostback(asObject(parsed));
+    } catch {
+      postback = null;
+    }
+  }
 
   // Poll-mode verification: PayPal never delivered a polled event, so PayPal
   // cannot verify it — but PayPal Emulator signed the forward, so PayPal Emulator can. When a
@@ -564,46 +571,39 @@ async function handle(req: Request): Promise<Response> {
   // answer it locally (real HMAC check — tampering still FAILs) instead of
   // forwarding a doomed request to PayPal. Every other verification passes
   // through untouched. The x-paypal-emulator-verified-by header makes this explicit.
-  if (
-    req.method === "POST" &&
-    path === "v1/notifications/verify-webhook-signature"
-  ) {
-    // The one branch that needs the body as text for its own sake rather than
-    // for the log, so it is the one branch that decodes whatever the type.
-    const requestText = new TextDecoder().decode(requestBytes);
-    let parsed: Record<string, unknown> | null = null;
-    try {
-      parsed = JSON.parse(requestText) as Record<string, unknown>;
-    } catch {
-      // not JSON — let the real target reject it
+  //
+  // PayPal Emulator answers this one, so it does the emulator's two extras
+  // too (#1268): a FAILURE names its reason in a header, and a call PayPal
+  // Emulator did not send itself stamps the delivery it names.
+  if (postback?.transmissionId.startsWith(POLL_TRANSMISSION_PREFIX)) {
+    const ok = verifyWebhookDelivery({
+      transmissionId: postback.transmissionId,
+      transmissionTime: postback.transmissionTime,
+      transmissionSig: postback.transmissionSig,
+      webhookEvent: postback.webhookEvent,
+    });
+    const reason = ok ? null : await explainVerificationFailure(postback);
+    if (!origin) {
+      await stampHandlerVerdict(postback, ok ? "verified" : "failed", reason);
     }
-    const transmissionId = String(parsed?.transmission_id ?? "");
-    if (parsed && transmissionId.startsWith(POLL_TRANSMISSION_PREFIX)) {
-      const ok = verifyWebhookDelivery({
-        transmissionId,
-        transmissionTime: String(parsed.transmission_time ?? ""),
-        transmissionSig: String(parsed.transmission_sig ?? ""),
-        webhookEvent: parsed.webhook_event,
-      });
-      const responseBody = JSON.stringify({
-        verification_status: ok ? "SUCCESS" : "FAILURE",
-      });
-      await record({
-        status: 200,
-        durationMs: 0,
-        responseBody,
-        // Verified by PayPal Emulator's signing contract, not by the mode's target
-        target: "emulator",
-      });
-      return new NextResponse(responseBody, {
-        status: 200,
-        headers: {
-          "content-type": "application/json",
-          "x-paypal-emulator-verified-by": "paypal-emulator-poll-signature",
-          [LOG_ID_HEADER]: logId,
-        },
-      });
-    }
+    const responseBody = JSON.stringify({
+      verification_status: ok ? "SUCCESS" : "FAILURE",
+    });
+    const headers = {
+      "content-type": "application/json",
+      "x-paypal-emulator-verified-by": "paypal-emulator-poll-signature",
+      ...(reason ? { [VERIFICATION_REASON_HEADER]: reason } : {}),
+      [LOG_ID_HEADER]: logId,
+    };
+    await record({
+      status: 200,
+      durationMs: 0,
+      responseBody,
+      // Verified by PayPal Emulator's signing contract, not by the mode's target
+      target: "emulator",
+      responseHeaders: headers,
+    });
+    return new NextResponse(responseBody, { status: 200, headers });
   }
 
   // ── Cassette: replay before the call, record after it ────────────────────
@@ -639,6 +639,10 @@ async function handle(req: Request): Promise<Response> {
         contentType,
       );
       const replayBody = bodyForLog(bytes, contentType);
+      const headers: Record<string, string> = { ...hit.headers };
+      setCassetteHeader(headers, "replay");
+      noteUnreadableCassettes(headers);
+      headers[LOG_ID_HEADER] = logId;
       await record({
         status: hit.status,
         durationMs: 0,
@@ -647,11 +651,8 @@ async function handle(req: Request): Promise<Response> {
         // Not the emulator: this answer came off a recording, and the
         // Requests page must say so.
         target: "cassette",
+        responseHeaders: headers,
       });
-      const headers: Record<string, string> = { ...hit.headers };
-      setCassetteHeader(headers, "replay");
-      noteUnreadableCassettes(headers);
-      headers[LOG_ID_HEADER] = logId;
       if (hit.status === 204 || bytes.byteLength === 0) {
         return new NextResponse(null, { status: hit.status, headers });
       }
@@ -665,18 +666,19 @@ async function handle(req: Request): Promise<Response> {
           key: cassetteKey,
         }),
       );
-      await record({
-        status: CASSETTE_MISS_STATUS,
-        durationMs: 0,
-        responseBody,
-        target: "cassette",
-      });
       const headers: Record<string, string> = {
         "content-type": "application/json",
         [LOG_ID_HEADER]: logId,
       };
       setCassetteHeader(headers, "miss");
       noteUnreadableCassettes(headers);
+      await record({
+        status: CASSETTE_MISS_STATUS,
+        durationMs: 0,
+        responseBody,
+        target: "cassette",
+        responseHeaders: headers,
+      });
       return new NextResponse(responseBody, {
         status: CASSETTE_MISS_STATUS,
         headers,
@@ -728,10 +730,14 @@ async function handle(req: Request): Promise<Response> {
         : err instanceof Error
           ? err.message
           : "Network error";
+    // The proxy's own answer, so none of PayPal's headers are on it: the
+    // row records exactly the header object the answer is built with.
+    const headers = { [LOG_ID_HEADER]: logId };
     await record({
       status: 0,
       durationMs: Date.now() - start,
       responseBody: message,
+      responseHeaders: headers,
     });
     return NextResponse.json(
       {
@@ -740,10 +746,28 @@ async function handle(req: Request): Promise<Response> {
           : "PAYPAL_EMULATOR_PROXY_ERROR",
         message,
       },
-      { status: 502, headers: { [LOG_ID_HEADER]: logId } },
+      { status: 502, headers },
     );
   }
   const durationMs = Date.now() - start;
+
+  // The developer's handler asked PayPal's sandbox about a delivery (#1268):
+  // its verdict is stamped on the delivery the call names, when one of that
+  // delivery's forwards carried the transmission id (recordHandlerVerification
+  // checks). Without a reason: PayPal gives none and holds the key material,
+  // so FAILURE cannot be explained here. Sandbox only, because offline the
+  // emulator built the answer and stamped it already, and a call PayPal
+  // Emulator sent itself is not the handler's.
+  if (postback && !origin && target === "sandbox" && res.status === 200) {
+    const status = verificationStatusOf(responseBuffer);
+    if (status) {
+      await stampHandlerVerdict(
+        postback,
+        status === "SUCCESS" ? "verified" : "failed",
+        null,
+      );
+    }
+  }
 
   const answerBytes = forCaller(
     new Uint8Array(responseBuffer),
@@ -753,14 +777,6 @@ async function handle(req: Request): Promise<Response> {
     answerBytes,
     res.headers.get("content-type"),
   );
-  await record({
-    status: res.status,
-    durationMs,
-    targetMs: durationMs,
-    responseBody: responseLogBody,
-    debugId: extractDebugId(responseLogBody, res),
-  });
-
   const responseHeaders: Record<string, string> = {};
   for (const name of PASSTHROUGH_RESPONSE_HEADERS) {
     const value = res.headers.get(name);
@@ -775,6 +791,12 @@ async function handle(req: Request): Promise<Response> {
 
   // Recording is only meaningful against a real account: what makes a cassette
   // worth having is that it holds PayPal's own answers, not the emulator's.
+  //
+  // Before `record()` rather than after it (#1220): the row stores the
+  // answer's headers, and the cassette outcome is one of them, so the row
+  // can only carry the final outcome once the cassette write has decided it.
+  // `durationMs` was measured above, so the clock still stops at the
+  // target's answer and the cassette write is no more in it than the log is.
   if (cassetteMode === "record" && target !== "emulator") {
     const outcome = await recordExchange({
       exchange,
@@ -802,6 +824,15 @@ async function handle(req: Request): Promise<Response> {
     });
     setCassetteHeader(responseHeaders, outcome);
   }
+
+  await record({
+    status: res.status,
+    durationMs,
+    targetMs: durationMs,
+    responseBody: responseLogBody,
+    debugId: debugIdFrom(res.headers.get("paypal-debug-id"), responseLogBody),
+    responseHeaders,
+  });
 
   if (res.status === 204 || answerBytes.byteLength === 0) {
     return new NextResponse(null, {

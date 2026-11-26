@@ -82,6 +82,44 @@ export type DeliveryOrigin = "tunnel" | "local" | "unknown";
  */
 export type ForwardTrigger = "delivery" | "retry";
 
+/**
+ * The most of a handler's answer body one forward attempt keeps (#1220).
+ * Enough for a stack trace's first frames, a JSON error object or the top of
+ * a framework's error page; small enough that a handler answering with a
+ * megabyte of HTML costs the store nothing. Here rather than in
+ * lib/forward.ts, which is server-only, because the drawer states the cap.
+ */
+export const HANDLER_RESPONSE_BODY_MAX_BYTES = 4096;
+
+/**
+ * What a handler body that is not text is stored as: its bytes are never
+ * kept. Client-safe beside the cap, so the drawer can tell this stand-in
+ * from a body it shows.
+ */
+export const NON_TEXT_BODY_PLACEHOLDER = "(non-text body, not stored)";
+
+/**
+ * What the developer's handler answered on one forward attempt, as stored
+ * (lib/forward.ts, readHandlerResponse). Present only when an HTTP status
+ * arrived: a transport error, a timeout before any status, and every attempt
+ * recorded before #1220 carry none.
+ *
+ *   body         the first HANDLER_RESPONSE_BODY_MAX_BYTES of the body,
+ *                credentials masked by lib/redact.ts. "" for an empty body,
+ *                a placeholder for a body that is not text.
+ *   truncated    true when the body shown is not the whole answer: it ran
+ *                past the cap, or stopped arriving before it ended.
+ *   contentType  the answer's content-type, when it sent one.
+ *   headers      the allow-listed answer headers (HANDLER_RESPONSE_HEADERS
+ *                in lib/forward.ts), lowercased, values masked and capped.
+ */
+export interface ForwardAttemptResponse {
+  body: string;
+  truncated: boolean;
+  contentType?: string;
+  headers: Record<string, string>;
+}
+
 /** Why the policy refused to relay a delivery. */
 export type ForwardBlockReason =
   | "signature-failed"
@@ -314,6 +352,86 @@ export function decideFaultForward(
     blockReason,
     overridden: false,
   };
+}
+
+// ─── The developer's handler verifying a delivery (#1268) ────────────────────
+
+/**
+ * What PayPal Emulator saw the developer's HANDLER do about a delivery's
+ * signature. Independent of `EventVerification`, which is PayPal Emulator's
+ * own verdict on the delivery: this one is the handler's.
+ *
+ *   verified       the handler's verify-webhook-signature call about this
+ *                  delivery answered SUCCESS.
+ *   failed         it answered FAILURE.
+ *   self-verified  the handler fetched the signing certificate while a
+ *                  forward of this delivery was in flight, and then accepted
+ *                  it: PayPal's self-verification method. PayPal Emulator
+ *                  cannot see the check itself, only the fetch, and a handler
+ *                  caches the certificate, so only the delivery that caused
+ *                  the fetch can carry this.
+ *
+ * NULL in the store, and null on a read, when nothing was seen.
+ */
+export type HandlerVerificationState = "verified" | "failed" | "self-verified";
+
+/**
+ * Why a verify-webhook-signature call answered FAILURE, worked out from the
+ * delivery PayPal Emulator signed (lib/emulator/verification-diagnosis.ts).
+ * PayPal's own answer gives no reason, and the wire body stays exactly as
+ * PayPal's: the reason travels in the `x-paypal-emulator-verification-reason`
+ * response header and in PayPal Emulator's own UI.
+ */
+export type VerificationFailureReason =
+  | "unknown-event"
+  | "unknown-transmission-id"
+  | "fault-case"
+  | "cert-scheme-mismatch"
+  | "transmission-time-mismatch"
+  | "webhook-id-mismatch"
+  | "body-modified"
+  | "signature-mismatch";
+
+/** One sentence per reason: what is wrong and what to send instead. */
+export const VERIFICATION_FAILURE_TEXT: Record<
+  VerificationFailureReason,
+  string
+> = {
+  "unknown-event":
+    "webhook_event.id is not an event PayPal Emulator delivered. Post back the body of a delivery you received.",
+  "unknown-transmission-id":
+    "transmission_id is not one this delivery was sent with. Use the PAYPAL-TRANSMISSION-ID header from the delivery.",
+  "fault-case":
+    "This delivery is a Test Lab fault case built to fail verification, so FAILURE is the correct answer.",
+  "cert-scheme-mismatch":
+    "cert_url or auth_algo is not what this delivery was sent with. Use the PAYPAL-CERT-URL and PAYPAL-AUTH-ALGO headers from the delivery.",
+  "transmission-time-mismatch":
+    "transmission_time is not the one this delivery was signed with. Use the PAYPAL-TRANSMISSION-TIME header from the delivery.",
+  "webhook-id-mismatch":
+    "webhook_id is not the endpoint id this delivery was signed for. Use the x-paypal-emulator-webhook-id header from the delivery.",
+  "body-modified":
+    "webhook_event is not the body you received, byte for byte. Post it back exactly as received: parsing and re-serializing it can change it.",
+  "signature-mismatch":
+    "Every other field matches the delivery, so transmission_sig is not the signature it was sent with. Use the PAYPAL-TRANSMISSION-SIG header from the delivery.",
+};
+
+/** True for the reason codes, and for nothing else a header or column can hold. */
+export function isVerificationFailureReason(
+  value: string,
+): value is VerificationFailureReason {
+  return Object.hasOwn(VERIFICATION_FAILURE_TEXT, value);
+}
+
+/**
+ * The handler's verdict on one delivery, as stored. `at` is when PayPal
+ * Emulator saw it: the postback, or for `self-verified` the certificate
+ * fetch. `reason` is set only on a `failed` the emulator could explain; a
+ * sandbox FAILURE carries none, because PayPal gives none.
+ */
+export interface HandlerVerification {
+  state: HandlerVerificationState;
+  at: string;
+  reason: VerificationFailureReason | null;
 }
 
 // ─── Processing outcome (#876) ───────────────────────────────────────────────

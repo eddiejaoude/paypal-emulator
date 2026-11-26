@@ -24,11 +24,22 @@ import {
   type ResourceRef,
 } from "@/lib/request-correlation";
 import { scenarioById, scenarioOperationFor } from "@/lib/sandbox-scenarios";
-import { RECORDED_ORIGIN_LABELS } from "@/lib/proxy-headers";
+import {
+  RECORDED_ORIGIN_LABELS,
+  VERIFICATION_REASON_HEADER,
+} from "@/lib/proxy-headers";
+import {
+  isVerificationFailureReason,
+  VERIFICATION_FAILURE_TEXT,
+} from "@/lib/webhook-policy";
+import type { AuthAssertionClaims } from "@/lib/redact";
 import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
-import { ERROR_INBOX_HREF } from "@/lib/error-groups";
+import {
+  CONNECTION_TEST_LOG_ID_PREFIX,
+  ERROR_INBOX_HREF,
+} from "@/lib/error-groups";
 import {
   explainPayPalError,
   linksSandboxStatus,
@@ -41,6 +52,7 @@ import {
   ErrorExplanationCard,
   SandboxStatusLink,
 } from "@/components/dashboard/error-explanation-card";
+import { CheckPayPalStatusButton } from "@/components/dashboard/check-paypal-status";
 import { methodStyle } from "@/components/dashboard/request-styles";
 import { EnvironmentChip } from "@/components/ui/environment-chip";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
@@ -52,6 +64,7 @@ import {
 import { replayRecordedRequest } from "@/app/actions/requests";
 import { useTimeout } from "@/lib/use-timeout";
 import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
+import { prettyJson } from "@/lib/pretty-json";
 import { IconChevron } from "@/components/ui/icons";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -86,10 +99,10 @@ const GeneratedCode = dynamic(
 /**
  * The origin the recorded paths hang off. `window` is absent during the
  * server render pass, so the dev-port fallback is what a server render would
- * produce — but nothing calls this then: the only caller is `curlFor`, in the
- * expanded detail panel, and no row is expanded until a click sets
- * `expandedId`. So the fallback never reaches the user, and never differs
- * between the server render and hydration.
+ * produce — but it never reaches the user. The callers build clipboard text
+ * and downloads, never markup: a row a `?log=` link expands is rendered on
+ * the server, but its copy buttons only read their text when clicked, after
+ * hydration, when this answers with the real origin.
  */
 function proxyOrigin(): string {
   return typeof window !== "undefined"
@@ -113,6 +126,15 @@ function curlFor(log: ApiLogEntry): string {
   });
 }
 
+/**
+ * The absolute link to one recorded call: `?log=<id>`, which narrows the
+ * list to that call and opens it. Absolute because it is for pasting into
+ * another tab, a chat or an issue.
+ */
+function logLink(log: ApiLogEntry): string {
+  return `${proxyOrigin()}${apiLogFilterHref({ log: log.id })}`;
+}
+
 /** Save `text` as a file, the way the diagnostic bundle does (#84). */
 function download(fileName: string, text: string, type: string): void {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -131,14 +153,6 @@ function download(fileName: string, text: string, type: string): void {
 /** `freshIds` at rest: one shared empty Set, so clearing it never re-renders. */
 const NO_FRESH: ReadonlySet<string> = new Set();
 
-function pretty(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
-}
-
 /**
  * Plain-language explanation of a failed request, rendered under the
  * response body: what the error means, the likely cause, and the fix —
@@ -151,6 +165,7 @@ function ErrorExplainer({ log }: { log: ApiLogEntry }) {
   const explanations = explainPayPalError(log.status, log.responseBody, {
     path: log.path,
     target: log.target,
+    credentialKind: log.credentialKind,
   });
   if (explanations.length === 0) return null;
 
@@ -165,9 +180,10 @@ function ErrorExplainer({ log }: { log: ApiLogEntry }) {
         ))}
       </div>
       {linksSandboxStatus(log.target, log.status) && (
-        <p className="mt-2">
+        <div className="mt-2">
           <SandboxStatusLink />
-        </p>
+          <CheckPayPalStatusButton />
+        </div>
       )}
     </section>
   );
@@ -182,11 +198,119 @@ function Body({ title, text }: { title: string; text: string }) {
         <CopyButton text={text} label="Copy" />
       </div>
       <JsonBlock
-        text={pretty(text)}
+        text={prettyJson(text)}
         label={title}
         className="max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
       />
     </section>
+  );
+}
+
+/**
+ * The answer's headers the row recorded (#1220), in the request headers'
+ * style. Two absences read differently: `{}` is an answer that carried none
+ * of the recorded headers, and no field at all is a row written without
+ * them, either before PayPal Emulator kept them or by its own credential
+ * check, which reads PayPal's answer through its HTTP client rather than
+ * the proxy.
+ */
+function ResponseHeaders({ log }: { log: ApiLogEntry }) {
+  const text = log.responseHeaders
+    ? Object.entries(log.responseHeaders)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join("\n") || "(none of the recorded headers were sent)"
+    : log.id.startsWith(CONNECTION_TEST_LOG_ID_PREFIX)
+      ? "Not recorded: PayPal Emulator's own credential checks do not store response headers."
+      : "Not recorded: this call was logged before PayPal Emulator stored response headers.";
+  return (
+    <section>
+      <SectionLabel as="p" className="mb-1.5">
+        Response headers
+      </SectionLabel>
+      <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
+        {text}
+      </pre>
+    </section>
+  );
+}
+
+/**
+ * Why a verify-webhook-signature call answered FAILURE (#1268), from the
+ * reason header the row recorded: the header is listed with the others
+ * above, and this says what it means. Nothing for any other row, or for a
+ * code this build does not know.
+ */
+function VerificationReason({ log }: { log: ApiLogEntry }) {
+  const code = log.responseHeaders?.[VERIFICATION_REASON_HEADER] ?? "";
+  if (!isVerificationFailureReason(code)) return null;
+  return (
+    <p className="text-xs text-zinc-300" data-testid="verification-reason">
+      <span className="font-medium text-red-300">Why FAILURE:</span>{" "}
+      {VERIFICATION_FAILURE_TEXT[code]}
+    </p>
+  );
+}
+
+/** Where the proxy's forwarded-header list, and what it drops, is explained. */
+const FORWARDED_HEADERS_DOCS = "/docs/api-proxy#forwarded-headers";
+
+/**
+ * The sentence a recorded `PayPal-Auth-Assertion` reads as (#1243): the
+ * merchant it named, who issued it, and whether it was signed. Only the
+ * claims the recorder kept are here; the token never left the proxy.
+ */
+function authAssertionSentence(claims: AuthAssertionClaims): string {
+  if (claims.unreadable) {
+    return "Sent with a PayPal-Auth-Assertion that is not a readable JWT. The proxy does not forward this header.";
+  }
+  const merchant = claims.payer_id
+    ? `for payer_id ${claims.payer_id}`
+    : claims.email
+      ? `for email ${claims.email}`
+      : "for no merchant";
+  const issuer = claims.iss ? `, issued by ${claims.iss}` : "";
+  const signature = claims.signed
+    ? claims.alg
+      ? ` (signed, ${claims.alg})`
+      : " (signed)"
+    : " (unsigned)";
+  return (
+    `Sent with PayPal-Auth-Assertion ${merchant}${issuer}${signature}. ` +
+    "The proxy does not forward this header, so the call was answered as " +
+    "the account that owns the access token, not as that merchant."
+  );
+}
+
+/**
+ * Which client sent the call, and which merchant it meant to act for
+ * (#1243). Each line only when the row recorded it: a call PayPal Emulator
+ * sent itself, a call that carried neither header and a row recorded before
+ * the columns existed all show nothing here.
+ */
+function CallerLines({ log }: { log: ApiLogEntry }) {
+  return (
+    <>
+      {log.userAgent && (
+        <p className="text-zinc-400">
+          User-Agent:{" "}
+          <span className="font-mono break-all text-zinc-300">
+            {log.userAgent}
+          </span>
+        </p>
+      )}
+      {log.authAssertion && (
+        <p className="break-words text-zinc-400">
+          {authAssertionSentence(log.authAssertion)}{" "}
+          <ButtonLink
+            href={FORWARDED_HEADERS_DOCS}
+            variant="link"
+            className="text-blue-400 hover:text-blue-300"
+          >
+            See which headers are forwarded
+          </ButtonLink>
+        </p>
+      )}
+    </>
   );
 }
 
@@ -290,6 +414,7 @@ function Correlation({
             card do not count it.
           </p>
         )}
+        <CallerLines log={log} />
         {refs.length === 0 ? (
           <p className="text-zinc-400">
             No order, authorization, capture, refund, subscription or reported
@@ -510,7 +635,7 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
       {answer &&
         (answer.body ? (
           <JsonBlock
-            text={pretty(answer.body)}
+            text={prettyJson(answer.body)}
             label="Replay response body"
             className="mt-2 max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
           />
@@ -631,10 +756,19 @@ export function RequestsClient({
   filter: ApiLogFilter;
   page: number;
   pageSize: number;
-  /** Matches in the whole table while filtered; rows on screen otherwise. */
+  /** Matching calls in the whole table, or every recorded call unfiltered. */
   total: number;
 }) {
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  // A `?log=` link names one call: open it, so the response the link was
+  // shared for is on screen. Seeded once; the page keys this component on
+  // `filter.log` so following another `?log=` link seeds afresh (#187's
+  // props-seeded state). A click never writes `?log=` back: the parameter
+  // narrows the list to one call, so a refresh would hide the rest.
+  const [expandedId, setExpandedId] = useState<string | null>(() =>
+    filter.log !== undefined && logs.some((l) => l.id === filter.log)
+      ? filter.log
+      : null,
+  );
   const [replayingId, setReplayingId] = useState<string | null>(null);
   const [addingId, setAddingId] = useState<string | null>(null);
   const [codeId, setCodeId] = useState<string | null>(null);
@@ -677,8 +811,8 @@ export function RequestsClient({
     scheduleFade(() => setFreshIds(NO_FRESH), ARRIVAL_FEEDBACK_MS);
   }, [logs, scheduleFade]);
 
-  // Which "nothing here" a filtered list is showing. A `?page=` past the end
-  // is a fault in the REQUEST and must not read as "these filters matched
+  // Which "nothing here" the list is showing. A `?page=` past the end is a
+  // fault in the REQUEST and must not read as "these filters matched
   // nothing", which is a claim about the data (the same distinction the
   // Payments table draws).
   const filtered = hasApiLogFilter(filter);
@@ -692,6 +826,12 @@ export function RequestsClient({
   // So has a Health count alone: the count outlives the rows, and the way
   // back is the Health page.
   const healthOnly = idOnly && filter.health !== undefined;
+  // What a `?page=` past the end had to choose from. Unfiltered there is no
+  // filter to have matched anything, so the count is the whole log's.
+  const calls = total === 1 ? "call" : "calls";
+  const outOfRangeCount = !filtered
+    ? `PayPal Emulator has ${total} recorded ${calls}`
+    : `${groupOnly ? "this group has" : healthOnly ? "this window has" : idOnly ? "this id matched" : "these filters matched"} ${total} ${calls}`;
 
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -758,7 +898,7 @@ export function RequestsClient({
               (pageOutOfRange ? (
                 <EmptyRow
                   colSpan={8}
-                  message={`Page ${page} doesn't exist: ${groupOnly ? "this group has" : healthOnly ? "this window has" : idOnly ? "this id matched" : "these filters matched"} ${total} ${total === 1 ? "call" : "calls"} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
+                  message={`Page ${page} doesn't exist: ${outOfRangeCount} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
                   hint={
                     <ButtonLink
                       href={filterHref}
@@ -997,6 +1137,11 @@ export function RequestsClient({
                                     text={curlFor(log)}
                                     label="Copy as curl"
                                   />
+                                  <CopyButton
+                                    text={logLink(log)}
+                                    label="Copy link"
+                                    ariaLabel={`Copy link to call ${log.id}`}
+                                  />
                                   <Button
                                     onClick={() =>
                                       setCodeId((prev) =>
@@ -1066,6 +1211,7 @@ export function RequestsClient({
                                   .join("\n") || "(none)"}
                               </pre>
                             </section>
+                            <ResponseHeaders log={log} />
                             {codeId === log.id && (
                               <section id={`request-code-${log.id}`}>
                                 <SectionLabel as="p" className="mb-1.5">
@@ -1095,6 +1241,7 @@ export function RequestsClient({
                               <ReplayEditor log={log} />
                             )}
                             <Body title="Request body" text={log.requestBody} />
+                            <VerificationReason log={log} />
                             <Body
                               title="Response body"
                               text={log.responseBody}
@@ -1116,24 +1263,19 @@ export function RequestsClient({
           </tbody>
         </table>
       </div>
-      {filtered ? (
-        <Pagination
-          page={page}
-          pageSize={pageSize}
-          total={total}
-          basePath={REQUESTS_PATH}
-          label="recorded calls"
-          hint="click a row for headers, bodies and what it is correlated with"
-          extraParams={apiLogFilterParams(filter)}
-        />
-      ) : (
-        <div className="border-t border-zinc-800 px-5 py-3">
-          <p className="text-xs text-zinc-400">
-            {logs.length} recorded requests (newest 100 shown, last 500 kept) ·
-            click a row for headers and bodies
-          </p>
-        </div>
-      )}
+      <Pagination
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        basePath={REQUESTS_PATH}
+        label="recorded calls"
+        hint={
+          filtered
+            ? "click a row for headers, bodies and what it is correlated with"
+            : "newest first, the newest 500 are kept, click a row for headers and bodies"
+        }
+        extraParams={apiLogFilterParams(filter)}
+      />
     </div>
   );
 }
