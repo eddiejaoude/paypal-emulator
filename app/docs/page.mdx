@@ -6,7 +6,7 @@ A local developer dashboard for your PayPal integration. Run it alongside your a
 
 > **Beta.** PayPal Emulator is in beta. Features may change between releases.
 
-> **Runs on your machine.** PayPal Emulator's **API target** is either its **local emulator** or **PayPal's sandbox**. On the emulator no normal operation reaches PayPal at all; on the sandbox your API calls go to PayPal's sandbox (simulated money, never real). Two things reach out whichever target is set, and each is something you ask for: saving a sandbox app verifies it with PayPal first, and tunnel mode routes webhook traffic through Cloudflare. Poll mode calls PayPal on an interval and runs only on the sandbox target. There is no live mode: PayPal Emulator never targets production. The database is a local SQLite file in every mode. Per-target detail: [modes](/docs/modes).
+> **Runs on your machine.** PayPal Emulator's **API target** is either its **local emulator** or **PayPal's sandbox**. On the emulator no normal operation reaches PayPal at all; on the sandbox your API calls go to PayPal's sandbox (simulated money, never real). Two things reach out whichever target is set, and each is something you ask for: saving a sandbox app verifies it with PayPal first, and tunnel mode routes webhook traffic through Cloudflare. **Check PayPal status**, the button beside a failure that may be PayPal's, sends one GET to paypal-status.com per press, with no credentials and no API data. Poll mode calls PayPal on an interval and runs only on the sandbox target. There is no live mode: PayPal Emulator never targets production. The database is a local SQLite file in every mode. Per-target detail: [modes](/docs/modes).
 
 ## Zero-setup quick start
 
