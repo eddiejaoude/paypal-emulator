@@ -116,6 +116,7 @@ has four groups:
   phones and simulators, and the examples: the
   [Next.js checkout](http://localhost:2999/docs/examples/nextjs-checkout)
   (`npm run demo` starts it beside PayPal Emulator),
+  [Next.js subscriptions](http://localhost:2999/docs/examples/nextjs-subscriptions),
   [PayPal's v6 web SDK sample](http://localhost:2999/docs/examples/paypal-v6-sample),
   a [Next.js login](http://localhost:2999/docs/examples/nextjs-login) app with
   Better Auth, and

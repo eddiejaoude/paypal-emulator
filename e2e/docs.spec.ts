@@ -42,6 +42,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/mcp", "MCP server"],
   ["/docs/control-api", "Control API"],
   ["/docs/examples/nextjs-checkout", "Next.js checkout example"],
+  ["/docs/examples/nextjs-subscriptions", "Next.js subscriptions example"],
   ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample, offline"],
   ["/docs/examples/nextjs-login", "Next.js login example"],
   ["/docs/examples/supabase-login", "Supabase Auth with PayPal Sandbox"],
@@ -552,9 +553,10 @@ test.describe("Docs", () => {
     await expect(voidRow).toContainText("credentialed Orders v2 runs for #691");
   });
 
-  // The example is in the nav's Guides group and is linked from the index,
-  // so neither route into it depends on the reader knowing the URL.
-  test("the Guides group and the index both reach the example", async ({
+  // The checkout and subscriptions examples are in the nav's Guides group and
+  // linked from the index, so neither route into either one depends on the
+  // reader knowing the URL.
+  test("the Guides group and the index both reach the checkout and subscriptions examples", async ({
     page,
   }) => {
     await page.goto("/docs");
@@ -574,6 +576,28 @@ test.describe("Docs", () => {
       .getByRole("link", { name: "Next.js checkout" })
       .click();
     await waitForSoftNavigation(page, /\/docs\/examples\/nextjs-checkout$/);
+
+    await nav
+      .getByRole("list", { name: "Guides" })
+      .getByRole("link", { name: "Next.js subscriptions" })
+      .click();
+    await waitForSoftNavigation(
+      page,
+      /\/docs\/examples\/nextjs-subscriptions$/,
+    );
+    await expect(
+      page.getByRole("cell", { name: "PAYMENT.SALE.COMPLETED", exact: true }),
+    ).toBeVisible();
+
+    await page.goto("/docs");
+    await page
+      .locator("article")
+      .getByRole("link", { name: "Next.js subscriptions" })
+      .click();
+    await waitForSoftNavigation(
+      page,
+      /\/docs\/examples\/nextjs-subscriptions$/,
+    );
   });
 });
 

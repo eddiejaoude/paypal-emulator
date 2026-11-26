@@ -39,6 +39,7 @@ import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
 const ROOT = resolve(__dirname, "../..");
 const CHECKOUT = "examples/nextjs-checkout";
 const LOGIN = "examples/nextjs-login";
+const SUBSCRIPTIONS = "examples/nextjs-subscriptions";
 const BASE = "origin/main";
 
 /** The examples whose suite the plan runs for `paths`. */
@@ -75,8 +76,23 @@ describe("example-gate e2e triggers: which paths select which example", () => {
     expect(selected(["lib/emulator/login.ts"])).not.toContain(CHECKOUT);
   });
 
+  it("a change inside the subscriptions example runs its suite and no other", () => {
+    // Its suite drives a stub too, so the emulator's subscriptions handler
+    // is not a trigger.
+    expect(
+      selected(["examples/nextjs-subscriptions/src/app/actions.ts"]),
+    ).toEqual([SUBSCRIPTIONS]);
+    expect(selected(["lib/emulator/handlers/subscriptions.ts"])).not.toContain(
+      SUBSCRIPTIONS,
+    );
+  });
+
   it("a change to the gate script runs every example's suite", () => {
-    expect(selected(["scripts/example-gate.mjs"])).toEqual([CHECKOUT, LOGIN]);
+    expect(selected(["scripts/example-gate.mjs"])).toEqual([
+      CHECKOUT,
+      LOGIN,
+      SUBSCRIPTIONS,
+    ]);
   });
 
   it("one path per example runs both, in list order", () => {
@@ -110,10 +126,10 @@ describe("example-gate e2e triggers: which paths select which example", () => {
     ).toEqual([]);
   });
 
-  it("a branch with no changes skips both, saying so", () => {
+  it("a branch with no changes skips every suite, saying so", () => {
     const plan = planE2e({ base: BASE, paths: [] });
 
-    expect(plan.map((p) => p.run)).toEqual([false, false]);
+    expect(plan.map((p) => p.run)).toEqual([false, false, false]);
     expect(plan[0]?.reason).toContain("SKIPPED: none of the 0 files");
   });
 });
@@ -166,6 +182,7 @@ describe("example-gate e2e reasons: a skipped suite says why", () => {
     expect(plan.map((p) => [p.dir, p.run])).toEqual([
       [CHECKOUT, true],
       [LOGIN, true],
+      [SUBSCRIPTIONS, true],
     ]);
     expect(plan[0]?.reason).toBe(
       "runs: no base ref was given, so every example's suite runs.",
@@ -312,7 +329,7 @@ describe("example-gate list: every example is checked, or the gate refuses", () 
   });
 
   it("refuses a listed example whose directory is gone", () => {
-    const problems = exampleListProblems([CHECKOUT]);
+    const problems = exampleListProblems([CHECKOUT, SUBSCRIPTIONS]);
 
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain(`lists ${LOGIN}, which has no package.json`);

@@ -31,6 +31,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
       ["/docs/guides/vs-code", "VS Code recipe"],
       ["/docs/mobile", "Phones, simulators and CI"],
       ["/docs/examples/nextjs-checkout", "Next.js checkout"],
+      ["/docs/examples/nextjs-subscriptions", "Next.js subscriptions"],
       ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample"],
       ["/docs/examples/nextjs-login", "Next.js login"],
       ["/docs/examples/supabase-login", "Supabase login (Sandbox)"],

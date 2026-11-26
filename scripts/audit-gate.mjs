@@ -36,13 +36,13 @@
  *
  * PayPal Emulator at the repository root is audited, and so is every example
  * app in EXAMPLES (scripts/example-gate.mjs, the one list of them), each from
- * its own lockfile (AUDITED_PACKAGES): examples/nextjs-checkout and
- * examples/nextjs-login (#983) today. Each example has its own package.json
- * and package-lock.json and is what a developer following its README
- * installs. The checkout demo once sat on a next release with a critical
- * advisory after PayPal Emulator had moved off it, because nothing audited
- * it (#833). Every line and step-summary section names the package it is
- * about.
+ * its own lockfile (AUDITED_PACKAGES): examples/nextjs-checkout,
+ * examples/nextjs-login (#983) and examples/nextjs-subscriptions (#1227)
+ * today. Each example has its own package.json and package-lock.json and is
+ * what a developer following its README installs. The checkout demo once sat
+ * on a next release with a critical advisory after PayPal Emulator had moved
+ * off it, because nothing audited it (#833). Every line and step-summary
+ * section names the package it is about.
  *
  * npm audit reads package-lock.json, never node_modules (measured with npm
  * 11.19.1: a directory with a lockfile and no node_modules audits normally,

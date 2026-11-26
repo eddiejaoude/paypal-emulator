@@ -108,3 +108,7 @@ Every subscription has a page of its own at `/dashboard/subscriptions/<id>`: ope
 Pointed at PayPal's sandbox, the page never calls PayPal to draw itself. The Resource JSON tab and the Transactions section show the newest answer the recording proxy stored for `GET /v1/billing/subscriptions/{id}` and `GET …/transactions` on this id, with the time it was recorded, or say that none is recorded and which call records one.
 
 > Want the whole arc in one click: activation, renewals, failure, suspension, recovery? Run the **"A subscriber's first quarter"** [scenario](/docs/scenarios).
+
+## A runnable app
+
+The [Next.js subscriptions example](/docs/examples/nextjs-subscriptions) is a separate app that does all of this from the outside: it subscribes to the catalog's `pro-monthly` plan, returns on `subscription_id`, verifies every delivery, finds renewals through `billing_agreement_id` and refunds through `sale_id`, and collects the outstanding balance after **Fail payment**. Its webhook handler is the one to read before writing your own.

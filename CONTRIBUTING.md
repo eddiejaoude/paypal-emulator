@@ -129,23 +129,25 @@ standing example under
 `playwright-report/results.json` for the report to read.
 
 **The example apps.** Each package under `examples/` is its own npm project,
-and its workflow (`nextjs-checkout.yml`, `nextjs-login.yml`) is off with the
-rest of Actions, so the gate runs what those workflows would, through
-`scripts/example-gate.mjs`. Step 10 runs `format:check`, `lint`, `typecheck`
-and `test:unit -- --allowOnly=false` in every example on every push: about ten
-seconds for both, plus one `npm ci` in an example the first time, or when its
-`package.json` or `package-lock.json` changes. Every check of every example
-runs even after one fails, so the step lists everything there is to fix.
+and its workflow (`nextjs-checkout.yml`, `nextjs-login.yml`,
+`nextjs-subscriptions.yml`) is off with the rest of Actions, so the gate runs
+what those workflows would, through `scripts/example-gate.mjs`. Step 10 runs
+`format:check`, `lint`, `typecheck` and `test:unit -- --allowOnly=false` in
+every example on every push: about ten seconds for all three, plus one
+`npm ci` in an example the first time, or when its `package.json` or
+`package-lock.json` changes. Every check of every example runs even after
+one fails, so the step lists everything there is to fix.
 Step 13 runs an example's Playwright suite (`test:e2e -- --forbid-only`) only
 when `origin/main...HEAD`, everything your branch changes since it left `main`,
 touches one of that example's triggers, because the suites build and start
 real servers and take minutes:
 
-| Example                    | Its e2e suite runs when the branch changes                                                                                                                                                                                                                                                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `examples/nextjs-checkout` | `examples/nextjs-checkout/` (its suite drives a stub, not the emulator)                                                                                                                                                                                                                                                                     |
-| `examples/nextjs-login`    | `examples/nextjs-login/`, `lib/emulator/`, `app/connect/`, `app/actions/login.ts`, `components/login/`, `lib/redact.ts`, `app/api/paypal/`, `proxy.ts`, and the checks those call to turn a sign-in away: `app/actions/result.ts`, `lib/request-origin.ts`, `lib/env.ts` (its suite signs in against the emulator built from your checkout) |
-| every example              | `scripts/example-gate.mjs`, the file that decides                                                                                                                                                                                                                                                                                           |
+| Example                         | Its e2e suite runs when the branch changes                                                                                                                                                                                                                                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `examples/nextjs-checkout`      | `examples/nextjs-checkout/` (its suite drives a stub, not the emulator)                                                                                                                                                                                                                                                                     |
+| `examples/nextjs-login`         | `examples/nextjs-login/`, `lib/emulator/`, `app/connect/`, `app/actions/login.ts`, `components/login/`, `lib/redact.ts`, `app/api/paypal/`, `proxy.ts`, and the checks those call to turn a sign-in away: `app/actions/result.ts`, `lib/request-origin.ts`, `lib/env.ts` (its suite signs in against the emulator built from your checkout) |
+| `examples/nextjs-subscriptions` | `examples/nextjs-subscriptions/` (its suite drives a stub, not the emulator)                                                                                                                                                                                                                                                                |
+| every example                   | `scripts/example-gate.mjs`, the file that decides                                                                                                                                                                                                                                                                                           |
 
 The list is the files whose job is the flow and the checks they call to
 refuse it, not everything they import. A change further down the import
@@ -509,7 +511,7 @@ paypal-emulator/
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── connect/                 # Log in with PayPal consent page: offline's stand-in for paypal.com/connect
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 34 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 35 pages
 │   ├── paypal-emulator-throw/            # Throws on render, to prove the boundary; see PAYPAL_EMULATOR_E2E
 │   ├── paypal-emulator-csp-probe/        # Renders a stored payload unescaped, to prove the CSP refuses it; see PAYPAL_EMULATOR_E2E
 │   └── dashboard/
@@ -607,7 +609,8 @@ paypal-emulator/
 │   └── support/                 # Shared helpers: temp data dirs, indexed reads
 ├── examples/
 │   ├── nextjs-checkout/         # Independent storefront demo (npm run demo)
-│   └── nextjs-login/            # Independent Log in with PayPal demo, with Better Auth
+│   ├── nextjs-login/            # Independent Log in with PayPal demo, with Better Auth
+│   └── nextjs-subscriptions/    # Independent subscriptions demo: renewals, a failed payment and cancellation from webhooks
 ├── e2e/
 │   ├── support/                 # The port map, the coverage fixture, the loopback fakes
 │   └── visual.spec.ts-snapshots/ # The committed macOS and Linux baselines
@@ -1288,8 +1291,11 @@ git ls-files -z --cached --others --exclude-standard -- ':(exclude,glob)**/.env*
       -v "$OUT":/out "mcr.microsoft.com/playwright:v$PW" bash -c '
     mkdir /work && tar -C /work -xf - && cd /work &&
     ! find . \( -name ".env*" -o -name ".paypal-emulator*" -o -name "*.key" -o -name node_modules -o \
-      \( -name .npmrc ! -path ./.npmrc ! -path ./examples/nextjs-checkout/.npmrc \) \) -print | grep . &&
-    ! grep -lE "_auth|_password" .npmrc examples/nextjs-checkout/.npmrc &&
+      \( -name .npmrc ! -path ./.npmrc ! -path ./examples/nextjs-checkout/.npmrc \
+        ! -path ./examples/nextjs-login/.npmrc \
+        ! -path ./examples/nextjs-subscriptions/.npmrc \) \) -print | grep . &&
+    ! grep -lE "_auth|_password" .npmrc examples/nextjs-checkout/.npmrc \
+      examples/nextjs-login/.npmrc examples/nextjs-subscriptions/.npmrc &&
     { command -v lsof >/dev/null ||
       { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends lsof; }; } &&
     git init -q && git add -A &&
@@ -1313,16 +1319,16 @@ others, and why the container gets a copy rather than the working tree itself.
   the paths somebody had thought of. Measured on this tree: 767 paths and
   10.9 MB, against 2933 paths and 639 MB for the exclude-list `tar` it
   replaced, and 65899 paths and 4510 MB for the directory as it sits on disk.
-  One `**/.env*` pathspec drops the two tracked `.env.example` files, which
+  One `**/.env*` pathspec drops the four tracked `.env.example` files, which
   nothing in the capture reads: the glob form matches at every depth, while the
   plain `.env*` form is root-anchored and matches the root file only, so it
-  would have left the example app's copy behind. One case this shape does not
+  would have left the example apps' copies behind. One case this shape does not
   cover: a submodule is a single gitlink path to `git ls-files`
   while `tar` recurses into the directory, so a tree with submodules needs a
   second thought here. There is no `.gitmodules` today.
 - **What the gate proves, in its own terms**: that nothing in the copy is named
-  `.env*`, `.paypal-emulator*` or `*.key`, that no `.npmrc` is in it other than the two
-  tracked ones, that neither of those two carries a credential key, and that
+  `.env*`, `.paypal-emulator*` or `*.key`, that no `.npmrc` is in it other than the four
+  tracked ones, that none of those four carries a credential key, and that
   no directory in it is called `node_modules`. That is the
   `! find ... | grep .` line and the `! grep -lE` line after it, and they run
   inside the chain before the install and exit 1 printing every offender,
@@ -1333,13 +1339,16 @@ others, and why the container gets a copy rather than the working tree itself.
   `*.key` in this tree. `.npmrc` and `*.key` are named in the gate for the
   same reason: a stray `.npmrc` carrying an `_authToken` would be copied AND
   then read by the `npm ci` inside the copy, which is what makes it worth a
-  clause rather than a footnote. No `*.key` exists in this tree today. Two
-  `.npmrc` files are tracked since #898, `./.npmrc` and
-  `./examples/nextjs-checkout/.npmrc`, and each sets only `engine-strict=true`
-  (#836). The name test exempts those two exact paths with `! -path` rather
-  than dropping the clause, because without the exemption it refused every
-  run on a clean `main` (#1040) and without the clause the untracked `.npmrc`
-  it exists for would travel. The two exempt files are checked by content
+  clause rather than a footnote. No `*.key` exists in this tree today. Four
+  `.npmrc` files are tracked, `./.npmrc` and
+  `./examples/nextjs-checkout/.npmrc` since #898,
+  `./examples/nextjs-login/.npmrc` since #983 and
+  `./examples/nextjs-subscriptions/.npmrc` since #1227, and each sets only
+  `engine-strict=true` (#836). The name test exempts those four exact paths
+  with `! -path` rather than dropping the clause, because without the
+  exemption it refused every run on a clean `main` (#1040) and without the
+  clause the untracked `.npmrc` it exists for would travel. The four exempt
+  files are checked by content
   instead, for `_auth` (which `_authToken` contains) and `_password`, because
   they are exactly where a project-scoped `npm login` or
   `npm config set ... --location=project` writes. The rest of that uncovered
@@ -1349,13 +1358,17 @@ others, and why the container gets a copy rather than the working tree itself.
   `!.env.example` negated back), `.paypal-emulator/`, `.paypal-emulator-e2e/` and `node_modules`,
   and each of those has already bitten: this tree has a second application
   under `examples/nextjs-checkout` with its own `.env.local` holding a live
-  `PAYPAL_CLIENT_SECRET` on any machine that has run the demo, `.paypal-emulator/` is
+  `PAYPAL_CLIENT_SECRET` on any machine that has run the demo (and two more,
+  `examples/nextjs-login` and `examples/nextjs-subscriptions`, each with an
+  `.env.local` of its own), `.paypal-emulator/` is
   where the wizard stores sandbox profiles, and `next build` loads `.env.local`
   at build time, so a `NEXT_PUBLIC_*` value in one maintainer's file would be
   inlined into the bundle that renders everyone's baselines. Seeded and
   measured, because a gate that cannot fire is a comment: removing the pathspec
   makes it print `./.env.example` and `./examples/nextjs-checkout/.env.example`
-  and stop the run with the output directory left empty.
+  and stop the run with the output directory left empty. That was measured
+  before `examples/nextjs-login` and `examples/nextjs-subscriptions` existed;
+  their `.env.example` files match the same `-name ".env*"` test at any depth.
 - **A throwaway repository is created in the copy.** The clean-tree reporter
   runs `git status` on every run and throws when there is no repository
   (`e2e/support/clean-tree-reporter.ts`), and a linked worktree's `.git` is a
