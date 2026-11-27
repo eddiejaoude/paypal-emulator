@@ -39,7 +39,7 @@ export const GATED_METRICS = ["lines", "branches"];
  * route or a route group, the brackets of a dynamic segment. Monocart then
  * runs the whole path through `decodeURI()` before this hook sees it
  * (`normalizePathDir`, node_modules/monocart-coverage-reports/lib/utils/
- * source-path.js:35), and `decodeURI` decodes `%5B %5D %28 %29` but leaves the
+ * source-path.js:37), and `decodeURI` decodes `%5B %5D %28 %29` but leaves the
  * RFC 2396 reserved set — `; / ? : @ & = + $ , #` — encoded. `@` is the only
  * one of those App Router uses, which is why `[...path]` and `(...)approve`
  * arrive decoded and `@modal` alone arrives as `%40modal`: not because the
@@ -328,7 +328,7 @@ export const branchesPct = (files, predicate = () => true) => {
 // source and merges two halves' copies of a branch only when their mapped
 // start AND end offsets are identical (`mergeV8Data`, node_modules/
 // monocart-coverage-reports/lib/converter/converter.js, the same in 2.13.2 and
-// 3.0.0). The unit half is Vitest's transform and the e2e half is a minified
+// 3.2.1). The unit half is Vitest's transform and the e2e half is a minified
 // Turbopack build, and they rarely agree: `if (guard) return guard;` in
 // app/actions/approval.ts mapped to 1886-1910 from one and 1886-1914 from the
 // other, and the minifier also rewrites `if (x) return a; return b` into a
