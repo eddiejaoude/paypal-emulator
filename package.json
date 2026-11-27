@@ -86,7 +86,7 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.11",
-    "vitest-monocart-coverage": "5.0.0",
+    "vitest-monocart-coverage": "4.0.2",
     "yaml": "^2.9.0"
   },
   "overrides": {
