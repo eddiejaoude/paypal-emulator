@@ -204,7 +204,7 @@ export const serverDumpProblems = (servers, dirOf, io = disk) => {
  *              monocart's add() refuses an empty list, so it is told apart
  *              here rather than read as a loss.
  *   refused    add() answered nothing for a non-empty list. Unreachable with
- *              the installed monocart 3.0.0: add() answers nothing only when
+ *              the installed monocart 3.2.1: add() answers nothing only when
  *              `checkCoverageData` rejects its input (lib/index.js:94,
  *              lib/utils/util.js:137), which for an array means empty, and
  *              the fixture sends an empty list to `no-script` instead.
