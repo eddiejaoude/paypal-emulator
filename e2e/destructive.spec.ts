@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { authed, MOCK } from "./support/api";
-import { expectNoSeriousA11yViolations } from "./support/axe";
+import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { focusByTab } from "./support/focus";
 import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
@@ -243,6 +243,14 @@ test.describe("Forward target that is configured but down", () => {
         "xpath=ancestor::div[contains(@class,'items-start')][1]",
       ),
     ).toHaveCSS("opacity", "1");
+    // The axe-core workaround the drawer audits in e2e/a11y.spec.ts and
+    // e2e/webhook-verify.spec.ts already use (#669): once the payload <pre>
+    // runs past the fold inside the scrolling drawer body, color-contrast
+    // throws instead of checking it. This audit started throwing at 1280 by
+    // 720 when tailwind-merge 3.7.1 began keeping JsonBlock's
+    // `leading-relaxed` beside the caller's `text-xs`, which made the payload
+    // taller (#1359).
+    await fitToViewport(page, dialog);
     await expectNoSeriousA11yViolations(
       page,
       "/dashboard/webhooks with the no-answer delivery's drawer open",
