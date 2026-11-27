@@ -364,6 +364,39 @@ test.describe("Landing page diagram under reduced motion", () => {
 });
 
 /**
+ * React Flow 13 follows the visitor's system color scheme: its stylesheet
+ * sets `color-scheme: light dark` and paints the canvas with `light-dark()`,
+ * whose light side is transparent. The page around the diagram is dark in
+ * CSS whatever the scheme, so a light-scheme visitor must still get the dark
+ * canvas, and only `forceColorMode="dark"` in
+ * components/landing/flow-diagram-inner.tsx guarantees it. The scheme is
+ * pinned here rather than inherited from the project, so the case holds
+ * whatever the project default becomes. rgb(20, 20, 20) is React Flow's dark
+ * `--xy-background-color-default`, #141414.
+ */
+test.describe("Landing page diagram under a light system color scheme", () => {
+  test.use({ colorScheme: "light" });
+
+  test("the canvas stays dark", async ({ page }) => {
+    await page.goto("/");
+    expect(
+      await page.evaluate(
+        () => window.matchMedia("(prefers-color-scheme: light)").matches,
+      ),
+    ).toBe(true);
+
+    const flow = page.locator(".react-flow");
+    await expect(flow.getByText("Your app")).toBeVisible();
+    await expect(flow).toContainClass("dark");
+    await expect(flow).toHaveCSS("color-scheme", "dark");
+    await expect(flow.locator(".react-flow__background")).toHaveCSS(
+      "background-color",
+      "rgb(20, 20, 20)",
+    );
+  });
+});
+
+/**
  * Issue #2. The stats strip used to read "100% local — data stays on your
  * machine", which is only true of offline mode: sandbox sends API data to
  * PayPal, the tunnel routes webhook traffic through Cloudflare, and
