@@ -184,7 +184,6 @@ function routeNodes(mode: Mode): Set<string> {
 export function buildNodes(mode: Mode): LandingNode[] {
   const onRoute = routeNodes(mode);
   const nodes: LandingNode[] = [
-    // Parents must precede children in the array.
     {
       id: "paypalEmulator",
       type: "paypalEmulator",
@@ -613,9 +612,18 @@ export default function FlowDiagramInner() {
             edges={edges}
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
-            colorMode="dark"
+            // React Flow 13 follows the visitor's system color scheme unless
+            // told otherwise, and nothing above this canvas carries `.dark` or
+            // `data-theme`, so a light-scheme visitor would get the light
+            // palette on this dark page. `colorMode="dark"` forced it in 12.
+            forceColorMode="dark"
             fitView
-            fitViewOptions={{ padding: 0.06 }}
+            // React Flow 13 reads a bare number as pixels. 12 read 0.06 as
+            // 0.06 / (2 * 1.06) of the canvas on each side, which is 2.83%
+            // (the 13.0.0 release notes give the same conversion, 0.1 ≈ 4.5%
+            // and 1 ≈ 25%, under xyflow/xyflow#5927:
+            // https://reactflow.dev/whats-new/2026-11-16).
+            fitViewOptions={{ padding: "2.83%" }}
             nodesDraggable={false}
             nodesConnectable={false}
             nodesFocusable={false}
