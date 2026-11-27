@@ -150,13 +150,27 @@ describe("ApproveButtons names the choice and announces its result", () => {
     approveOrderAction.mockResolvedValueOnce({ success: true, returnUrl });
     renderButtons("order");
     const approve = screen.getByRole("button", { name: "Approve payment" });
-    await userEvent.click(approve);
+    // Every element that takes focus from the press on, in order.
+    const focused: EventTarget[] = [];
+    const record = (event: FocusEvent) => {
+      if (event.target) focused.push(event.target);
+    };
+    document.addEventListener("focusin", record);
+    try {
+      await userEvent.click(approve);
+      await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(returnUrl));
+    } finally {
+      document.removeEventListener("focusin", record);
+    }
 
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(returnUrl));
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByRole("heading")).toBeNull();
-    // Focus stays where the press left it; nothing script-moved it.
-    expect(document.activeElement).toBe(approve);
+    // Nothing script-moved focus: the press put it on the button and nothing
+    // took it after that. Whether it is still on the button is jsdom's call,
+    // not the component's: since 31.0.0 jsdom moves focus off the button the
+    // pending approval disables, at its next rendering update, as Chromium
+    // does, and whether one falls inside that window is timing.
+    expect(focused).toEqual([approve]);
   });
 
   it("boundary overlay: under an h2 card title the result heading is an h3", async () => {
