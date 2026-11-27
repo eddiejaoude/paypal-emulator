@@ -620,7 +620,9 @@ export default function FlowDiagramInner() {
             fitView
             // React Flow 13 reads a bare number as pixels. 12 read 0.06 as
             // 0.06 / (2 * 1.06) of the canvas on each side, which is 2.83%
-            // (the migration guide's table: 0.1 ≈ 4.5%, 1 ≈ 25%).
+            // (the 13.0.0 release notes give the same conversion, 0.1 ≈ 4.5%
+            // and 1 ≈ 25%, under xyflow/xyflow#5927:
+            // https://reactflow.dev/whats-new/2026-11-16).
             fitViewOptions={{ padding: "2.83%" }}
             nodesDraggable={false}
             nodesConnectable={false}
