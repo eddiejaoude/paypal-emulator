@@ -7,12 +7,22 @@
  * disables only itself, though, so a keyboard user can Tab on while the
  * switch runs, and a settle that takes focus from there pulls them back.
  *
- * jsdom keeps focus on a control that becomes disabled, as Firefox and
- * Safari did until whatwg/html#8392, so the first case is also the one that
- * fails if the button is not passed as its own to `settledFocusIsFree`.
+ * jsdom moves focus off a control that becomes disabled since 31.0.0, at its
+ * next rendering update, the way Chromium does, so the first case waits for
+ * that step and lands from `body`. Firefox and Safari kept focus on the
+ * disabled control until whatwg/html#8392, and a settle that comes before
+ * that rendering update finds focus there too: the boundary case settles
+ * inside that window, and it is the one that fails if the button is not
+ * passed as its own to `settledFocusIsFree`.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SyncResult } from "@/app/actions/sync";
 import { LeaveSnapshotButton } from "@/components/layout/leave-snapshot-button";
@@ -50,6 +60,25 @@ describe("leave snapshot focus at settle (#577)", () => {
   it("lands on the main landmark when nobody has moved focus", async () => {
     strip();
     const pending = await leave();
+    await waitFor(() => expect(document.activeElement).toBe(document.body));
+
+    pending.resolve({ success: true });
+
+    const main = screen.getByRole("main");
+    await waitFor(() => expect(document.activeElement).toBe(main));
+  });
+
+  it("boundary, the switch settles before focus leaves the disabled button: lands on the main landmark", async () => {
+    strip();
+    const pending = Promise.withResolvers<SyncResult>();
+    actions.switchToSandbox.mockReturnValueOnce(pending.promise);
+    const button = screen.getByRole("button", { name: LEAVE_SNAPSHOT_ACTION });
+    button.focus();
+    // fireEvent dispatches synchronously, so nothing here yields to the
+    // rendering update where jsdom moves focus off the button it disables.
+    fireEvent.click(button);
+    expect(button).toHaveProperty("disabled", true);
+    expect(document.activeElement).toBe(button);
 
     pending.resolve({ success: true });
 

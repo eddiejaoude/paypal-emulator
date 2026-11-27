@@ -10,10 +10,10 @@
  * (`settledFocusIsFree` in use-server-action.ts): only when the disable is
  * what dropped it, never from wherever the developer Tabbed to meanwhile.
  *
- * jsdom keeps focus on a control that becomes disabled, as Firefox and
- * Safari did until whatwg/html#8392, so `press` drops focus to the body once
- * the button is disabled, standing in for Chromium, the engine the #921
- * keyboard pass measured.
+ * jsdom moves focus off a control that becomes disabled since 31.0.0, at its
+ * next rendering update, the way Chromium does, the engine the #921 keyboard
+ * pass measured. So `press` waits for focus to reach the body before it hands
+ * the action back, and a settle that restored nothing would leave it there.
  */
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
@@ -96,13 +96,7 @@ async function press<T>(button: HTMLElement, action: Mock) {
   button.focus();
   await userEvent.setup().keyboard("{Enter}");
   await waitFor(() => expect(button).toHaveProperty("disabled", true));
-  // jsdom's blur() ignores a disabled element, so focus drops to the body
-  // the way removal drops it: through a stand-in that leaves the document.
-  const standIn = document.createElement("input");
-  document.body.append(standIn);
-  standIn.focus();
-  standIn.remove();
-  expect(document.activeElement).toBe(document.body);
+  await waitFor(() => expect(document.activeElement).toBe(document.body));
   return pending;
 }
 

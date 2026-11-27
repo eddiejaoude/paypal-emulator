@@ -1222,6 +1222,11 @@ pill: nothing else on the page moved, where a host build that rendered
 differently from a container build would have shown outside that box. The
 first recipe run with the memory for `next build` should use
 `--update-snapshots=all` and `cmp` its output against the committed file.
+Both Linux files also predate `@playwright/test` 1.65.1: neither has been
+rendered in the `v1.65.1` image (Chromium 159) that the recipe now pulls, so
+that first run measures the move from Chromium 156 as well as the build, and a
+difference needs a `v1.64.1` render with `.next` built in the container to say
+which of the two caused it (#1376).
 Before #1361, five fresh containers from the recipe wrote or matched the
 landing file, one of those with no `--update-snapshots` at all and the last
 two under the #379 timezone pins, one of which had the container clock on

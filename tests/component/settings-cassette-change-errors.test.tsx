@@ -113,32 +113,38 @@ const status = () => screen.getByRole("status");
 const cassettesLabel = () => screen.getByText("Cassettes");
 
 /**
- * The step a browser takes and jsdom does not: focus leaves a control at the
- * moment it becomes disabled. #430 IS that step, measured in Chromium at
- * /dashboard/settings?tab=testing, so a test that skipped it would sit on the
- * focus jsdom never moved and pass against the bug.
+ * Every element focus left during the current #430 case, newest last: the
+ * capture-phase `focusout` record `disableTakesFocus` reads.
+ */
+const focusLeft: EventTarget[] = [];
+function recordFocusLeaving(event: FocusEvent) {
+  if (event.target) focusLeft.push(event.target);
+}
+
+/**
+ * The step a browser takes once a focused control becomes disabled: focus
+ * leaves it for `body`. #430 IS that step, measured in Chromium at
+ * /dashboard/settings?tab=testing, so a test that did not wait for it would
+ * find focus still on the control at the settle and pass against the bug.
  *
- * The attribute is lifted for the length of the `blur()` because that call is
- * a no-op on a control jsdom already considers disabled
- * (`isFocusableAreaElement` in jsdom's focusing helpers), whereas a browser
- * has moved focus to `body` by then. React's own value for `disabled` is
- * untouched, so the settling render still turns it off the way it would.
+ * jsdom takes the step itself since 31.0.0, at its next rendering update
+ * rather than at the disable ("Focus now moves asynchronously to the
+ * document's viewport"), so this waits for it instead of modelling it. jsdom
+ * 30 kept focus on a disabled control, and this helper used to lift the
+ * attribute to `blur()` the control by hand. The moment between the disable
+ * and the move is no longer observable from here, so the precondition that
+ * the developer's control held focus until the disable took it is read from
+ * `focusLeft` instead: the last element focus left has to be that control.
  *
- * It models Chromium, which is the browser the issue was measured in, and
- * Chromium alone: Firefox and Safari leave focus on a control that becomes
- * disabled, which is the `active !== control` arm of the component's guard.
- * So these cases cover the restore's decisions and not the browser step they
- * assume. The step itself is asserted where a real browser executes it, in
+ * These cases cover the restore's decisions and not the browser step they
+ * wait for. The step itself is asserted where a real browser executes it, in
  * `e2e/cassette.spec.ts` (the strict switch, Delete, and the mode group's
  * ArrowDown).
  */
 async function disableTakesFocus(control: HTMLElement) {
   await waitFor(() => expect(control.matches(":disabled")).toBe(true));
-  expect(document.activeElement).toBe(control);
-  control.removeAttribute("disabled");
-  control.blur();
-  control.setAttribute("disabled", "");
-  expect(document.activeElement).toBe(document.body);
+  await waitFor(() => expect(document.activeElement).toBe(document.body));
+  expect(focusLeft.at(-1)).toBe(control);
 }
 
 const MODE_FAILED =
@@ -322,6 +328,15 @@ describe("the cassette panel's one message region", () => {
 });
 
 describe("the cassette panel's focus once an action settles (#430)", () => {
+  beforeEach(() => {
+    focusLeft.length = 0;
+    document.addEventListener("focusout", recordFocusLeaving, true);
+  });
+
+  afterEach(() => {
+    document.removeEventListener("focusout", recordFocusLeaving, true);
+  });
+
   it("hands the mode radio the developer picked its place back", async () => {
     const change = Promise.withResolvers<CassetteModeResult>();
     updateCassetteMode.mockReturnValueOnce(change.promise);
