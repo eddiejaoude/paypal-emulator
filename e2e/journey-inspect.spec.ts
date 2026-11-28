@@ -245,12 +245,28 @@ test.describe("Inspecting a journey from a recorded id", () => {
         name: `Subscription ${subscriptionId}`,
       }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("button", {
-        name: /^POST subscriptions, POST \/v1\/billing\/subscriptions, via PayPal Emulator/,
-      }),
-    ).toBeVisible();
-    await expect(page.getByRole("button", delivery)).toBeVisible();
+    /* In order, not only present: the one place the proxy's createdAt and
+       the emulator's receivedAt meet unfrozen. The emulator stamps the
+       create's delivery while the call is still in flight, before the proxy
+       records the call, so a start taken from whichever stamp is earlier
+       would draw the delivery above the call that caused it. */
+    const trace = page
+      .getByRole("list", { name: "Recorded journey events", exact: true })
+      .getByRole("button");
+    await expect(trace).toHaveCount(3);
+    expect(
+      await trace.evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute("aria-label") ?? ""),
+      ),
+    ).toEqual([
+      expect.stringMatching(
+        /^POST subscriptions, POST \/v1\/billing\/subscriptions, via PayPal Emulator/,
+      ),
+      expect.stringMatching(
+        /^Webhook received and verified, BILLING\.SUBSCRIPTION\.CREATED, /,
+      ),
+      expect.stringMatching(delivery.name),
+    ]);
 
     await page.goto(`/dashboard/journeys/${encodeURIComponent(eventId)}`);
     await expect(

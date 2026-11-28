@@ -1101,6 +1101,9 @@ describe("the deliveries that named an inspected root (#1393)", () => {
     const journey = buildJourney(evidence);
     expect(journey.root?.kind).toBe("subscription");
     expect(journey.steps).toEqual([]);
+    // Both deliveries came after the call, so the call's createdAt (the
+    // record() clock's first tick) stays the start.
+    expect(journey.startedAt).toBe("2026-09-16T09:00:01.000Z");
     expect(journey.events.map((event) => event.id)).toEqual([
       `log-${SUBSCRIPTION_ID}`,
       "WH-SUB-ACTIVATED",
@@ -1207,6 +1210,33 @@ describe("the deliveries that named an inspected root (#1393)", () => {
     expect(journey.events.map((event) => event.id)).toEqual([
       "WH-EARLY",
       `log-${SUBSCRIPTION_ID}`,
+    ]);
+  });
+
+  it("keeps the call's start for a delivery that arrived while the call was in flight", async () => {
+    // The call is recorded at 09:00:01.000 after 120 ms (record()), so it
+    // went out at 09:00:00.880. A delivery it caused is stamped inside that
+    // window, before the call's createdAt: it must not start the story, or
+    // the effect is drawn above its cause.
+    await recordNaming(
+      SUBSCRIPTION_ID,
+      "subscription",
+      "/v1/billing/subscriptions",
+    );
+    await deliver({
+      id: "WH-IN-FLIGHT",
+      type: "BILLING.SUBSCRIPTION.CREATED",
+      resourceType: "subscription",
+      resourceId: SUBSCRIPTION_ID,
+      receivedAt: "2026-09-16T09:00:00.950Z",
+    });
+
+    const journey = await journeyForResource(SUBSCRIPTION_ID);
+    if (!journey) throw new Error("no journey");
+    expect(journey.startedAt).toBe("2026-09-16T09:00:01.000Z");
+    expect(journey.events.map((event) => event.id)).toEqual([
+      `log-${SUBSCRIPTION_ID}`,
+      "WH-IN-FLIGHT",
     ]);
   });
 
