@@ -23,8 +23,8 @@
  * is resolved, before the read or the write that uses it. A guard that only
  * fires on `createClient` reports the damage; this one prevents it.
  *
- * Wired in as a `resolve.alias` in vitest.config.ts and, since #304, in
- * vitest.contract.config.ts (anchored to the exact
+ * Wired in as a `resolve.alias` in vitest.config.mts and, since #304, in
+ * vitest.contract.config.mts (anchored to the exact
  * specifier, so this file's own relative import of the real module is not
  * redirected into itself). Every importer in the app uses the `@/lib/…` form,
  * so there is no path around it.

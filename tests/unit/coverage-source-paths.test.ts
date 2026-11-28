@@ -53,7 +53,7 @@ import {
   parseLcov,
   unresolvedSources,
 } from "../../scripts/coverage-common.mjs";
-import defaultConfig from "@/vitest.config";
+import defaultConfig from "@/vitest.config.mjs";
 import { isRecord } from "@/lib/type-guards";
 
 /** The App Router path shapes Turbopack percent-encodes, one per convention. */
@@ -205,7 +205,7 @@ describe("isMeasuredEntry", () => {
 });
 
 /**
- * The unit report's filters (vitest.config.ts), run through monocart over the
+ * The unit report's filters (vitest.config.mts), run through monocart over the
  * two kinds of entry the unit suite hands it: a product module with a usable
  * map, and a JSON module as Vite 8.4 transforms it, whose map has empty
  * `mappings`. Each map has the module's own path as its one source, the way

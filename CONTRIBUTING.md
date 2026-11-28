@@ -327,7 +327,7 @@ the gate answers a missing base by skipping the patch half.
 make the hand-run list above a trap: a partial `npx vitest run <file>` rewrote
 that directory with a report of just the file you ran, and the gate then
 printed a plausible percentage computed from the wrong population with nothing
-to say it did. Coverage is opt-in now: `vitest.config.ts` enables the provider
+to say it did. Coverage is opt-in now: `vitest.config.mts` enables the provider
 only under `COVERAGE=1`, which the `test:unit` script sets, exactly as
 `test:e2e:coverage` does, so a scoped `npx vitest run <file>` measures
 nothing, writes nothing, and says on the way out which floor it did not
@@ -1448,7 +1448,7 @@ API instead of against our reading of the docs.
 |          |                                                                                                                                                 |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Lives in | `tests/contract/**/*.contract.ts`                                                                                                               |
-| Runner   | Vitest, its own config (`vitest.contract.config.ts`)                                                                                            |
+| Runner   | Vitest, its own config (`vitest.contract.config.mts`)                                                                                           |
 | Runs     | on demand locally, and (once GitHub Actions is enabled for this repository) the manual **PayPal sandbox contract** Action (`workflow_dispatch`) |
 | Needs    | a throwaway sandbox app (skips safely without one)                                                                                              |
 
@@ -1526,7 +1526,7 @@ and reporting green.
 
 `contract-report.txt` is written in the repo root by every run, green or red
 (`tests/contract/support/report.ts`, registered as a reporter in
-`vitest.contract.config.ts`). It holds the date, the commit, the executed and
+`vitest.contract.config.mts`). It holds the date, the commit, the executed and
 skipped scenario counts per file, the drift results, and the failures. It is
 gitignored, and the manual Action uploads it with `if: always()`, because the
 evidence that a comparison **passed** is the thing a release wants and the one

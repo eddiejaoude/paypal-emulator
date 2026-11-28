@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 /**
  * The opt-in PayPal sandbox contract suite — `npm run test:contract`.
  *
- * Its own config file, not a third project in vitest.config.ts, for three
+ * Its own config file, not a third project in vitest.config.mts, for three
  * reasons:
  *
  *   • `npm run test:unit` and the pre-commit hook run `COVERAGE=1 vitest run`,
@@ -53,7 +53,7 @@ export default defineConfig({
     // never run.
     reporters: [
       "verbose",
-      resolve(__dirname, "tests/contract/support/report.ts"),
+      resolve(import.meta.dirname, "tests/contract/support/report.ts"),
     ],
     // One worker, one file at a time: Vitest's top-level pool options.
     fileParallelism: false,
@@ -74,7 +74,7 @@ export default defineConfig({
   },
   resolve: {
     // An array, not the object form, and the guard entries are the ones from
-    // vitest.config.ts: they are anchored regexes, because a broad
+    // vitest.config.mts: they are anchored regexes, because a broad
     // package-prefix match would send each guard's own import of the real
     // implementation back into the guard. Keep the two lists identical;
     // tests/unit/contract-suite-isolation.test.ts fails when they drift, and
@@ -85,22 +85,28 @@ export default defineConfig({
       // file, checked against the temp data dir the test file asked for.
       {
         find: /^@libsql\/client(?:\/(?:node|sqlite3))?$/,
-        replacement: resolve(__dirname, "tests/stubs/libsql-guard.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "tests/stubs/libsql-guard.ts",
+        ),
       },
       // And the resolution of the data directory itself, which is the half
       // the open-side guard cannot see: a `state.json` read opens no
       // database.
       {
         find: /^@\/lib\/env-flags$/,
-        replacement: resolve(__dirname, "tests/stubs/env-flags-guard.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "tests/stubs/env-flags-guard.ts",
+        ),
       },
       // server-only throws outside a React Server context; the emulator
       // surface is PayPal Emulator's own route, loaded here in plain Node.
       {
         find: "server-only",
-        replacement: resolve(__dirname, "tests/stubs/server-only.ts"),
+        replacement: resolve(import.meta.dirname, "tests/stubs/server-only.ts"),
       },
-      { find: "@", replacement: resolve(__dirname) },
+      { find: "@", replacement: resolve(import.meta.dirname) },
     ],
   },
 });

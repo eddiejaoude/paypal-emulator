@@ -44,7 +44,7 @@ async function coverageEnabledWith(value: string | undefined) {
   // means re-evaluating the config after each stub. A static import is
   // evaluated once, before any stub can be in place.
   vi.resetModules();
-  const { default: config } = await import("@/vitest.config");
+  const { default: config } = await import("@/vitest.config.mjs");
   const coverage = config.test?.coverage;
   // A config that stopped declaring coverage options would make every
   // assertion below vacuously true.

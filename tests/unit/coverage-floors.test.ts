@@ -2,7 +2,7 @@
  * `scripts/coverage-gate.mjs` derives one project floor row per measured source
  * dir per METRIC, so `coverage-floors.json` must hold a `lines` and a
  * `branches` floor for `total` and for every dir in `SOURCE_DIRS`, plus
- * `unit`, which `vitest.config.ts` reads for the fast pre-commit run, and
+ * `unit`, which `vitest.config.mts` reads for the fast pre-commit run, and
  * `e2e`, which `scripts/coverage-e2e.mjs` reads for the e2e half alone. Both
  * are lines-only on purpose (see below).
  *
@@ -109,7 +109,7 @@ describe("coverage-floors.json", () => {
   });
 
   it("leaves `unit` on lines alone", () => {
-    // Not a preference: `vitest.config.ts`'s `onEnd` reads `unit.lines` and
+    // Not a preference: `vitest.config.mts`'s `onEnd` reads `unit.lines` and
     // nothing else, so any other key here would be a floor nobody enforces,
     // which is worse than no floor. The policy reason for not adding a unit
     // branch gate (a second way for the pre-commit inner loop to refuse a

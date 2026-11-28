@@ -187,7 +187,7 @@ let projectFailed = false;
 
 // The passing half of the range is three states, not one (#427, #428): `ok`,
 // `no headroom` and `bump the floor`, decided and worded in
-// scripts/coverage-common.mjs so the unit floor in vitest.config.ts names the
+// scripts/coverage-common.mjs so the unit floor in vitest.config.mts names the
 // same states in the same words (#442). `pass` is the only input to
 // `projectFailed`, and it is handed to the state rather than recomputed, so
 // the note can never disagree with the tick or the exit code.

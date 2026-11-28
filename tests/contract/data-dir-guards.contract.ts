@@ -10,7 +10,7 @@
  * safe by convention (`tempDataDir("contract", …)` in
  * paypal-sandbox.contract.ts) and nothing enforced it.
  *
- * Wiring in `vitest.contract.config.ts` is not evidence the guards are live:
+ * Wiring in `vitest.contract.config.mts` is not evidence the guards are live:
  * an alias can be present and inert. So each of the three is provoked here,
  * one case per row of #304's table, and each asserts the refusal names the
  * path, the reason, the test and the file, because a guard that only throws

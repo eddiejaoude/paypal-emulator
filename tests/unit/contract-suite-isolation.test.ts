@@ -14,8 +14,12 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { matchesGlob } from "node:path";
-import defaultConfig from "@/vitest.config";
-import contractConfig from "@/vitest.contract.config";
+// The configs are vitest.config.mts and vitest.contract.config.mts, imported
+// with a `.mjs` specifier: TypeScript resolves `.mjs` to the `.mts` source,
+// an extensionless specifier does not resolve, and Vite maps it the same way.
+// coverage-run-scope.test.ts and coverage-source-paths.test.ts do the same.
+import defaultConfig from "@/vitest.config.mjs";
+import contractConfig from "@/vitest.contract.config.mjs";
 
 /** Every file under a directory, as a repo-relative posix path. */
 function filesUnder(directory: string): string[] {
@@ -95,7 +99,7 @@ describe("the contract suite", () => {
         scripts: Record<string, string>;
       }
     ).scripts;
-    expect(scripts["test:contract"]).toContain("vitest.contract.config.ts");
+    expect(scripts["test:contract"]).toContain("vitest.contract.config.mts");
     for (const name of ["test", "test:unit", "pretest", "test:ui"]) {
       expect(scripts[name] ?? "").not.toContain("contract");
     }
@@ -136,11 +140,11 @@ describe("the contract runner's isolation", () => {
   // runner without the #285 and #286 guards, which is what it was until #304.
   // tests/contract/data-dir-guards.contract.ts proves they are live; this
   // holds the two lists together, because a fourth guard added to
-  // vitest.config.ts and forgotten here would be a hole nothing else reports
+  // vitest.config.mts and forgotten here would be a hole nothing else reports
   // until the next credentialed run.
   it("resolves every specifier the offline projects do, to the same stub", () => {
     // The whole list, not the entries whose filename happens to end
-    // `-guard.ts`: a fourth guard added to vitest.config.ts under any other
+    // `-guard.ts`: a fourth guard added to vitest.config.mts under any other
     // name would otherwise pass this comparison, and the hole it opened would
     // wait for the next credentialed run (found in review of #305). The two
     // configs' alias lists are identical today, so the strong assertion is

@@ -272,7 +272,7 @@ type ConsoleLog = Parameters<NonNullable<Reporter["onUserConsoleLog"]>>[0];
  * The reporter itself: collect what the run says, write the file when it
  * ends.
  *
- * Registered in vitest.contract.config.ts beside the verbose reporter, which
+ * Registered in vitest.contract.config.mts beside the verbose reporter, which
  * keeps the terminal exactly as it was. Reporters run in the main process, so
  * this is also the one place in the suite where reading `git` and writing to
  * the repository root is not a data-directory violation: the worker guards
