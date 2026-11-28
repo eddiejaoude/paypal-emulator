@@ -1084,8 +1084,9 @@ async function assemble(input: {
      Absent, assemble reads them itself, which is what the recording build
      does (buildJourneyFor has no refs in hand). */
   refs?: Record<string, ResourceRef[]>;
-  /* The deliveries, when the caller already read them because no recorded
-     call names the ids the read below would ask for. */
+  /* The deliveries, when the caller already read them: with no focus order
+     (an id only a delivery named, or a root that is not a checkout) the
+     read below asks for no id at all. */
   deliveries?: readonly ReceivedEvent[];
 }): Promise<JourneyEvidence> {
   const { session, logs: inWindow, resolvedRoots, root } = input;
