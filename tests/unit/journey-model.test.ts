@@ -650,6 +650,149 @@ describe("a recording whose create call is not in the window", () => {
   });
 });
 
+describe("an inspected order no recorded call names (#1370)", () => {
+  /**
+   * An order only a delivery named, inspected from that delivery: no call,
+   * the payment record PayPal Emulator holds, and one verified capture denial
+   * the handler answered 500 to.
+   */
+  function inspectedFromDelivery(
+    order?: JourneyEvidence["order"],
+  ): JourneyEvidence {
+    const base = evidenceFor({
+      focusOrderId: ORDER_ID,
+      deliveries: [
+        delivery({
+          id: "WH-DENIED",
+          type: "PAYMENT.CAPTURE.DENIED",
+          resourceId: "CAP-DENIED",
+          relatedOrderId: ORDER_ID,
+          rawBody: JSON.stringify({
+            event_type: "PAYMENT.CAPTURE.DENIED",
+            resource: {
+              id: "CAP-DENIED",
+              status: "DECLINED",
+              supplementary_data: { related_ids: { order_id: ORDER_ID } },
+            },
+          }),
+          attempts: [
+            {
+              timestamp: "2026-09-16T09:00:08.100Z",
+              targetUrl: "http://localhost:3000/api/webhooks/paypal",
+              status: 500,
+              latencyMs: 120,
+            },
+          ],
+        }),
+      ],
+    });
+    return {
+      ...base,
+      session: {
+        id: ORDER_ID,
+        recordingId: "",
+        source: "unknown",
+        mode: "offline",
+        status: "inspected",
+        startedAt: "2026-09-16T09:00:08.000Z",
+        focusOrderId: ORDER_ID,
+      },
+      ...(order ? { order } : {}),
+    };
+  }
+
+  it("settles the first step from the payment record without claiming a create on the proxy", () => {
+    const journey = buildJourney(
+      inspectedFromDelivery({
+        id: ORDER_ID,
+        status: "DECLINED",
+        amount: 79,
+        currency: "USD",
+      }),
+    );
+    const created = journey.steps[0];
+    expect(created?.id).toBe("order-created");
+    expect(created?.state).toBe("completed");
+    expect(created?.title).toBe("Order on record");
+    expect(created?.why).not.toContain("rather than directly");
+    expect(created?.evidence?.label).toBe(
+      "Payment record PayPal Emulator holds for this order",
+    );
+    expect(created?.evidence?.fields).toEqual(
+      expect.arrayContaining([
+        { name: "Order", value: ORDER_ID, mono: true },
+        { name: "Create order call", value: "Not recorded" },
+      ]),
+    );
+    for (const step of journey.steps) {
+      expect(step.title).not.toBe("Order created through PayPal Emulator");
+    }
+  });
+
+  it("says no record settles approval or capture while the delivery settles the webhook", () => {
+    const journey = buildJourney(
+      inspectedFromDelivery({
+        id: ORDER_ID,
+        status: "DECLINED",
+        amount: 79,
+        currency: "USD",
+      }),
+    );
+    expect(states(journey.steps)).toEqual([
+      "completed",
+      "waiting",
+      "waiting",
+      "completed",
+      "failed",
+    ]);
+    expect(journey.outcome).toBe("failed");
+
+    const approved = journey.steps.find((step) => step.id === "approved");
+    expect(approved?.pending?.summary).toBe(
+      "No record PayPal Emulator holds says the buyer approved this order: no approval event names it, and its payment record is not in an approved state.",
+    );
+    expect(approved?.pending?.action).toBeUndefined();
+
+    // The summary carries the whole explanation, because it is the one field
+    // of this help an inspected journey's page renders: savedPendingHelp in
+    // components/dashboard/journey-detail.tsx writes its own bullets.
+    const captured = journey.steps.find((step) => step.id === "captured");
+    expect(captured?.pending?.summary).toBe(
+      "No capture call for this order is recorded, so this step cannot say whether your application captured it. A delivery about a capture is PayPal's account of it, so it settles the webhook step instead.",
+    );
+    // The capture denial is on the trace, at the webhook step, not the
+    // capture step.
+    const webhook = journey.steps.find((step) => step.id === "webhook");
+    expect(journey.events[webhook?.focusEvent ?? -1]?.id).toBe("WH-DENIED");
+  });
+
+  it("waits on the first step when there is no payment record either", () => {
+    const journey = buildJourney(inspectedFromDelivery());
+    expect(stateOf(journey.steps, "order-created")).toBe("waiting");
+    expect(journey.steps[0]?.title).toBe(
+      "Order created through PayPal Emulator",
+    );
+    // An inspected order has no recording, so the summary names the records
+    // PayPal Emulator does hold rather than a recording it never had.
+    expect(journey.steps[0]?.pending?.summary).toBe(
+      "PayPal Emulator has no record of this order being created: no recorded call names it, and no payment record holds it.",
+    );
+  });
+
+  it("keeps the recording wording when a session persisted the focus order", () => {
+    // The boundary: a recording's focus order is persisted the moment its
+    // create answered on the proxy, so there the pruned create still reads
+    // as created through PayPal Emulator.
+    const journey = buildJourney({
+      ...evidenceFor({ focusOrderId: ORDER_ID }),
+      order: { id: ORDER_ID, status: "PENDING", amount: 84, currency: "USD" },
+    });
+    expect(journey.steps[1]?.title).toBe(
+      "Order created through PayPal Emulator",
+    );
+  });
+});
+
 describe("webhook correlation", () => {
   it("ignores a delivery that names neither the order nor the capture", () => {
     const journey = buildJourney(

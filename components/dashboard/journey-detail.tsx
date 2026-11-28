@@ -241,20 +241,32 @@ function ReadOnlyProvenance({
  * PayPal Emulator surface where the gap is fixed, and the line to configure. Those are
  * what a developer came for, and they lead away from this page rather than
  * pointing at a button it does not have.
+ *
+ * An inspected journey was never saved and never recorded: it is read from
+ * the records PayPal Emulator holds each time the page opens, so its bullets
+ * say what those records hold now rather than what a save captured.
  */
 function savedPendingHelp(
   pending: NonNullable<JourneyStep["pending"]>,
   /** The recorded row the step points at, where it points at one at all. */
   settlingEvent: JourneyEvent | undefined,
+  inspected: boolean,
 ): StepHelp {
   const steps: string[] =
     pending.state === "waiting"
-      ? [
-          settlingEvent
-            ? `What would have settled it: a recorded match for this step. When the journey was saved, ${settlingEvent.evidenceLabel}.`
-            : "What would have settled it: a recorded match for this step. The recording was stopped before one arrived.",
-          "Waiting never became a failure: no timer decided against this step, so the journey kept the wait rather than inventing a verdict.",
-        ]
+      ? inspected
+        ? [
+            settlingEvent
+              ? `What would settle it: a recorded match for this step. In the records PayPal Emulator holds, ${settlingEvent.evidenceLabel}.`
+              : "What would settle it: a recorded match for this step, and no record PayPal Emulator holds is one.",
+            "Waiting is not a failure: no timer decides against this step, so the journey shows the gap rather than inventing a verdict.",
+          ]
+        : [
+            settlingEvent
+              ? `What would have settled it: a recorded match for this step. When the journey was saved, ${settlingEvent.evidenceLabel}.`
+              : "What would have settled it: a recorded match for this step. The recording was stopped before one arrived.",
+            "Waiting never became a failure: no timer decided against this step, so the journey kept the wait rather than inventing a verdict.",
+          ]
       : pending.state === "not-configured"
         ? [
             "Nothing was configured to settle this step, so no evidence for it could arrive in this recording.",
@@ -278,19 +290,24 @@ function savedPendingHelp(
  *
  * A step that never settled reads "Waiting when saved" rather than "Waiting",
  * because the record is immutable: nothing is still waiting on a page that
- * cannot record. The four states stay four states; the matching claim they
- * all rest on is printed once, in the trace's footer, rather than in every
- * panel.
+ * cannot record. An inspected journey was never saved, so its step reads
+ * "Not recorded" instead (#1370). The four states stay four states; the
+ * matching claim they all rest on is printed once, in the trace's footer,
+ * rather than in every panel.
  */
 function SavedStepPanel({
   step,
   chip,
+  waitingLabel,
+  inspected,
   position,
   total,
   settlingEvent,
 }: {
   step: JourneyStep;
   chip: ChipState;
+  waitingLabel: string;
+  inspected: boolean;
   position: number;
   total: number;
   settlingEvent: JourneyEvent | undefined;
@@ -310,7 +327,7 @@ function SavedStepPanel({
           state={chip}
           label={
             step.state === "waiting"
-              ? "Waiting when saved"
+              ? waitingLabel
               : STATE_COPY[step.state].label
           }
         />
@@ -333,7 +350,7 @@ function SavedStepPanel({
       ) : null}
       {!settled && step.pending ? (
         <HelpBlock
-          help={savedPendingHelp(step.pending, settlingEvent)}
+          help={savedPendingHelp(step.pending, settlingEvent, inspected)}
           tone={PENDING_TONE[step.pending.state]}
         />
       ) : null}
@@ -365,6 +382,11 @@ function GuidedJourney({
   const checked = completedCount(steps);
   const failed = failedStep(steps);
   const waitingIndex = steps.findIndex((step) => step.state === "waiting");
+  const waitingCount = steps.filter((step) => step.state === "waiting").length;
+  /* An inspected journey was never saved: "when saved" would date a save
+     that did not happen (#1370). */
+  const inspected = journey.status === "inspected";
+  const waitingLabel = inspected ? "Not recorded" : "Waiting when saved";
   /* The outcome chip and its label come from the projection's one source
      (JourneyModel's outcomeChip), so "Incomplete: 5 of 6" here and on the list
      read from one object rather than two lookalikes (review finding 1). */
@@ -432,9 +454,7 @@ function GuidedJourney({
          four and the eye still finds the one that mattered. */
       state: stepChipState(step.state, index === waitingIndex),
       label:
-        step.state === "waiting"
-          ? "Waiting when saved"
-          : STATE_COPY[step.state].label,
+        step.state === "waiting" ? waitingLabel : STATE_COPY[step.state].label,
     },
   }));
   const labeling =
@@ -443,9 +463,16 @@ function GuidedJourney({
         ? `This illustrative sequence fails at step ${failed.position} of ${total}: ${failed.title}. The definitive failure and its consequence stay visible.`
         : `This illustrative sequence reaches all ${total} steps and ends on the final accepted event.`
       : journey.outcome === "incomplete" && journey.stoppedAt
-        ? `It is labeled incomplete because step ${journey.stoppedAt.position} of ${total} was still waiting when it was saved: ${journey.stoppedAt.title}.`
+        ? inspected
+          ? `It is labeled incomplete because no record PayPal Emulator holds settles step ${journey.stoppedAt.position} of ${total}: ${journey.stoppedAt.title}.`
+          : `It is labeled incomplete because step ${journey.stoppedAt.position} of ${total} was still waiting when it was saved: ${journey.stoppedAt.title}.`
         : failed
-          ? `Every step settled and step ${failed.position} of ${total} failed: ${failed.title}. The failure and its evidence are kept rather than hidden.`
+          ? /* A failure outranks a wait in the outcome word, but a step
+               that never settled is not a settled one, so the sentence
+               counts them rather than saying every step settled (#1370). */
+            waitingCount === 0
+            ? `Every step settled and step ${failed.position} of ${total} failed: ${failed.title}. The failure and its evidence are kept rather than hidden.`
+            : `Step ${failed.position} of ${total} failed: ${failed.title}, and ${waitingCount === 1 ? "1 other step was" : `${waitingCount} other steps were`} never settled by a record. The failure and its evidence are kept rather than hidden.`
           : checked === total
             ? `All ${total} steps were checked from recorded evidence.`
             : `${checked} of ${total} steps were checked from recorded evidence, and nothing was left waiting: the rest could not be observed in this recording.`;
@@ -546,6 +573,8 @@ function GuidedJourney({
                 selectedStep.state,
                 selectedPosition - 1 === waitingIndex,
               )}
+              waitingLabel={waitingLabel}
+              inspected={inspected}
               position={selectedPosition}
               total={total}
               settlingEvent={

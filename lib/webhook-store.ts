@@ -1066,6 +1066,41 @@ export async function getEventsForResources(
 }
 
 /**
+ * The deliveries whose payload named this one id in any of the three places
+ * a payload can name it, oldest first, with their bodies: the journey
+ * inspector's read for an id no recorded call named (#1370).
+ *
+ * Three predicates rather than getEventsForResources' two, because the
+ * webhook drawer offers Inspect journey for every id it shows, and it shows
+ * `related_subscription_id` too: a sale names its subscription only there.
+ * Each column is indexed (idx_we_resource_id, idx_we_related_order_id,
+ * idx_we_related_subscription_id in lib/db.ts), so the OR is three index
+ * searches. Kept apart from getEventsForResources on purpose: a checkout
+ * reads deliveries by the order and capture ids its calls named, and a
+ * subscription id is never one of those, so widening that read would only
+ * add a predicate that can match an id of the wrong kind.
+ *
+ * `SELECT *` for the reason getEventsForResources gives, and bounded by
+ * `limit`.
+ */
+export async function getEventsNamingId(
+  id: string,
+  limit: number,
+): Promise<ReceivedEvent[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT * FROM webhook_events
+           WHERE resource_id = ?
+              OR related_order_id = ?
+              OR related_subscription_id = ?
+           ORDER BY received_at, id
+           LIMIT ?`,
+    args: [id, id, id, limit],
+  });
+  return result.rows.map(rowToEvent);
+}
+
+/**
  * The deliveries that name any of these ids, newest first and payload-free:
  * the payment and customer timelines' read (#841).
  *

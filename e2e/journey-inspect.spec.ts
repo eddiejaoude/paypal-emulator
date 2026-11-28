@@ -11,7 +11,7 @@ import {
 } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { waitForSoftNavigation } from "./support/navigation";
-import { SAMPLE_PLANS } from "@/lib/sample-ids";
+import { SAMPLE_EVENTS, SAMPLE_PLANS } from "@/lib/sample-ids";
 import type { SearchItem } from "@/app/api/paypal-emulator/search/route";
 
 /**
@@ -215,6 +215,45 @@ test.describe("Inspecting a journey from a recorded id", () => {
     await expect(page.getByText(/does not exist|doesn't exist/i)).toBeVisible();
     // Not the inspector with nothing in it.
     await expect(page.getByText("Integration trace")).toHaveCount(0);
+  });
+
+  test("every Inspect journey link a seeded delivery offers opens a journey", async ({
+    page,
+    request,
+  }) => {
+    /* #1370. The seed stores deliveries that name orders, captures,
+       subscriptions and disputes, and no recorded call names any of them: a
+       fresh offline data dir has every one of these links and none of the
+       calls. The drawer offers Inspect journey for every id its payload
+       named, so each of those ids has to resolve, by request status rather
+       than by what a navigation happens to render. */
+    const links: { href: string; from: string }[] = [];
+    for (const eventId of Object.values(SAMPLE_EVENTS)) {
+      await page.goto(
+        `/dashboard/webhooks?event=${encodeURIComponent(eventId)}`,
+      );
+      const drawer = page.getByRole("dialog", { name: /^Webhook event/ });
+      await expect(drawer).toContainText(eventId);
+      for (const link of await drawer
+        .getByRole("link", { name: /^Inspect journey for / })
+        .all()) {
+        const href = await link.getAttribute("href");
+        if (href) links.push({ href, from: eventId });
+      }
+    }
+    // Every seeded delivery names at least its own resource.
+    expect(links.length).toBeGreaterThanOrEqual(
+      Object.values(SAMPLE_EVENTS).length,
+    );
+
+    const answers: string[] = [];
+    for (const { href, from } of links) {
+      const res = await request.get(href);
+      answers.push(`${from} ${href} ${res.status()}`);
+    }
+    expect(answers).toEqual(
+      links.map(({ href, from }) => `${from} ${href} 200`),
+    );
   });
 
   test("Inspect opens the seed's journey from a request row, a payment and a delivery", async ({

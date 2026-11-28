@@ -12,8 +12,13 @@ import {
   resourceKindsForId,
   type ApiLogEntry,
 } from "./api-log-store";
-import type { ResourceRef } from "./request-correlation";
-import { getEvent, getEventsForResources } from "./webhook-store";
+import type { ResourceKind, ResourceRef } from "./request-correlation";
+import {
+  getEvent,
+  getEventsForResources,
+  getEventsNamingId,
+  type ReceivedEvent,
+} from "./webhook-store";
 import { getPaymentById, getReportedTransactionsForOrder } from "./sync-store";
 import { getApiBase, getForwardUrl, getProxyBaseUrl, isOffline } from "./env";
 import { nowIso } from "./now";
@@ -690,18 +695,20 @@ export async function resolveJourneyEvidence(
  *                    over them (#356: the inspector is read-only history)
  *   a delivery id    the order its payload names, else the delivery alone
  *   a call id        that one call, even if it linked to no resource
+ *   an id only a     the same rules, read from the deliveries that named it
+ *   delivery named   (journeyEvidenceFromDeliveries, #1370)
  *
  * Returns null when nothing was recorded for that id, which is the honest
  * answer resolveJourneyEvidence turns into a 404 rather than an empty story.
  */
 export async function journeyEvidenceForResource(
   resourceId: string,
-  /* Order ids already followed from a delivery on the way here. A delivery
-     names an order, and that order is the better story; but a delivery that
-     names its own transmission id, or two deliveries that name each other,
-     would otherwise recurse without bound. This is the visited path that
-     stops that, checked before every hop (#444 review). */
-  followedOrders: readonly string[] = [],
+  /* Ids already followed on the way here. A delivery names an order, and
+     that order is the better story; but a delivery that names its own
+     transmission id, or two deliveries that name each other, would
+     otherwise recurse without bound. This is the visited path that stops
+     that, checked before every hop (#444 review). */
+  followed: readonly string[] = [],
 ): Promise<JourneyEvidence | null> {
   const trimmed = resourceId.trim();
   if (!trimmed || trimmed.length > MAX_SEED_ID_LENGTH) return null;
@@ -720,18 +727,20 @@ export async function journeyEvidenceForResource(
      order, the order is the better story and the delivery is part of it;
      when it named something else, the delivery IS the story. Follow the
      order once only: not to itself, and not back to an order already
-     followed, so the hop cannot loop. A hop that leads nowhere (the order
-     has no evidence of its own, or is itself a delivery) falls through to
-     the delivery alone rather than 404-ing a delivery PayPal Emulator does hold. */
+     followed, so the hop cannot loop. An order with no evidence of its own
+     still resolves, from this very delivery (journeyEvidenceFromDeliveries,
+     #1370), so the only hop that leads nowhere is an order id the store
+     refuses to read (over MAX_SEED_ID_LENGTH). That one falls through to the
+     delivery alone rather than 404-ing a delivery PayPal Emulator does hold. */
   if (seedPage.logs.length === 0 && delivery) {
     const orderFromDelivery = delivery.relatedOrderId?.trim();
     if (
       orderFromDelivery &&
       orderFromDelivery !== trimmed &&
-      !followedOrders.includes(orderFromDelivery)
+      !followed.includes(orderFromDelivery)
     ) {
       const fromOrder = await journeyEvidenceForResource(orderFromDelivery, [
-        ...followedOrders,
+        ...followed,
         trimmed,
       ]);
       if (fromOrder) return fromOrder;
@@ -756,7 +765,9 @@ export async function journeyEvidenceForResource(
     });
   }
 
-  if (seedPage.logs.length === 0) return null;
+  if (seedPage.logs.length === 0) {
+    return journeyEvidenceFromDeliveries(trimmed, followed);
+  }
 
   /* Which order this resource belongs to, from an explicit link only: the id
      itself when it IS an order, else an order id one of those same calls
@@ -846,6 +857,138 @@ export async function journeyEvidenceForResource(
   });
 }
 
+/**
+ * The Resources kind a delivery's `resource_type` names, for the types the
+ * inspector has a story for. Written as PayPal sends it (and as
+ * lib/emulator/events.ts emits it): an order is `checkout-order`, an invoice
+ * `invoices`, and a payout either its batch or its item. A type missing here
+ * (`sale`, `payment-token`) is one no journey root describes.
+ */
+const DELIVERED_KINDS: Readonly<Record<string, ResourceKind>> = {
+  "checkout-order": "order",
+  authorization: "authorization",
+  capture: "capture",
+  refund: "refund",
+  subscription: "subscription",
+  invoices: "invoice",
+  payouts: "payout",
+  payouts_item: "payout",
+  dispute: "dispute",
+};
+
+/**
+ * The journey for an id no recorded call named, read from the deliveries
+ * whose payload did (#1370).
+ *
+ * The webhook drawer offers Inspect journey for every id a payload named,
+ * and a delivery is a record: a seeded or simulated delivery, or one that
+ * arrived from PayPal for a checkout your app sent straight to PayPal, names
+ * an order, a capture or a subscription PayPal Emulator never saw a call
+ * for. Answering 404 for those said PayPal Emulator had seen nothing, which
+ * the delivery on screen contradicted. The same seed rules apply, each read
+ * from the column the payload named the id in:
+ *
+ *   an order              the checkout, with the deliveries that named it
+ *                         and the payment record for that order
+ *   a capture, an         the checkout its delivery names in
+ *   authorization, a      `related_order_id`, as the call path follows a
+ *   refund                capture's supplementary_data
+ *   any other kind        its own story: the deliveries that named it, with
+ *                         no checkout guide over them
+ *   a kind with no root   the subscription or order its payload names, else
+ *   (a sale)              the earliest delivery that named it
+ *
+ * Every hop checks `followed`, so two deliveries naming each other cannot
+ * recurse. Returns null when no delivery named the id either.
+ */
+async function journeyEvidenceFromDeliveries(
+  id: string,
+  followed: readonly string[],
+): Promise<JourneyEvidence | null> {
+  const [named, offline] = await Promise.all([
+    getEventsNamingId(id, MAX_JOURNEY_DELIVERIES),
+    isOffline(),
+  ]);
+  const earliest = named[0];
+  if (!earliest) return null;
+  /* No call recorded which target answered, so the mode is the store these
+     deliveries were read from: each mode keeps its own database. */
+  const mode: JourneyMode = offline ? "offline" : "sandbox";
+  const session = {
+    id,
+    /* No recording stamped anything here. See journeyEvidenceForResource. */
+    recordingId: "",
+    source: "unknown",
+    mode,
+    status: "inspected",
+    startedAt: earliest.receivedAt,
+  } satisfies JourneySession;
+
+  const about = named.filter((event) => event.resourceId === id);
+  const kind: ResourceKind | undefined = named.some(
+    (event) => event.relatedOrderId === id,
+  )
+    ? "order"
+    : named.some((event) => event.relatedSubscriptionId === id)
+      ? "subscription"
+      : about
+          .map((event) => DELIVERED_KINDS[event.resourceType ?? ""])
+          .find((candidate) => candidate !== undefined);
+
+  if (kind === "order") {
+    return assemble({
+      session: { ...session, focusOrderId: id },
+      logs: [],
+      resolvedRoots: [],
+      refs: {},
+    });
+  }
+
+  /* The one hop a payload names explicitly. Taken for the kinds whose
+     story IS a checkout or a subscription, and never to an id already on
+     the path, so a hop that leads nowhere falls through to this id's own
+     story rather than looping or 404-ing a record PayPal Emulator holds. */
+  const paymentKind =
+    kind === "capture" || kind === "authorization" || kind === "refund";
+  if (paymentKind || kind === undefined) {
+    const next = about
+      .flatMap((event) => [
+        event.relatedOrderId?.trim(),
+        kind === undefined ? event.relatedSubscriptionId?.trim() : undefined,
+      ])
+      .find(
+        (candidate): candidate is string =>
+          !!candidate && candidate !== id && !followed.includes(candidate),
+      );
+    if (next) {
+      const hop = await journeyEvidenceForResource(next, [...followed, id]);
+      if (hop) return hop;
+    }
+  }
+
+  if (kind !== undefined) {
+    return inspected({
+      root: { kind, id, label: rootLabel(kind) },
+      logs: [],
+      startedAt: earliest.receivedAt,
+      mode,
+      deliveries: named,
+    });
+  }
+  /* A resource no journey root describes, whose payload named nothing to
+     follow: the delivery that named it is the story, as a delivery that
+     names no order is (the transmission id seed above). It is already in
+     hand, so it goes on the trace as read rather than being looked up again
+     by its id, which would read it back without the delivery itself. */
+  return inspected({
+    root: { kind: "webhook", id: earliest.id, label: rootLabel("webhook") },
+    logs: [],
+    startedAt: earliest.receivedAt,
+    mode,
+    deliveries: [earliest],
+  });
+}
+
 /** Recorded calls oldest first, with a stable tie-break on the id. */
 function byCreatedAt(logs: readonly ApiLogEntry[]): ApiLogEntry[] {
   return [...logs].sort((left, right) =>
@@ -868,8 +1011,11 @@ async function inspected(input: {
   logs: readonly ApiLogEntry[];
   startedAt: string;
   mode: JourneyMode;
+  /* The deliveries that named the root, when the caller already read them
+     (journeyEvidenceFromDeliveries). */
+  deliveries?: readonly ReceivedEvent[];
 }): Promise<JourneyEvidence> {
-  const { root, logs, startedAt, mode } = input;
+  const { root, logs, startedAt, mode, deliveries } = input;
   return assemble({
     session: {
       id: root.id,
@@ -884,6 +1030,7 @@ async function inspected(input: {
     logs,
     resolvedRoots: [],
     root,
+    ...(deliveries ? { deliveries } : {}),
   });
 }
 
@@ -904,6 +1051,9 @@ async function assemble(input: {
      Absent, assemble reads them itself, which is what the recording build
      does (buildJourneyFor has no refs in hand). */
   refs?: Record<string, ResourceRef[]>;
+  /* The deliveries, when the caller already read them because no recorded
+     call names the ids the read below would ask for. */
+  deliveries?: readonly ReceivedEvent[];
 }): Promise<JourneyEvidence> {
   const { session, logs: inWindow, resolvedRoots, root } = input;
   const [refs, proxyBase, offline, apiBase] = await Promise.all([
@@ -954,9 +1104,11 @@ async function assemble(input: {
   }
 
   const [deliveryRows, payment, reported] = await Promise.all([
-    namedIds.size > 0
-      ? getEventsForResources([...namedIds], MAX_JOURNEY_DELIVERIES)
-      : Promise.resolve([]),
+    input.deliveries
+      ? Promise.resolve(input.deliveries)
+      : namedIds.size > 0
+        ? getEventsForResources([...namedIds], MAX_JOURNEY_DELIVERIES)
+        : Promise.resolve([]),
     focusOrderId ? getPaymentById(focusOrderId) : Promise.resolve(null),
     focusOrderId
       ? getReportedTransactionsForOrder(focusOrderId, MAX_REPORTED_ROWS)

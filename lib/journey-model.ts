@@ -840,6 +840,18 @@ const TITLES: Record<JourneyStepId, string> = {
   handler: "Application handler accepted or rejected",
 };
 
+/**
+ * The create step of an inspected order no recorded call names (#1370). The
+ * usual title and reason are claims about a round trip on PayPal Emulator's
+ * proxy, and nothing recorded one: the order is known from the payment record
+ * PayPal Emulator holds, and perhaps from a checkout your app sent straight
+ * to PayPal.
+ */
+const RECORDS_ONLY_ORDER_TITLE = "Order on record";
+
+const RECORDS_ONLY_ORDER_WHY =
+  "No call through PayPal Emulator's proxy names this order, so how it was created is not recorded: your application may have sent it straight to PayPal. The payment record PayPal Emulator holds shows the order exists, and every later step is matched against its id.";
+
 function connectHelp(proxyBase: string, source: Source): StepHelp {
   if (source.id === "example") {
     return {
@@ -1221,7 +1233,7 @@ function inspectRecords(evidence: JourneyEvidence, root: JourneyRoot): Journey {
   }
 
   for (const delivery of evidence.deliveries) {
-    events.push(deliveryEvent(delivery, startedAt, undefined));
+    events.push(deliveryEvent(delivery, startedAt, undefined, root));
     for (const [index, attempt] of delivery.attempts.entries()) {
       events.push(
         attemptEvent(
@@ -1425,6 +1437,16 @@ function project(input: ProjectInput): Built {
     focusOrderId !== undefined &&
     (evidence.order !== undefined ||
       focusCalls.some((call) => isSuccessStatus(call.status)));
+  /* An inspected order no recorded call names at all: only a delivery named
+     it, and only the records PayPal Emulator holds speak for it (#1370). A
+     recording reaches the pruned branch below with no call too, but there
+     the session persisted its focus order the moment the create answered on
+     the proxy, which IS a record of the create. An inspected order has no
+     session, so nothing says how it was created, whether the buyer approved
+     it, or whether your application captured it, and the steps say that
+     rather than reading as a checkout that ran through PayPal Emulator. */
+  const recordsOnly =
+    evidence.session.status === "inspected" && focusCalls.length === 0;
   let orderEventIndex = -1;
   if (focusCall) {
     const amount =
@@ -1546,16 +1568,20 @@ function project(input: ProjectInput): Built {
        seed opened by id), but recorded evidence names the order, so the order
        exists and "not connected" would be false. Settle the step from the
        recorded order state rather than sending the developer to connection
-       help. */
+       help. With no call at all (recordsOnly), the record is the payment
+       record PayPal Emulator holds, not a create on the proxy, so the step
+       says what the record is rather than "created through PayPal Emulator". */
     const order = evidence.order;
     steps.push({
       id: "order-created",
-      title: TITLES["order-created"],
-      why: WHY["order-created"],
+      title: recordsOnly ? RECORDS_ONLY_ORDER_TITLE : TITLES["order-created"],
+      why: recordsOnly ? RECORDS_ONLY_ORDER_WHY : WHY["order-created"],
       state: "completed",
       focusEvent: -1,
       evidence: {
-        label: "Order created earlier in this recording",
+        label: recordsOnly
+          ? "Payment record PayPal Emulator holds for this order"
+          : "Order created earlier in this recording",
         fields: [
           { name: "Order", value: focusOrderId, mono: true },
           ...(order
@@ -1569,6 +1595,9 @@ function project(input: ProjectInput): Built {
                   }),
                 },
               ]
+            : []),
+          ...(recordsOnly
+            ? [{ name: "Create order call", value: "Not recorded" }]
             : []),
         ],
         ...(order
@@ -1588,10 +1617,15 @@ function project(input: ProjectInput): Built {
       why: WHY["order-created"],
       state: "waiting",
       focusEvent: -1,
+      /* An inspected order has no recording, and its page keeps only the
+         summary and action of this help (savedPendingHelp in
+         components/dashboard/journey-detail.tsx writes its own bullets), so
+         the summary is where the records-only wording has to live. */
       pending: {
         state: "waiting",
-        summary:
-          "PayPal Emulator has no record of this order being created: the create call is not in this recording, and no order record names it.",
+        summary: recordsOnly
+          ? "PayPal Emulator has no record of this order being created: no recorded call names it, and no payment record holds it."
+          : "PayPal Emulator has no record of this order being created: the create call is not in this recording, and no order record names it.",
         action: {
           label: "Open recorded requests",
           href: requestsFor(focusOrderId),
@@ -1685,6 +1719,8 @@ function project(input: ProjectInput): Built {
       source.hasBuyerScreen && focusCall
         ? approveLinkOf(focusCall.responseBody)
         : undefined;
+    /* The bullets are shared: an inspected journey (recordsOnly) renders only
+       the summary and action, so its records-only wording lives there. */
     steps.push({
       id: "approved",
       title: TITLES.approved,
@@ -1693,7 +1729,9 @@ function project(input: ProjectInput): Built {
       focusEvent: -1,
       pending: {
         state: "waiting",
-        summary: "The order is created and waiting for the buyer.",
+        summary: recordsOnly
+          ? "No record PayPal Emulator holds says the buyer approved this order: no approval event names it, and its payment record is not in an approved state."
+          : "The order is created and waiting for the buyer.",
         ...(approveHref
           ? { action: { label: "Open buyer approval", href: approveHref } }
           : {}),
@@ -1884,6 +1922,10 @@ function project(input: ProjectInput): Built {
       },
     });
   } else {
+    /* The bullets are shared for the same reason as the approval step: an
+       inspected journey keeps only the summary, so the records-only arm says
+       everything it must there, including why a capture delivery does not
+       settle this step. */
     steps.push({
       id: "captured",
       title: TITLES.captured,
@@ -1892,9 +1934,11 @@ function project(input: ProjectInput): Built {
       focusEvent: -1,
       pending: {
         state: "waiting",
-        summary: approval
-          ? "The buyer approved, and your application has not captured yet."
-          : "PayPal Emulator is waiting for your application to capture this order.",
+        summary: recordsOnly
+          ? "No capture call for this order is recorded, so this step cannot say whether your application captured it. A delivery about a capture is PayPal's account of it, so it settles the webhook step instead."
+          : approval
+            ? "The buyer approved, and your application has not captured yet."
+            : "PayPal Emulator is waiting for your application to capture this order.",
         steps: [
           "Return to your application so its approval return route runs and calls capture.",
           "PayPal Emulator matches the capture by the order id in the request path, so a capture for another order starts its own journey.",
@@ -2307,14 +2351,28 @@ const VERIFIED: readonly EventVerification[] = [
   "polled",
 ];
 
+/**
+ * One delivery on a trace. `root` is set for a story that is not a checkout
+ * (inspectRecords): its delivery named that root rather than a payment, so
+ * the summary and the evidence label say which id it named (#1370). A root
+ * that is the delivery itself (a webhook root) names nothing but itself, so
+ * it says that instead of "the delivery names Webhook event WH-… explicitly".
+ * Mid-sentence the root's kind is lower case; its chip label keeps the
+ * capital only where it starts the string.
+ */
 function deliveryEvent(
   delivery: JourneyDelivery,
   startedAt: string,
   captureId: string | undefined,
+  root?: JourneyRoot,
 ): JourneyEvent {
   const verified = VERIFIED.includes(delivery.verification);
   const pending = delivery.verification === "verification-pending";
   const resourceId = deliveryResourceId(delivery);
+  const ownRoot = root?.kind === "webhook";
+  const named = !root
+    ? "this payment"
+    : `${root.label.toLowerCase()} ${root.id}`;
   return {
     id: delivery.id,
     at: since(startedAt, delivery.receivedAt),
@@ -2325,12 +2383,17 @@ function deliveryEvent(
     note: VERIFICATION_LABELS[delivery.verification],
     outcome: verified ? "success" : pending ? "missing" : "error",
     summary: verified
-      ? "The delivery names this payment explicitly, and PayPal Emulator verified its signature against the raw body before parsing it."
+      ? ownRoot
+        ? "This delivery is the story, and PayPal Emulator verified its signature against the raw body before parsing it."
+        : `The delivery names ${named} explicitly, and PayPal Emulator verified its signature against the raw body before parsing it.`
       : pending
         ? "The delivery arrived and its signature has not been answered yet, so PayPal Emulator holds it rather than deciding either way."
         : "The delivery arrived and PayPal Emulator could not authenticate it, so it was never forwarded to your handler.",
-    evidenceLabel:
-      captureId && resourceId === captureId
+    evidenceLabel: root
+      ? ownRoot
+        ? `${root.label} ${root.id}, the delivery itself`
+        : `${root.label} ${root.id} named in the webhook payload`
+      : captureId && resourceId === captureId
         ? `capture id ${captureId} in the webhook resource`
         : `order id in the webhook resource`,
     requestEvidence: evidenceBody(delivery.rawBody),
