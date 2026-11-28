@@ -8,7 +8,7 @@ arithmetic and measurements behind each headroom band.
 
 `coverage-floors.json` holds the minimum percentages:
 
-- `unit.lines`: the unit suite alone, enforced in `vitest.config.ts`'s `onEnd`
+- `unit.lines`: the unit suite alone, enforced in `vitest.config.mts`'s `onEnd`
   and therefore by any run with coverage on, which means `npm run test:unit`.
   Lines only, deliberately: this is the pre-commit inner loop, and the merged
   gate below already holds branches over the same code.

@@ -1,4 +1,4 @@
-// Shared coverage configuration used by the unit provider (vitest.config.ts),
+// Shared coverage configuration used by the unit provider (vitest.config.mts),
 // the e2e report (mcr.config.mjs), the browser fixture
 // (e2e/support/coverage-fixture.ts) and the merge step (coverage-merge.mjs).
 //
@@ -126,7 +126,7 @@ export const isMeasuredSource = (sourcePath) => {
 /**
  * `isMeasuredSource`, asked of the module a V8 entry ran instead of the
  * sources its map unpacks: the unit report's `entryFilter`, beside its
- * `sourceFilter: isMeasuredSource` (vitest.config.ts).
+ * `sourceFilter: isMeasuredSource` (vitest.config.mts).
  *
  * `sourceFilter` only sees what a usable source map unpacks. monocart 3
  * discards a supplied map whose `mappings` is empty and reports the entry
@@ -782,7 +782,7 @@ export const floorState = (pct, floor, pass, band) => {
 export const points = (n) => (hundredths(n) / 100).toFixed(2);
 
 /**
- * The unit floor's verdict on one run, called from `vitest.config.ts`'s
+ * The unit floor's verdict on one run, called from `vitest.config.mts`'s
  * `onEnd` with the lcov line figure that run just wrote. Here rather than
  * inline in the config so a unit test can hold what it does for every input
  * without a coverage run.

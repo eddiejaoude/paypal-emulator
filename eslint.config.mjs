@@ -29,7 +29,7 @@ const eslintConfig = defineConfig([
     },
   },
   // The unit suite reaches lib/env-flags through a GUARD, aliased in
-  // vitest.config.ts by the exact specifier `@/lib/env-flags`: it is what
+  // vitest.config.mts by the exact specifier `@/lib/env-flags`: it is what
   // refuses a `dataDir()` outside the throwaway directory a test asked for,
   // and so what turns a forgotten `tempDataDir()` into a named failure
   // instead of a read of the developer's real `.paypal-emulator` (#285, #286).

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 /**
  * The opt-in PayPal sandbox contract suite — `npm run test:contract`.
  *
- * Its own config file, not a third project in vitest.config.ts, for three
+ * Its own config file, not a third project in vitest.config.mts, for three
  * reasons:
  *
  *   • `npm run test:unit` and the pre-commit hook run `COVERAGE=1 vitest run`,
@@ -74,7 +74,7 @@ export default defineConfig({
   },
   resolve: {
     // An array, not the object form, and the guard entries are the ones from
-    // vitest.config.ts: they are anchored regexes, because a broad
+    // vitest.config.mts: they are anchored regexes, because a broad
     // package-prefix match would send each guard's own import of the real
     // implementation back into the guard. Keep the two lists identical;
     // tests/unit/contract-suite-isolation.test.ts fails when they drift, and

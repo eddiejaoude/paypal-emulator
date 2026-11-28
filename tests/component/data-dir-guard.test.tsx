@@ -1,7 +1,7 @@
 /**
  * The data-dir guard is armed in THIS project too, not just in `unit`.
  *
- * Both guards are `resolve.alias` entries at the root of vitest.config.ts,
+ * Both guards are `resolve.alias` entries at the root of vitest.config.mts,
  * and the component project picks them up by inheriting the root config
  * (`extends: true`, Vitest 5's default for an inline project) — one setting,
  * in a config block that is edited for unrelated reasons, and no component

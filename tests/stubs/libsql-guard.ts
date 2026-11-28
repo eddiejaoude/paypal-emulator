@@ -15,8 +15,8 @@
  * `data-dir-isolation.test.ts` does exactly that. This guard names the file,
  * which is what a developer needs when a path is frozen somewhere upstream.
  *
- * Wired in as a `resolve.alias` in vitest.config.ts and, since #304, in
- * vitest.contract.config.ts, rather than as a `vi.mock` in a setup file,
+ * Wired in as a `resolve.alias` in vitest.config.mts and, since #304, in
+ * vitest.contract.config.mts, rather than as a `vi.mock` in a setup file,
  * deliberately. Two unit files
  * (tests/unit/bounded-reads.test.ts, tests/unit/db-bootstrap.test.ts) mock
  * `@libsql/client` themselves to record statements, and a per-file mock

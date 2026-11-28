@@ -18,7 +18,7 @@ import ts from "typescript";
  * What counts as a literal: a quoted string, a template's static text, and
  * JSX text. A regular expression is a pattern, not copy, so it is not read.
  *
- * `scripts/` and `vitest.config.ts` are read too (#460): they are what
+ * `scripts/` and `vitest.config.mts` are read too (#460): they are what
  * `.husky/pre-push` runs, which is CI of record here (#170), so their
  * refusals, tables and usage text are copy a developer reads. Two of those
  * scripts write generated files, so a string there was committed as well as
@@ -34,7 +34,7 @@ export const ROOT = join(__dirname, "..", "..");
 const ROOTS = ["app", "lib", "components", "scripts"];
 /** Root files that print copy, read alongside the directories above. */
 const ROOT_FILES = [
-  "vitest.config.ts",
+  "vitest.config.mts",
   "eslint.config.mjs",
   "paypal.catalog.ts",
 ];
