@@ -3,11 +3,12 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { JourneyDetail } from "@/components/dashboard/journey-detail";
 import { JourneysIndex } from "@/components/dashboard/journeys-index";
-import type {
-  Journey,
-  JourneyEvent,
-  JourneyOutcome,
-  JourneyStep,
+import {
+  buildJourney,
+  type Journey,
+  type JourneyEvent,
+  type JourneyOutcome,
+  type JourneyStep,
 } from "@/lib/journey-model";
 import type { JourneySummary } from "@/lib/journey-store";
 
@@ -370,6 +371,48 @@ describe("a journey with steps that never settled (#1370)", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/when it was saved/)).toBeNull();
+  });
+
+  it("shows an inspected order's capture step why a delivery does not settle it", async () => {
+    // Built by the model rather than written by hand, so the words asserted
+    // are the ones lib/journey-model.ts gives an order no recorded call names.
+    // The page replaces the model's bullets with its own, so the summary is
+    // the one field that has to carry them.
+    const journey = buildJourney({
+      session: {
+        id: ORDER_ID,
+        recordingId: "",
+        source: "unknown",
+        mode: "offline",
+        status: "inspected",
+        startedAt: "2026-09-16T09:00:08.000Z",
+        focusOrderId: ORDER_ID,
+      },
+      proxyBase: "http://localhost:2999/api/paypal",
+      targetLabel: "Local emulator",
+      forwardUrl: "http://localhost:3000/api/webhooks/paypal",
+      calls: [],
+      deliveries: [],
+      resolvedRoots: [],
+      order: { id: ORDER_ID, status: "DECLINED", amount: 79, currency: "USD" },
+    });
+    const user = userEvent.setup();
+    render(<JourneyDetail journey={journey} arrived={false} />);
+
+    await user.click(
+      screen.getByRole("button", { name: /Capture completed or failed/ }),
+    );
+    const panel = screen.getByRole("region", {
+      name: "Capture completed or failed",
+    });
+    expect(
+      within(panel).getByText(
+        "No capture call for this order is recorded, so this step cannot " +
+          "say whether your application captured it. A delivery about a " +
+          "capture is PayPal's account of it, so it settles the webhook " +
+          "step instead.",
+      ),
+    ).toBeTruthy();
   });
 });
 

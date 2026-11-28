@@ -1714,33 +1714,27 @@ function project(input: ProjectInput): Built {
       source.hasBuyerScreen && focusCall
         ? approveLinkOf(focusCall.responseBody)
         : undefined;
+    /* The bullets are shared: an inspected journey (recordsOnly) renders only
+       the summary and action, so its records-only wording lives there. */
     steps.push({
       id: "approved",
       title: TITLES.approved,
       why: WHY.approved,
       state: "waiting",
       focusEvent: -1,
-      pending: recordsOnly
-        ? {
-            state: "waiting",
-            summary:
-              "No record PayPal Emulator holds says the buyer approved this order: no approval event names it, and its payment record is not in an approved state.",
-            steps: [
-              "No call through PayPal Emulator's proxy names this order, so there is no create response to approve from and no capture request to read approval from.",
-              "PayPal Emulator completes this step from an approval event, an explicit PayPal resource state, or a capture request for this order. Elapsed time is never evidence.",
-            ],
-          }
-        : {
-            state: "waiting",
-            summary: "The order is created and waiting for the buyer.",
-            ...(approveHref
-              ? { action: { label: "Open buyer approval", href: approveHref } }
-              : {}),
-            steps: [
-              "Open the approve link from the create order response, or send the buyer to it from your application.",
-              "PayPal Emulator completes this step from an approval event, an explicit PayPal resource state, or a later capture request for this order. Elapsed time is never evidence.",
-            ],
-          },
+      pending: {
+        state: "waiting",
+        summary: recordsOnly
+          ? "No record PayPal Emulator holds says the buyer approved this order: no approval event names it, and its payment record is not in an approved state."
+          : "The order is created and waiting for the buyer.",
+        ...(approveHref
+          ? { action: { label: "Open buyer approval", href: approveHref } }
+          : {}),
+        steps: [
+          "Open the approve link from the create order response, or send the buyer to it from your application.",
+          "PayPal Emulator completes this step from an approval event, an explicit PayPal resource state, or a later capture request for this order. Elapsed time is never evidence.",
+        ],
+      },
     });
   }
 
@@ -1923,32 +1917,28 @@ function project(input: ProjectInput): Built {
       },
     });
   } else {
+    /* The bullets are shared for the same reason as the approval step: an
+       inspected journey keeps only the summary, so the records-only arm says
+       everything it must there, including why a capture delivery does not
+       settle this step. */
     steps.push({
       id: "captured",
       title: TITLES.captured,
       why: WHY.captured,
       state: "waiting",
       focusEvent: -1,
-      pending: recordsOnly
-        ? {
-            state: "waiting",
-            summary:
-              "No capture call for this order is recorded, so this step cannot say whether your application captured it.",
-            steps: [
-              "This step settles from the capture request your application sends through PayPal Emulator's proxy, which names the order id in its path.",
-              "A delivery about a capture is PayPal's account of it, not your application's call, so it settles the webhook step instead of this one.",
-            ],
-          }
-        : {
-            state: "waiting",
-            summary: approval
-              ? "The buyer approved, and your application has not captured yet."
-              : "PayPal Emulator is waiting for your application to capture this order.",
-            steps: [
-              "Return to your application so its approval return route runs and calls capture.",
-              "PayPal Emulator matches the capture by the order id in the request path, so a capture for another order starts its own journey.",
-            ],
-          },
+      pending: {
+        state: "waiting",
+        summary: recordsOnly
+          ? "No capture call for this order is recorded, so this step cannot say whether your application captured it. A delivery about a capture is PayPal's account of it, so it settles the webhook step instead."
+          : approval
+            ? "The buyer approved, and your application has not captured yet."
+            : "PayPal Emulator is waiting for your application to capture this order.",
+        steps: [
+          "Return to your application so its approval return route runs and calls capture.",
+          "PayPal Emulator matches the capture by the order id in the request path, so a capture for another order starts its own journey.",
+        ],
+      },
     });
   }
 

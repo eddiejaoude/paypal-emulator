@@ -753,9 +753,12 @@ describe("an inspected order no recorded call names (#1370)", () => {
     );
     expect(approved?.pending?.action).toBeUndefined();
 
+    // The summary carries the whole explanation, because it is the one field
+    // of this help an inspected journey's page renders: savedPendingHelp in
+    // components/dashboard/journey-detail.tsx writes its own bullets.
     const captured = journey.steps.find((step) => step.id === "captured");
     expect(captured?.pending?.summary).toBe(
-      "No capture call for this order is recorded, so this step cannot say whether your application captured it.",
+      "No capture call for this order is recorded, so this step cannot say whether your application captured it. A delivery about a capture is PayPal's account of it, so it settles the webhook step instead.",
     );
     // The capture denial is on the trace, at the webhook step, not the
     // capture step.
