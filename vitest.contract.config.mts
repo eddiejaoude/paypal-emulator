@@ -53,7 +53,7 @@ export default defineConfig({
     // never run.
     reporters: [
       "verbose",
-      resolve(__dirname, "tests/contract/support/report.ts"),
+      resolve(import.meta.dirname, "tests/contract/support/report.ts"),
     ],
     // One worker, one file at a time: Vitest's top-level pool options.
     fileParallelism: false,
@@ -85,22 +85,28 @@ export default defineConfig({
       // file, checked against the temp data dir the test file asked for.
       {
         find: /^@libsql\/client(?:\/(?:node|sqlite3))?$/,
-        replacement: resolve(__dirname, "tests/stubs/libsql-guard.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "tests/stubs/libsql-guard.ts",
+        ),
       },
       // And the resolution of the data directory itself, which is the half
       // the open-side guard cannot see: a `state.json` read opens no
       // database.
       {
         find: /^@\/lib\/env-flags$/,
-        replacement: resolve(__dirname, "tests/stubs/env-flags-guard.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "tests/stubs/env-flags-guard.ts",
+        ),
       },
       // server-only throws outside a React Server context; the emulator
       // surface is PayPal Emulator's own route, loaded here in plain Node.
       {
         find: "server-only",
-        replacement: resolve(__dirname, "tests/stubs/server-only.ts"),
+        replacement: resolve(import.meta.dirname, "tests/stubs/server-only.ts"),
       },
-      { find: "@", replacement: resolve(__dirname) },
+      { find: "@", replacement: resolve(import.meta.dirname) },
     ],
   },
 });

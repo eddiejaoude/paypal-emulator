@@ -203,9 +203,16 @@ export default defineConfig({
       // node:fs guard can see, so an import of it would have been the one
       // local open nothing checked. The remaining entrypoints (`/web`,
       // `/http`, `/ws`) speak to a server and cannot open a file at all.
+      //
+      // `import.meta.dirname`, not `__dirname`: this file is `.mts` so Vite
+      // loads it as ESM, and Vite's `configLoader: 'native'` check reports
+      // a CommonJS global in an ESM config (#1391).
       {
         find: /^@libsql\/client(?:\/(?:node|sqlite3))?$/,
-        replacement: resolve(__dirname, "tests/stubs/libsql-guard.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "tests/stubs/libsql-guard.ts",
+        ),
       },
       // And every resolution of the data directory itself, which is the half
       // the open-side guard cannot see: a test that only READS `state.json`
@@ -214,15 +221,18 @@ export default defineConfig({
       // stub's own import of the real module is not sent back into the stub.
       {
         find: /^@\/lib\/env-flags$/,
-        replacement: resolve(__dirname, "tests/stubs/env-flags-guard.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "tests/stubs/env-flags-guard.ts",
+        ),
       },
       // server-only throws outside a React Server context; unit tests run in
       // plain Node, so stub it out.
       {
         find: "server-only",
-        replacement: resolve(__dirname, "tests/stubs/server-only.ts"),
+        replacement: resolve(import.meta.dirname, "tests/stubs/server-only.ts"),
       },
-      { find: "@", replacement: resolve(__dirname) },
+      { find: "@", replacement: resolve(import.meta.dirname) },
     ],
   },
 });
