@@ -861,20 +861,31 @@ describe("an id only a delivery named (#1370)", () => {
     expect(deliveryIds(journey)).toEqual(["WH-NAMES-ORDER"]);
   });
 
-  it("reaches that checkout from the capture the delivery was about", async () => {
-    await deliver({
-      id: "WH-CAPTURE-OF-ORDER",
-      type: "PAYMENT.CAPTURE.COMPLETED",
-      resourceType: "capture",
-      resourceId: CAPTURE_ID,
-      relatedOrderId: ORDER_ID,
-    });
+  it.each([
+    ["capture", "PAYMENT.CAPTURE.COMPLETED", CAPTURE_ID],
+    ["authorization", "PAYMENT.AUTHORIZATION.CREATED", "AUTH-OF-ORDER"],
+    ["refund", "PAYMENT.CAPTURE.REFUNDED", "REF-OF-ORDER"],
+  ] as const)(
+    "reaches that checkout from the %s the delivery was about",
+    async (resourceType, type, id) => {
+      // The hop is shared by the three payment kinds (DELIVERED_KINDS and
+      // paymentKind in lib/journey-store.ts), so each one is pinned: dropping
+      // any of them would root the id as itself instead of its order.
+      await deliver({
+        id: `WH-${resourceType}-OF-ORDER`,
+        type,
+        resourceType,
+        resourceId: id,
+        relatedOrderId: ORDER_ID,
+      });
 
-    const journey = await journeyForResource(CAPTURE_ID);
-    if (!journey) throw new Error("no journey");
-    expect(journey.focusOrderId).toBe(ORDER_ID);
-    expect(deliveryIds(journey)).toEqual(["WH-CAPTURE-OF-ORDER"]);
-  });
+      const journey = await journeyForResource(id);
+      if (!journey) throw new Error("no journey");
+      expect(journey.root?.kind).toBe("order");
+      expect(journey.focusOrderId).toBe(ORDER_ID);
+      expect(deliveryIds(journey)).toEqual([`WH-${resourceType}-OF-ORDER`]);
+    },
+  );
 
   it("inspects a subscription as its own story, every delivery that named it included", async () => {
     await deliver({
