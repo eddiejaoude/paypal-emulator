@@ -1221,7 +1221,7 @@ function inspectRecords(evidence: JourneyEvidence, root: JourneyRoot): Journey {
   }
 
   for (const delivery of evidence.deliveries) {
-    events.push(deliveryEvent(delivery, startedAt, undefined));
+    events.push(deliveryEvent(delivery, startedAt, undefined, root));
     for (const [index, attempt] of delivery.attempts.entries()) {
       events.push(
         attemptEvent(
@@ -2307,10 +2307,16 @@ const VERIFIED: readonly EventVerification[] = [
   "polled",
 ];
 
+/**
+ * One delivery on a trace. `root` is set for a story that is not a checkout
+ * (inspectRecords): its delivery named that root rather than a payment, so
+ * the summary and the evidence label say which id it named (#1370).
+ */
 function deliveryEvent(
   delivery: JourneyDelivery,
   startedAt: string,
   captureId: string | undefined,
+  root?: JourneyRoot,
 ): JourneyEvent {
   const verified = VERIFIED.includes(delivery.verification);
   const pending = delivery.verification === "verification-pending";
@@ -2325,12 +2331,13 @@ function deliveryEvent(
     note: VERIFICATION_LABELS[delivery.verification],
     outcome: verified ? "success" : pending ? "missing" : "error",
     summary: verified
-      ? "The delivery names this payment explicitly, and PayPal Emulator verified its signature against the raw body before parsing it."
+      ? `The delivery names ${root ? `${root.label} ${root.id}` : "this payment"} explicitly, and PayPal Emulator verified its signature against the raw body before parsing it.`
       : pending
         ? "The delivery arrived and its signature has not been answered yet, so PayPal Emulator holds it rather than deciding either way."
         : "The delivery arrived and PayPal Emulator could not authenticate it, so it was never forwarded to your handler.",
-    evidenceLabel:
-      captureId && resourceId === captureId
+    evidenceLabel: root
+      ? `${root.label} ${root.id} named in the webhook payload`
+      : captureId && resourceId === captureId
         ? `capture id ${captureId} in the webhook resource`
         : `order id in the webhook resource`,
     requestEvidence: evidenceBody(delivery.rawBody),
