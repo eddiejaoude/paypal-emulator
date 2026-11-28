@@ -2310,7 +2310,11 @@ const VERIFIED: readonly EventVerification[] = [
 /**
  * One delivery on a trace. `root` is set for a story that is not a checkout
  * (inspectRecords): its delivery named that root rather than a payment, so
- * the summary and the evidence label say which id it named (#1370).
+ * the summary and the evidence label say which id it named (#1370). A root
+ * that is the delivery itself (a webhook root) names nothing but itself, so
+ * it says that instead of "the delivery names Webhook event WH-… explicitly".
+ * Mid-sentence the root's kind is lower case; its chip label keeps the
+ * capital only where it starts the string.
  */
 function deliveryEvent(
   delivery: JourneyDelivery,
@@ -2321,6 +2325,10 @@ function deliveryEvent(
   const verified = VERIFIED.includes(delivery.verification);
   const pending = delivery.verification === "verification-pending";
   const resourceId = deliveryResourceId(delivery);
+  const ownRoot = root?.kind === "webhook";
+  const named = !root
+    ? "this payment"
+    : `${root.label.toLowerCase()} ${root.id}`;
   return {
     id: delivery.id,
     at: since(startedAt, delivery.receivedAt),
@@ -2331,12 +2339,16 @@ function deliveryEvent(
     note: VERIFICATION_LABELS[delivery.verification],
     outcome: verified ? "success" : pending ? "missing" : "error",
     summary: verified
-      ? `The delivery names ${root ? `${root.label} ${root.id}` : "this payment"} explicitly, and PayPal Emulator verified its signature against the raw body before parsing it.`
+      ? ownRoot
+        ? "This delivery is the story, and PayPal Emulator verified its signature against the raw body before parsing it."
+        : `The delivery names ${named} explicitly, and PayPal Emulator verified its signature against the raw body before parsing it.`
       : pending
         ? "The delivery arrived and its signature has not been answered yet, so PayPal Emulator holds it rather than deciding either way."
         : "The delivery arrived and PayPal Emulator could not authenticate it, so it was never forwarded to your handler.",
     evidenceLabel: root
-      ? `${root.label} ${root.id} named in the webhook payload`
+      ? ownRoot
+        ? `${root.label} ${root.id}, the delivery itself`
+        : `${root.label} ${root.id} named in the webhook payload`
       : captureId && resourceId === captureId
         ? `capture id ${captureId} in the webhook resource`
         : `order id in the webhook resource`,

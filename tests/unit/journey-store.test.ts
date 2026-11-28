@@ -903,10 +903,15 @@ describe("an id only a delivery named (#1370)", () => {
     });
     expect(journey.steps).toEqual([]);
     expect(deliveryIds(journey)).toEqual(["WH-SUB-ACTIVATED", "WH-SUB-SALE"]);
-    // The evidence names the subscription, not a payment it never was.
-    expect(
-      journey.events.find((event) => event.id === "WH-SUB-SALE")?.evidenceLabel,
-    ).toBe(`Subscription ${SUBSCRIPTION_ID} named in the webhook payload`);
+    // The evidence names the subscription, not a payment it never was, and
+    // mid-sentence its kind is lower case.
+    const sale = journey.events.find((event) => event.id === "WH-SUB-SALE");
+    expect(sale?.evidenceLabel).toBe(
+      `Subscription ${SUBSCRIPTION_ID} named in the webhook payload`,
+    );
+    expect(sale?.summary).toBe(
+      `The delivery names subscription ${SUBSCRIPTION_ID} explicitly, and PayPal Emulator verified its signature against the raw body before parsing it.`,
+    );
   });
 
   it("follows a sale to the subscription its payload names", async () => {
@@ -977,6 +982,16 @@ describe("an id only a delivery named (#1370)", () => {
       id: "WH-TOKEN",
       label: "Webhook event",
     });
+    expect(journey.mode).toBe("offline");
+    // The delivery is on the trace, not only named as the root.
+    expect(deliveryIds(journey)).toEqual(["WH-TOKEN"]);
+    const token = journey.events.find((event) => event.id === "WH-TOKEN");
+    expect(token?.summary).toBe(
+      "This delivery is the story, and PayPal Emulator verified its signature against the raw body before parsing it.",
+    );
+    expect(token?.evidenceLabel).toBe(
+      "Webhook event WH-TOKEN, the delivery itself",
+    );
   });
 
   it("answers nothing for an id a payload carries in no field it is linked by", async () => {

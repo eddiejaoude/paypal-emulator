@@ -977,8 +977,16 @@ async function journeyEvidenceFromDeliveries(
   }
   /* A resource no journey root describes, whose payload named nothing to
      follow: the delivery that named it is the story, as a delivery that
-     names no order is (the transmission id seed above). */
-  return journeyEvidenceForResource(earliest.id, [...followed, id]);
+     names no order is (the transmission id seed above). It is already in
+     hand, so it goes on the trace as read rather than being looked up again
+     by its id, which would read it back without the delivery itself. */
+  return inspected({
+    root: { kind: "webhook", id: earliest.id, label: rootLabel("webhook") },
+    logs: [],
+    startedAt: earliest.receivedAt,
+    mode,
+    deliveries: [earliest],
+  });
 }
 
 /** Recorded calls oldest first, with a stable tie-break on the id. */
