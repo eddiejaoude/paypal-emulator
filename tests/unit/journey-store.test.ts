@@ -1101,9 +1101,10 @@ describe("the deliveries that named an inspected root (#1393)", () => {
     const journey = buildJourney(evidence);
     expect(journey.root?.kind).toBe("subscription");
     expect(journey.steps).toEqual([]);
-    // Both deliveries came after the call, so the call's createdAt (the
-    // record() clock's first tick) stays the start.
-    expect(journey.startedAt).toBe("2026-09-16T09:00:01.000Z");
+    // Both deliveries came after the call, so the call's start stays the
+    // story's: recorded at the record() clock's first tick, 09:00:01.000,
+    // after 120 ms.
+    expect(journey.startedAt).toBe("2026-09-16T09:00:00.880Z");
     expect(journey.events.map((event) => event.id)).toEqual([
       `log-${SUBSCRIPTION_ID}`,
       "WH-SUB-ACTIVATED",
@@ -1215,9 +1216,9 @@ describe("the deliveries that named an inspected root (#1393)", () => {
 
   it("keeps the call's start for a delivery that arrived while the call was in flight", async () => {
     // The call is recorded at 09:00:01.000 after 120 ms (record()), so it
-    // went out at 09:00:00.880. A delivery it caused is stamped inside that
-    // window, before the call's createdAt: it must not start the story, or
-    // the effect is drawn above its cause.
+    // went out at 09:00:00.880 and the story starts there. A delivery it
+    // caused is stamped inside that window, before the call's createdAt: it
+    // must not start the story, or the effect is drawn above its cause.
     await recordNaming(
       SUBSCRIPTION_ID,
       "subscription",
@@ -1233,10 +1234,46 @@ describe("the deliveries that named an inspected root (#1393)", () => {
 
     const journey = await journeyForResource(SUBSCRIPTION_ID);
     if (!journey) throw new Error("no journey");
-    expect(journey.startedAt).toBe("2026-09-16T09:00:01.000Z");
+    expect(journey.startedAt).toBe("2026-09-16T09:00:00.880Z");
     expect(journey.events.map((event) => event.id)).toEqual([
       `log-${SUBSCRIPTION_ID}`,
       "WH-IN-FLIGHT",
+    ]);
+  });
+
+  it("draws a delivery a later call caused after that call, not above it", async () => {
+    // Two calls name the subscription: the create, recorded at 09:00:01.000,
+    // and a cancel recorded at 09:00:02.000, each after 120 ms (record()), so
+    // the cancel went out at 09:00:01.880. Its BILLING.SUBSCRIPTION.CANCELLED
+    // is stamped inside that window, before the cancel's createdAt. Placing
+    // the cancel at its createdAt drew the delivery above the call that
+    // caused it, for every call but the first.
+    await recordNaming(
+      SUBSCRIPTION_ID,
+      "subscription",
+      "/v1/billing/subscriptions",
+    );
+    await record({
+      id: "log-cancel",
+      path: `/v1/billing/subscriptions/${SUBSCRIPTION_ID}/cancel`,
+      status: 204,
+      responseBody: "",
+      refs: [{ id: SUBSCRIPTION_ID, kind: "subscription", source: "path" }],
+    });
+    await deliver({
+      id: "WH-CANCELLED",
+      type: "BILLING.SUBSCRIPTION.CANCELLED",
+      resourceType: "subscription",
+      resourceId: SUBSCRIPTION_ID,
+      receivedAt: "2026-09-16T09:00:01.950Z",
+    });
+
+    const journey = await journeyForResource(SUBSCRIPTION_ID);
+    if (!journey) throw new Error("no journey");
+    expect(journey.events.map((event) => [event.id, event.at])).toEqual([
+      [`log-${SUBSCRIPTION_ID}`, 0],
+      ["log-cancel", 1000],
+      ["WH-CANCELLED", 1070],
     ]);
   });
 

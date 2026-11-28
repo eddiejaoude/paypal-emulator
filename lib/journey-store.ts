@@ -795,37 +795,32 @@ export async function journeyEvidenceForResource(
      so they are read here, with the same three-column read an id only a
      delivery named uses.
 
-     The story starts at the first call, unless a delivery arrived before
-     that call BEGAN. Not before it was recorded: the two stamps come from
-     different points of one request. The emulator stamps a delivery the
-     call caused while the call is still in flight (emitWebhook in
-     lib/emulator/events.ts, fired from inside the handler), and the call's
-     createdAt is stamped later, when the proxy records it after the answer
-     (recordApiCall in lib/api-log-record.ts). Measured on the e2e server,
-     a subscription's BILLING.SUBSCRIPTION.CREATED landed before its POST's
-     createdAt in every run (1 to 15 ms, the most on a cold server), and
-     comparing against createdAt drew that effect above its cause.
-     createdAt - durationMs is when the call went out, so a delivery inside
-     the call's own window keeps the call's start, is clamped to its 0 ms,
-     and sorts after it (calls go in first and the sort is stable). One that
-     arrived before it is drawn before it rather than pinned to the call's
-     0 ms. */
+     The story starts at the earlier of the first call's start and the first
+     delivery. A call's start is createdAt - durationMs, when it went out,
+     and the trace places every call there (inspectRecords in
+     lib/journey-model.ts): the proxy stamps createdAt after the answer
+     (recordApiCall in lib/api-log-record.ts), while the emulator stamps a
+     delivery the call caused with the call still in flight (emitWebhook in
+     lib/emulator/events.ts, fired from inside the handler). Measured on the
+     e2e server, a subscription's BILLING.SUBSCRIPTION.CREATED landed 1 to
+     15 ms before its POST's createdAt. Read on one footing, a delivery
+     inside any call's window sorts after that call, and one that arrived
+     before every call starts the story. The earliest start over all the
+     calls, not the first recorded call's: a slower call can be recorded
+     later and have gone out first. */
   const ownKind = kinds[0];
   if (!orderId && ownKind) {
     const ordered = byCreatedAt(seedPage.logs);
     const deliveries = await getEventsNamingId(trimmed, MAX_JOURNEY_DELIVERIES);
-    const firstCall = ordered[0];
-    const firstCallAt = firstCall?.createdAt ?? nowIso();
-    const firstCallBegan =
-      Date.parse(firstCallAt) - (firstCall?.durationMs ?? 0);
-    const firstDelivery = deliveries[0]?.receivedAt;
+    const firstDelivery = deliveries[0];
+    const startedAtMs = Math.min(
+      ...ordered.map((log) => Date.parse(log.createdAt) - log.durationMs),
+      ...(firstDelivery ? [Date.parse(firstDelivery.receivedAt)] : []),
+    );
     return inspected({
       root: { kind: ownKind, id: trimmed, label: rootLabel(ownKind) },
       logs: ordered,
-      startedAt:
-        firstDelivery && Date.parse(firstDelivery) < firstCallBegan
-          ? firstDelivery
-          : firstCallAt,
+      startedAt: new Date(startedAtMs).toISOString(),
       mode: ordered.every((log) => log.target === "emulator")
         ? "offline"
         : "sandbox",

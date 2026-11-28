@@ -234,6 +234,23 @@ test.describe("Inspecting a journey from a recorded id", () => {
       subscriptionId,
       "BILLING.SUBSCRIPTION.ACTIVATED",
     );
+    /* Cancelled through the proxy too, so a second recorded call names the
+       subscription and causes a delivery of its own: the cancel handler
+       fires BILLING.SUBSCRIPTION.CANCELLED while the call is in flight,
+       which is the same stamp gap as the create's, one call later. */
+    const cancelled = await request.post(
+      `${PROXY}/v1/billing/subscriptions/${subscriptionId}/cancel`,
+      {
+        headers: await authed(request),
+        data: { reason: "Inspected journey ordering (#1393)" },
+      },
+    );
+    expect(cancelled.status()).toBe(204);
+    await deliveryNaming(
+      request,
+      subscriptionId,
+      "BILLING.SUBSCRIPTION.CANCELLED",
+    );
     const delivery = {
       name: /^Webhook received and verified, BILLING\.SUBSCRIPTION\.ACTIVATED, /,
     };
@@ -246,14 +263,14 @@ test.describe("Inspecting a journey from a recorded id", () => {
       }),
     ).toBeVisible();
     /* In order, not only present: the one place the proxy's createdAt and
-       the emulator's receivedAt meet unfrozen. The emulator stamps the
-       create's delivery while the call is still in flight, before the proxy
-       records the call, so a start taken from whichever stamp is earlier
-       would draw the delivery above the call that caused it. */
+       the emulator's receivedAt meet unfrozen. The emulator stamps each
+       call's delivery while the call is still in flight, before the proxy
+       records the call, so placing a call where it was recorded would draw
+       its delivery above it: the create's, and the cancel's after it. */
     const trace = page
       .getByRole("list", { name: "Recorded journey events", exact: true })
       .getByRole("button");
-    await expect(trace).toHaveCount(3);
+    await expect(trace).toHaveCount(5);
     expect(
       await trace.evaluateAll((rows) =>
         rows.map((row) => row.getAttribute("aria-label") ?? ""),
@@ -266,6 +283,14 @@ test.describe("Inspecting a journey from a recorded id", () => {
         /^Webhook received and verified, BILLING\.SUBSCRIPTION\.CREATED, /,
       ),
       expect.stringMatching(delivery.name),
+      expect.stringMatching(
+        new RegExp(
+          `^POST cancel, POST /\\.\\.\\./cancel, via PayPal Emulator, path /v1/billing/subscriptions/${subscriptionId}/cancel, `,
+        ),
+      ),
+      expect.stringMatching(
+        /^Webhook received and verified, BILLING\.SUBSCRIPTION\.CANCELLED, /,
+      ),
     ]);
 
     await page.goto(`/dashboard/journeys/${encodeURIComponent(eventId)}`);
