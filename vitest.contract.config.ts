@@ -36,12 +36,13 @@ export default defineConfig({
     testTimeout: 60_000,
     hookTimeout: 60_000,
     retry: 0,
-    // Vitest 4's default reporter prints console output from FAILING tests
-    // only, and everything this suite RECORDS rather than fails — a
-    // `knownDrift` entry, a `sandboxOnly` skip, a cleanup that could not undo
-    // itself — is a console.warn from a passing one. Without the verbose
-    // reporter a recorded difference is invisible on exactly the run where it
-    // matters: the green one.
+    // With no reporters set, Vitest 5 picks the `minimal` reporter when it
+    // detects an AI coding agent, and that one prints console output from
+    // FAILING tests only, while everything this suite RECORDS rather than
+    // fails — a `knownDrift` entry, a `sandboxOnly` skip, a cleanup that could
+    // not undo itself — is a console.warn from a passing one. Naming the
+    // verbose reporter keeps a recorded difference on screen whoever runs the
+    // suite, on exactly the run where it matters: the green one.
     //
     // Beside it, the run's own record: tests/contract/support/report.ts
     // writes contract-report.txt from these same task results, so a GREEN
@@ -54,7 +55,7 @@ export default defineConfig({
       "verbose",
       resolve(__dirname, "tests/contract/support/report.ts"),
     ],
-    // One worker, one file at a time: Vitest 4's top-level pool options.
+    // One worker, one file at a time: Vitest's top-level pool options.
     fileParallelism: false,
     maxWorkers: 1,
     // The same process-wide policy the offline projects run under

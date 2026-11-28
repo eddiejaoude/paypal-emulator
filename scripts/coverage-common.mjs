@@ -361,7 +361,7 @@ export const branchesPct = (files, predicate = () => true) => {
 // monocart maps each half's branches from the GENERATED code back to the
 // source and merges two halves' copies of a branch only when their mapped
 // start AND end offsets are identical (`mergeV8Data`, node_modules/
-// monocart-coverage-reports/lib/converter/converter.js, the same in 2.13.2 and
+// monocart-coverage-reports/lib/converter/converter.js, both halves on
 // 3.2.1). The unit half is Vitest's transform and the e2e half is a minified
 // Turbopack build, and they rarely agree: `if (guard) return guard;` in
 // app/actions/approval.ts mapped to 1886-1910 from one and 1886-1914 from the

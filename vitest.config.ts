@@ -57,12 +57,17 @@ const coverageEnabled = process.env.COVERAGE === "1";
  * `--coverage.enabled=false`), which no env test would.
  *
  * On stderr, so a run piping stdout into a machine-readable reporter still
- * shows it. Latched on the realm, not in module scope, because vite loads this
- * config three times in one process (the root resolve plus each project) and
- * every load is a fresh module instance. Not armed inside a worker: a test
- * that imports this config (tests/unit/contract-suite-isolation.test.ts) would
- * otherwise arm a handler in a process that generates no report and print the
- * notice during a perfectly healthy full run.
+ * shows it. Latched on the realm, not in module scope, because every load of
+ * this config is a fresh module instance and one process can load it more
+ * than once: once under Vitest 5 while both projects share the root's Vite
+ * server (`sharedViteServer`), and three times when they do not, which is
+ * what Vitest 4 always did (the root resolve plus each project; measured with
+ * `--sharedViteServer=false`). A project that sets its own `plugins`,
+ * `resolve` or `alias`, among others, stops sharing. Not armed inside a
+ * worker: a test that imports this config
+ * (tests/unit/contract-suite-isolation.test.ts) would otherwise arm a handler
+ * in a process that generates no report and print the notice during a
+ * perfectly healthy full run.
  *
  * Silent when the run already failed. Vitest cleans the report directory at
  * startup and skips report generation when a test fails, so a failing
@@ -144,7 +149,9 @@ export default defineConfig({
     // reports and two floors (#80).
     projects: [
       {
-        // `extends: true` inherits the resolve aliases below; without it the
+        // `extends: true` inherits the resolve aliases below, guards included.
+        // It is Vitest 5's default for an inline project, and stays spelled
+        // out because both projects depend on it: with `extends: false` the
         // "@/…" imports every test uses would not resolve in the project.
         extends: true,
         test: {
