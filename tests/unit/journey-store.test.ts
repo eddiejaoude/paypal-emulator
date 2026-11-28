@@ -713,10 +713,10 @@ describe("seeds that are not an order", () => {
     expect(journey.steps).toEqual([]);
   });
 
-  it("keeps a delivery whose named order has no evidence, rather than 404-ing it", async () => {
-    // The delivery names an order PayPal Emulator holds nothing for. The recursive
-    // build returns null, and the read falls through to the delivery itself
-    // rather than turning a delivery PayPal Emulator does hold into a 404 (#444 review).
+  it("follows a delivery to the order its payload named, even with no call for that order", async () => {
+    // No call ever named ORD-NO-CALLS, but this delivery did, and a delivery
+    // is a record: the order is the story and the delivery is part of it
+    // (#1370). It used to fall through to the delivery alone.
     await addEvent({
       id: "WH-GHOST-ORDER",
       type: "PAYMENT.CAPTURE.COMPLETED",
@@ -726,18 +726,48 @@ describe("seeds that are not an order", () => {
         event_type: "PAYMENT.CAPTURE.COMPLETED",
         resource: {
           id: CAPTURE_ID,
-          supplementary_data: { related_ids: { order_id: "ORD-NO-EVIDENCE" } },
+          supplementary_data: { related_ids: { order_id: "ORD-NO-CALLS" } },
         },
       }),
       forwarded: false,
       attempts: [],
       verification: "paypal-emulator-signed",
       origin: "local",
-      resourceId: CAPTURE_ID,
-      relatedOrderId: "ORD-NO-EVIDENCE",
     });
 
     const journey = await journeyForResource("WH-GHOST-ORDER");
+    if (!journey) throw new Error("no journey: a held delivery must not 404");
+    expect(journey.root?.kind).toBe("order");
+    expect(journey.focusOrderId).toBe("ORD-NO-CALLS");
+    expect(journey.events.map((event) => event.id)).toContain("WH-GHOST-ORDER");
+  });
+
+  it("keeps a delivery whose named order cannot be read, rather than 404-ing it", async () => {
+    // An order id longer than any stored id is refused before a lookup, so
+    // the hop returns null and the read falls through to the delivery itself
+    // rather than turning a delivery PayPal Emulator does hold into a 404
+    // (#444 review).
+    await addEvent({
+      id: "WH-UNREADABLE-ORDER",
+      type: "PAYMENT.CAPTURE.COMPLETED",
+      receivedAt: "2026-09-16T12:25:00.000Z",
+      headers: {},
+      rawBody: JSON.stringify({
+        event_type: "PAYMENT.CAPTURE.COMPLETED",
+        resource: {
+          id: CAPTURE_ID,
+          supplementary_data: {
+            related_ids: { order_id: "O".repeat(MAX_SEED_ID_LENGTH + 1) },
+          },
+        },
+      }),
+      forwarded: false,
+      attempts: [],
+      verification: "paypal-emulator-signed",
+      origin: "local",
+    });
+
+    const journey = await journeyForResource("WH-UNREADABLE-ORDER");
     if (!journey) throw new Error("no journey: a held delivery must not 404");
     expect(journey.root?.kind).toBe("webhook");
     expect(journey.steps).toEqual([]);
@@ -760,6 +790,235 @@ describe("seeds that are not an order", () => {
     });
     expect(journey.events).toHaveLength(1);
     expect(journey.steps).toEqual([]);
+  });
+});
+
+describe("an id only a delivery named (#1370)", () => {
+  /**
+   * One stored delivery whose payload names `resourceId`, and no call. The
+   * store reads the linking ids out of the body, so the related order and
+   * subscription go where PayPal puts them.
+   */
+  async function deliver(opts: {
+    id: string;
+    type: string;
+    resourceType: string;
+    resourceId: string;
+    relatedOrderId?: string;
+    relatedSubscriptionId?: string;
+    receivedAt?: string;
+  }): Promise<void> {
+    await addEvent({
+      id: opts.id,
+      type: opts.type,
+      receivedAt: opts.receivedAt ?? "2026-09-16T12:00:00.000Z",
+      headers: {},
+      rawBody: JSON.stringify({
+        event_type: opts.type,
+        resource_type: opts.resourceType,
+        resource: {
+          id: opts.resourceId,
+          ...(opts.relatedOrderId
+            ? {
+                supplementary_data: {
+                  related_ids: { order_id: opts.relatedOrderId },
+                },
+              }
+            : {}),
+          ...(opts.relatedSubscriptionId
+            ? { billing_agreement_id: opts.relatedSubscriptionId }
+            : {}),
+        },
+      }),
+      forwarded: false,
+      attempts: [],
+      verification: "paypal-emulator-signed",
+      origin: "local",
+    });
+  }
+
+  const deliveryIds = (journey: { events: readonly { id: string }[] }) =>
+    journey.events
+      .map((event) => event.id)
+      .filter((id) => id.startsWith("WH-"));
+
+  it("inspects an order a delivery named as its checkout, delivery included", async () => {
+    await deliver({
+      id: "WH-NAMES-ORDER",
+      type: "PAYMENT.CAPTURE.COMPLETED",
+      resourceType: "capture",
+      resourceId: CAPTURE_ID,
+      relatedOrderId: ORDER_ID,
+    });
+
+    const journey = await journeyForResource(ORDER_ID);
+    if (!journey) throw new Error("no journey: a delivered order must not 404");
+    expect(journey.status).toBe("inspected");
+    expect(journey.source).toBe("unknown");
+    expect(journey.mode).toBe("offline");
+    expect(journey.root?.kind).toBe("order");
+    expect(journey.focusOrderId).toBe(ORDER_ID);
+    expect(deliveryIds(journey)).toEqual(["WH-NAMES-ORDER"]);
+  });
+
+  it("reaches that checkout from the capture the delivery was about", async () => {
+    await deliver({
+      id: "WH-CAPTURE-OF-ORDER",
+      type: "PAYMENT.CAPTURE.COMPLETED",
+      resourceType: "capture",
+      resourceId: CAPTURE_ID,
+      relatedOrderId: ORDER_ID,
+    });
+
+    const journey = await journeyForResource(CAPTURE_ID);
+    if (!journey) throw new Error("no journey");
+    expect(journey.focusOrderId).toBe(ORDER_ID);
+    expect(deliveryIds(journey)).toEqual(["WH-CAPTURE-OF-ORDER"]);
+  });
+
+  it("inspects a subscription as its own story, every delivery that named it included", async () => {
+    await deliver({
+      id: "WH-SUB-ACTIVATED",
+      type: "BILLING.SUBSCRIPTION.ACTIVATED",
+      resourceType: "subscription",
+      resourceId: SUBSCRIPTION_ID,
+      receivedAt: "2026-09-16T12:00:00.000Z",
+    });
+    // A sale names its subscription only in related_subscription_id.
+    await deliver({
+      id: "WH-SUB-SALE",
+      type: "PAYMENT.SALE.COMPLETED",
+      resourceType: "sale",
+      resourceId: "SALE-FOR-SUB",
+      relatedSubscriptionId: SUBSCRIPTION_ID,
+      receivedAt: "2026-09-16T12:05:00.000Z",
+    });
+
+    const journey = await journeyForResource(SUBSCRIPTION_ID);
+    if (!journey) throw new Error("no journey");
+    expect(journey.root).toEqual({
+      kind: "subscription",
+      id: SUBSCRIPTION_ID,
+      label: "Subscription",
+    });
+    expect(journey.steps).toEqual([]);
+    expect(deliveryIds(journey)).toEqual(["WH-SUB-ACTIVATED", "WH-SUB-SALE"]);
+    // The evidence names the subscription, not a payment it never was.
+    expect(
+      journey.events.find((event) => event.id === "WH-SUB-SALE")?.evidenceLabel,
+    ).toBe(`Subscription ${SUBSCRIPTION_ID} named in the webhook payload`);
+  });
+
+  it("follows a sale to the subscription its payload names", async () => {
+    await deliver({
+      id: "WH-SALE",
+      type: "PAYMENT.SALE.COMPLETED",
+      resourceType: "sale",
+      resourceId: "SALE-FOLLOWED",
+      relatedSubscriptionId: SUBSCRIPTION_ID,
+    });
+
+    const journey = await journeyForResource("SALE-FOLLOWED");
+    if (!journey) throw new Error("no journey");
+    expect(journey.root?.kind).toBe("subscription");
+    expect(journey.root?.id).toBe(SUBSCRIPTION_ID);
+  });
+
+  it.each([
+    ["dispute", "dispute", "PP-D-1370"],
+    ["invoices", "invoice", "INV2-1370"],
+    ["payouts", "payout", "PAYOUT-1370"],
+    ["payouts_item", "payout", "PAYOUT-ITEM-1370"],
+    ["authorization", "authorization", "AUTH-1370"],
+  ] as const)(
+    "roots a %s delivery's resource as a %s with no checkout guide",
+    async (resourceType, kind, id) => {
+      await deliver({
+        id: `WH-${id}`,
+        type: "SOME.EVENT",
+        resourceType,
+        resourceId: id,
+      });
+
+      const journey = await journeyForResource(id);
+      if (!journey) throw new Error("no journey");
+      expect(journey.root?.kind).toBe(kind);
+      expect(journey.steps).toEqual([]);
+      expect(deliveryIds(journey)).toEqual([`WH-${id}`]);
+    },
+  );
+
+  it("keeps a capture whose delivery names no order as its own story", async () => {
+    await deliver({
+      id: "WH-LONE-CAPTURE",
+      type: "PAYMENT.CAPTURE.COMPLETED",
+      resourceType: "capture",
+      resourceId: "CAP-NO-ORDER",
+    });
+
+    const journey = await journeyForResource("CAP-NO-ORDER");
+    if (!journey) throw new Error("no journey");
+    expect(journey.root?.kind).toBe("capture");
+    expect(journey.focusOrderId).toBeUndefined();
+  });
+
+  it("falls back to the delivery for a kind no root describes, with nothing to follow", async () => {
+    await deliver({
+      id: "WH-TOKEN",
+      type: "VAULT.PAYMENT-TOKEN.CREATED",
+      resourceType: "payment-token",
+      resourceId: "TOKEN-1370",
+    });
+
+    const journey = await journeyForResource("TOKEN-1370");
+    if (!journey) throw new Error("no journey: a delivered id must not 404");
+    expect(journey.root).toEqual({
+      kind: "webhook",
+      id: "WH-TOKEN",
+      label: "Webhook event",
+    });
+  });
+
+  it("answers nothing for an id a payload carries in no field it is linked by", async () => {
+    // Only resource.id, related order and related subscription link a
+    // delivery; an id sitting anywhere else in the body is not a record of it.
+    await addEvent({
+      id: "WH-MENTIONS",
+      type: "PAYMENT.CAPTURE.COMPLETED",
+      receivedAt: "2026-09-16T12:00:00.000Z",
+      headers: {},
+      rawBody: JSON.stringify({
+        resource: { id: "CAP-OTHER", custom_id: "ORD-ONLY-MENTIONED" },
+      }),
+      forwarded: false,
+      attempts: [],
+      verification: "paypal-emulator-signed",
+      origin: "local",
+      resourceId: "CAP-OTHER",
+    });
+
+    expect(await journeyForResource("ORD-ONLY-MENTIONED")).toBeNull();
+  });
+
+  it("reads at most 50 deliveries for one id, the oldest first", async () => {
+    for (let index = 0; index < 51; index += 1) {
+      await deliver({
+        id: `WH-MANY-${String(index).padStart(2, "0")}`,
+        type: "BILLING.SUBSCRIPTION.UPDATED",
+        resourceType: "subscription",
+        resourceId: SUBSCRIPTION_ID,
+        receivedAt: new Date(
+          Date.parse("2026-09-16T12:00:00.000Z") + index * 1000,
+        ).toISOString(),
+      });
+    }
+
+    const journey = await journeyForResource(SUBSCRIPTION_ID);
+    if (!journey) throw new Error("no journey");
+    const ids = deliveryIds(journey);
+    expect(ids).toHaveLength(50);
+    expect(ids[0]).toBe("WH-MANY-00");
+    expect(ids).not.toContain("WH-MANY-50");
   });
 });
 
