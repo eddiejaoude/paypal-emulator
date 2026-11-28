@@ -1617,10 +1617,15 @@ function project(input: ProjectInput): Built {
       why: WHY["order-created"],
       state: "waiting",
       focusEvent: -1,
+      /* An inspected order has no recording, and its page keeps only the
+         summary and action of this help (savedPendingHelp in
+         components/dashboard/journey-detail.tsx writes its own bullets), so
+         the summary is where the records-only wording has to live. */
       pending: {
         state: "waiting",
-        summary:
-          "PayPal Emulator has no record of this order being created: the create call is not in this recording, and no order record names it.",
+        summary: recordsOnly
+          ? "PayPal Emulator has no record of this order being created: no recorded call names it, and no payment record holds it."
+          : "PayPal Emulator has no record of this order being created: the create call is not in this recording, and no order record names it.",
         action: {
           label: "Open recorded requests",
           href: requestsFor(focusOrderId),

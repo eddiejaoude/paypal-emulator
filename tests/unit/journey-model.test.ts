@@ -772,8 +772,10 @@ describe("an inspected order no recorded call names (#1370)", () => {
     expect(journey.steps[0]?.title).toBe(
       "Order created through PayPal Emulator",
     );
+    // An inspected order has no recording, so the summary names the records
+    // PayPal Emulator does hold rather than a recording it never had.
     expect(journey.steps[0]?.pending?.summary).toBe(
-      "PayPal Emulator has no record of this order being created: the create call is not in this recording, and no order record names it.",
+      "PayPal Emulator has no record of this order being created: no recorded call names it, and no payment record holds it.",
     );
   });
 
