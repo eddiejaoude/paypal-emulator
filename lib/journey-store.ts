@@ -725,13 +725,14 @@ export async function journeyEvidenceForResource(
 
   /* A delivery, seeded by its transmission id. When its payload named an
      order, the order is the better story and the delivery is part of it;
-     when it named something else, the delivery IS the story. Follow the
-     order once only: not to itself, and not back to an order already
-     followed, so the hop cannot loop. An order with no evidence of its own
-     still resolves, from this very delivery (journeyEvidenceFromDeliveries,
-     #1370), so the only hop that leads nowhere is an order id the store
-     refuses to read (over MAX_SEED_ID_LENGTH). That one falls through to the
-     delivery alone rather than 404-ing a delivery PayPal Emulator does hold. */
+     when it named something else, the delivery IS the story, on the trace
+     with every attempt to forward it (#1393). Follow the order once only:
+     not to itself, and not back to an order already followed, so the hop
+     cannot loop. An order with no evidence of its own still resolves, from
+     this very delivery (journeyEvidenceFromDeliveries, #1370), so the only
+     hop that leads nowhere is an order id the store refuses to read (over
+     MAX_SEED_ID_LENGTH). That one falls through to the delivery alone rather
+     than 404-ing a delivery PayPal Emulator does hold. */
   if (seedPage.logs.length === 0 && delivery) {
     const orderFromDelivery = delivery.relatedOrderId?.trim();
     if (
@@ -750,6 +751,7 @@ export async function journeyEvidenceForResource(
       logs: [],
       startedAt: delivery.receivedAt,
       mode: "offline",
+      deliveries: [delivery],
     });
   }
 
@@ -762,6 +764,8 @@ export async function journeyEvidenceForResource(
       logs: [call],
       startedAt: call.createdAt,
       mode: call.target === "emulator" ? "offline" : "sandbox",
+      /* A call id is not a field any payload links a delivery by. */
+      deliveries: [],
     });
   }
 
@@ -785,18 +789,30 @@ export async function journeyEvidenceForResource(
   /* A resource that belongs to no order is its own story, and the checkout
      guide is not one of the things it can be told with: a subscription, an
      invoice, a payout or a dispute settles none of six steps about a
-     checkout. It keeps the trace, the resource map and the evidence. */
+     checkout. It keeps the trace, the resource map and the evidence, and
+     its trace holds the deliveries that named it as well as its calls
+     (#1393). With no focus order assemble would ask for no delivery at all,
+     so they are read here, with the same three-column read an id only a
+     delivery named uses. The story starts at whichever came first, so a
+     delivery that arrived before the first recorded call is drawn before
+     it rather than pinned to the call's 0 ms. */
   const ownKind = kinds[0];
   if (!orderId && ownKind) {
     const ordered = byCreatedAt(seedPage.logs);
-    const earliest = ordered[0];
+    const deliveries = await getEventsNamingId(trimmed, MAX_JOURNEY_DELIVERIES);
+    const firstCall = ordered[0]?.createdAt ?? nowIso();
+    const firstDelivery = deliveries[0]?.receivedAt;
     return inspected({
       root: { kind: ownKind, id: trimmed, label: rootLabel(ownKind) },
       logs: ordered,
-      startedAt: earliest?.createdAt ?? nowIso(),
+      startedAt:
+        firstDelivery && Date.parse(firstDelivery) < Date.parse(firstCall)
+          ? firstDelivery
+          : firstCall,
       mode: ordered.every((log) => log.target === "emulator")
         ? "offline"
         : "sandbox",
+      deliveries,
     });
   }
 
@@ -1011,9 +1027,10 @@ async function inspected(input: {
   logs: readonly ApiLogEntry[];
   startedAt: string;
   mode: JourneyMode;
-  /* The deliveries that named the root, when the caller already read them
-     (journeyEvidenceFromDeliveries). */
-  deliveries?: readonly ReceivedEvent[];
+  /* The deliveries that named the root, read by the caller. Required: a
+     root that is not a checkout has no focus order, so assemble's own read
+     would ask for none and the trace would silently drop them (#1393). */
+  deliveries: readonly ReceivedEvent[];
 }): Promise<JourneyEvidence> {
   const { root, logs, startedAt, mode, deliveries } = input;
   return assemble({
@@ -1030,7 +1047,7 @@ async function inspected(input: {
     logs,
     resolvedRoots: [],
     root,
-    ...(deliveries ? { deliveries } : {}),
+    deliveries,
   });
 }
 

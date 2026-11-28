@@ -4,6 +4,7 @@ import { test, expect } from "./support/coverage-fixture";
 import {
   PROXY,
   approveOrder,
+  approvedSubscription,
   authed,
   createOrder,
   createSubscription,
@@ -85,17 +86,19 @@ async function recordedCheckout(
 }
 
 /**
- * The transmission id of the stored delivery whose payload names `resourceId`.
+ * The transmission id of the stored delivery whose payload names `resourceId`,
+ * of `eventType` when one is given.
  *
- * Read from PayPal Emulator's own search index, which carries `${resourceId} ·
- * ${status}` as each event row's sub-label and the `?event=` deep link as its
- * href. Polled rather than slept on: the emulator signs and delivers its
- * capture event asynchronously, so the observable condition is the delivery
- * being stored, never a duration.
+ * Read from PayPal Emulator's own search index, which carries the event type
+ * as each event row's label, `${resourceId} · ${status}` as its sub-label and
+ * the `?event=` deep link as its href. Polled rather than slept on: the
+ * emulator signs and delivers its events asynchronously, so the observable
+ * condition is the delivery being stored, never a duration.
  */
 async function deliveryNaming(
   request: APIRequestContext,
   resourceId: string,
+  eventType?: string,
 ): Promise<string> {
   let eventId = "";
   await expect(async () => {
@@ -103,9 +106,15 @@ async function deliveryNaming(
     expect(res.status()).toBe(200);
     const items = (await res.json()) as SearchItem[];
     const hit = items.find(
-      (item) => item.type === "event" && item.sub.startsWith(resourceId),
+      (item) =>
+        item.type === "event" &&
+        item.sub.startsWith(resourceId) &&
+        (eventType === undefined || item.label === eventType),
     );
-    expect(hit, `a stored delivery names ${resourceId}`).toBeTruthy();
+    expect(
+      hit,
+      `a stored ${eventType ?? "delivery"} names ${resourceId}`,
+    ).toBeTruthy();
     eventId = hit?.id ?? "";
   }).toPass({ timeout: 20_000 });
   return eventId;
@@ -204,6 +213,53 @@ test.describe("Inspecting a journey from a recorded id", () => {
         "Inspected from recorded evidence. The checkout guide belongs to a recorded checkout, so this journey shows its trace, its resources and its evidence instead.",
       ),
     ).toBeVisible();
+  });
+
+  test("a subscription with a recorded call, and the delivery that named it, both show that delivery", async ({
+    page,
+    request,
+  }) => {
+    /* #1393. Created through the proxy, so a recorded call names the
+       subscription; approved, so the emulator delivers
+       BILLING.SUBSCRIPTION.ACTIVATED naming it too. The journey docs promise
+       the deliveries that named a subscription beside its calls, and a
+       delivery id whose payload named no order as the delivery itself. */
+    const subscriptionId = await approvedSubscription(request, {
+      base: PROXY,
+    });
+    /* Asked for by type: the create delivers BILLING.SUBSCRIPTION.CREATED
+       as well, and the approval's delivery is the one asserted below. */
+    const eventId = await deliveryNaming(
+      request,
+      subscriptionId,
+      "BILLING.SUBSCRIPTION.ACTIVATED",
+    );
+    const delivery = {
+      name: /^Webhook received and verified, BILLING\.SUBSCRIPTION\.ACTIVATED, /,
+    };
+
+    await page.goto(`/dashboard/journeys/${subscriptionId}`);
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: `Subscription ${subscriptionId}`,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", {
+        name: /^POST subscriptions, POST \/v1\/billing\/subscriptions, via PayPal Emulator/,
+      }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", delivery)).toBeVisible();
+
+    await page.goto(`/dashboard/journeys/${encodeURIComponent(eventId)}`);
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: `Webhook event ${eventId}`,
+      }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", delivery)).toBeVisible();
   });
 
   test("a seed nothing recorded is a 404 rather than an empty story", async ({
