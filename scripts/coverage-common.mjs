@@ -12,6 +12,7 @@
 // never-covered remainder there is the only place it can't clobber anything.
 
 import fs from "node:fs";
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
@@ -121,6 +122,39 @@ export const isMeasuredSource = (sourcePath) => {
   if (/^lib\/sample-.*\.ts$/.test(p)) return false;
   return true;
 };
+
+/**
+ * `isMeasuredSource`, asked of the module a V8 entry ran instead of the
+ * sources its map unpacks: the unit report's `entryFilter`, beside its
+ * `sourceFilter: isMeasuredSource` (vitest.config.ts).
+ *
+ * `sourceFilter` only sees what a usable source map unpacks. monocart 3
+ * discards a supplied map whose `mappings` is empty and reports the entry
+ * under its own path (`collectSourceMaps`, node_modules/monocart-coverage-
+ * reports/lib/converter/collect-source-maps.js), where no source filter
+ * runs; vitest-monocart-coverage 5.0.0 says as much: "`sourceFilter` alone
+ * does not remove collected entries that have no sourcemap"
+ * (skills/vitest-monocart-coverage/references/configuration.md). Vite 8.4
+ * transforms a JSON module to a map with empty `mappings`, so from the move
+ * to Vitest 5 (#1002) every JSON file a unit test loads (coverage-floors.json,
+ * package.json and the vendored OpenAPI documents among them) joined the
+ * unit report at 100%: 25 files, 448 lines of data counted as covered logic.
+ *
+ * A unit entry's url names its own source, because vitest-monocart-coverage
+ * gives every map that one path as its only source. So this keeps exactly
+ * what `sourceFilter` keeps, and drops what it never got to see. Not for the
+ * e2e half, whose entries are Next chunks served over http.
+ *
+ * Relative to the working directory: the provider makes each map's source
+ * relative to Vitest's `root`, and monocart resolves paths from its
+ * `baseDir`, and both default to it.
+ *
+ * @param {{url: string}} entry
+ * @returns {boolean}
+ */
+export const isMeasuredEntry = (entry) =>
+  entry.url.startsWith("file://") &&
+  isMeasuredSource(relative(process.cwd(), fileURLToPath(entry.url)));
 
 /**
  * monocart's `all` walks SOURCE_DIRS and injects any never-covered file at 0%,

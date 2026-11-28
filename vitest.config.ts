@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import type { CoverageReportOptions } from "vitest-monocart-coverage";
 import {
   enforceUnitFloor,
+  isMeasuredEntry,
   isMeasuredSource,
   parseLcov,
   linesPct,
@@ -108,6 +109,11 @@ const coverageReportOptions: CoverageReportOptions = {
     "text-summary",
     "console-summary",
   ],
+  // One rule, twice, because monocart applies each filter to different input:
+  // sourceFilter to the sources a usable map unpacks, entryFilter to every
+  // entry, including one whose map it discards and sourceFilter never sees
+  // (isMeasuredEntry, #1002).
+  entryFilter: isMeasuredEntry,
   sourceFilter: isMeasuredSource,
   clean: true,
   cleanCache: true,
