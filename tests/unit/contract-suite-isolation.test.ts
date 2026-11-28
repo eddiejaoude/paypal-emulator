@@ -14,6 +14,10 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { matchesGlob } from "node:path";
+// The configs are vitest.config.mts and vitest.contract.config.mts, imported
+// with a `.mjs` specifier: TypeScript resolves `.mjs` to the `.mts` source,
+// an extensionless specifier does not resolve, and Vite maps it the same way.
+// coverage-run-scope.test.ts and coverage-source-paths.test.ts do the same.
 import defaultConfig from "@/vitest.config.mjs";
 import contractConfig from "@/vitest.contract.config.mjs";
 
