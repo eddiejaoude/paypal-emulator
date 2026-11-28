@@ -727,9 +727,11 @@ export async function journeyEvidenceForResource(
      order, the order is the better story and the delivery is part of it;
      when it named something else, the delivery IS the story. Follow the
      order once only: not to itself, and not back to an order already
-     followed, so the hop cannot loop. A hop that leads nowhere (the order
-     has no evidence of its own, or is itself a delivery) falls through to
-     the delivery alone rather than 404-ing a delivery PayPal Emulator does hold. */
+     followed, so the hop cannot loop. An order with no evidence of its own
+     still resolves, from this very delivery (journeyEvidenceFromDeliveries,
+     #1370), so the only hop that leads nowhere is an order id the store
+     refuses to read (over MAX_SEED_ID_LENGTH). That one falls through to the
+     delivery alone rather than 404-ing a delivery PayPal Emulator does hold. */
   if (seedPage.logs.length === 0 && delivery) {
     const orderFromDelivery = delivery.relatedOrderId?.trim();
     if (
