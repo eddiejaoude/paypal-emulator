@@ -310,6 +310,69 @@ describe("a saved journey's outcome, in one word and one sentence", () => {
   });
 });
 
+describe("a journey with steps that never settled (#1370)", () => {
+  /** Failed at its last step, with one step before it never settled. */
+  const FAILED_WITH_WAITING = saved("failed", [
+    ORDER_CREATED,
+    WEBHOOK_WAITING,
+    CAPTURE_FAILED,
+  ]);
+
+  it("counts the unsettled steps instead of saying every step settled", () => {
+    render(<JourneyDetail journey={FAILED_WITH_WAITING} arrived={false} />);
+
+    expect(screen.queryByText(/Every step settled/)).toBeNull();
+    expect(
+      screen.getByText(
+        "Failed at step 3 of 3. Step 3 of 3 failed: Payment captured, and 1 " +
+          "other step was never settled by a record. The failure and its " +
+          "evidence are kept rather than hidden.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("does not date a save an inspected journey never had", () => {
+    render(
+      <JourneyDetail
+        journey={{
+          ...FAILED_WITH_WAITING,
+          status: "inspected",
+          source: "unknown",
+          recordingId: "",
+          savedAt: undefined,
+        }}
+        arrived={false}
+      />,
+    );
+
+    expect(screen.queryByText("Waiting when saved")).toBeNull();
+    expect(screen.getAllByText("Not recorded").length).toBeGreaterThan(0);
+  });
+
+  it("reads an inspected incomplete journey in the present tense", () => {
+    render(
+      <JourneyDetail
+        journey={{
+          ...INCOMPLETE,
+          status: "inspected",
+          source: "unknown",
+          recordingId: "",
+          savedAt: undefined,
+        }}
+        arrived={false}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "Incomplete: 3 of 4. It is labeled incomplete because no record " +
+          "PayPal Emulator holds settles step 4 of 4: Webhook received.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/when it was saved/)).toBeNull();
+  });
+});
+
 describe("the saved announcement", () => {
   it("lands in a region that was already mounted and empty", async () => {
     render(<JourneyDetail journey={COMPLETE} arrived />);

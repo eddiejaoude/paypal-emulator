@@ -840,6 +840,18 @@ const TITLES: Record<JourneyStepId, string> = {
   handler: "Application handler accepted or rejected",
 };
 
+/**
+ * The create step of an inspected order no recorded call names (#1370). The
+ * usual title and reason are claims about a round trip on PayPal Emulator's
+ * proxy, and nothing recorded one: the order is known from the payment record
+ * PayPal Emulator holds, and perhaps from a checkout your app sent straight
+ * to PayPal.
+ */
+const RECORDS_ONLY_ORDER_TITLE = "Order on record";
+
+const RECORDS_ONLY_ORDER_WHY =
+  "No call through PayPal Emulator's proxy names this order, so how it was created is not recorded: your application may have sent it straight to PayPal. The payment record PayPal Emulator holds shows the order exists, and every later step is matched against its id.";
+
 function connectHelp(proxyBase: string, source: Source): StepHelp {
   if (source.id === "example") {
     return {
@@ -1425,6 +1437,16 @@ function project(input: ProjectInput): Built {
     focusOrderId !== undefined &&
     (evidence.order !== undefined ||
       focusCalls.some((call) => isSuccessStatus(call.status)));
+  /* An inspected order no recorded call names at all: only a delivery named
+     it, and only the records PayPal Emulator holds speak for it (#1370). A
+     recording reaches the pruned branch below with no call too, but there
+     the session persisted its focus order the moment the create answered on
+     the proxy, which IS a record of the create. An inspected order has no
+     session, so nothing says how it was created, whether the buyer approved
+     it, or whether your application captured it, and the steps say that
+     rather than reading as a checkout that ran through PayPal Emulator. */
+  const recordsOnly =
+    evidence.session.status === "inspected" && focusCalls.length === 0;
   let orderEventIndex = -1;
   if (focusCall) {
     const amount =
@@ -1546,16 +1568,20 @@ function project(input: ProjectInput): Built {
        seed opened by id), but recorded evidence names the order, so the order
        exists and "not connected" would be false. Settle the step from the
        recorded order state rather than sending the developer to connection
-       help. */
+       help. With no call at all (recordsOnly), the record is the payment
+       record PayPal Emulator holds, not a create on the proxy, so the step
+       says what the record is rather than "created through PayPal Emulator". */
     const order = evidence.order;
     steps.push({
       id: "order-created",
-      title: TITLES["order-created"],
-      why: WHY["order-created"],
+      title: recordsOnly ? RECORDS_ONLY_ORDER_TITLE : TITLES["order-created"],
+      why: recordsOnly ? RECORDS_ONLY_ORDER_WHY : WHY["order-created"],
       state: "completed",
       focusEvent: -1,
       evidence: {
-        label: "Order created earlier in this recording",
+        label: recordsOnly
+          ? "Payment record PayPal Emulator holds for this order"
+          : "Order created earlier in this recording",
         fields: [
           { name: "Order", value: focusOrderId, mono: true },
           ...(order
@@ -1569,6 +1595,9 @@ function project(input: ProjectInput): Built {
                   }),
                 },
               ]
+            : []),
+          ...(recordsOnly
+            ? [{ name: "Create order call", value: "Not recorded" }]
             : []),
         ],
         ...(order
@@ -1691,17 +1720,27 @@ function project(input: ProjectInput): Built {
       why: WHY.approved,
       state: "waiting",
       focusEvent: -1,
-      pending: {
-        state: "waiting",
-        summary: "The order is created and waiting for the buyer.",
-        ...(approveHref
-          ? { action: { label: "Open buyer approval", href: approveHref } }
-          : {}),
-        steps: [
-          "Open the approve link from the create order response, or send the buyer to it from your application.",
-          "PayPal Emulator completes this step from an approval event, an explicit PayPal resource state, or a later capture request for this order. Elapsed time is never evidence.",
-        ],
-      },
+      pending: recordsOnly
+        ? {
+            state: "waiting",
+            summary:
+              "No record PayPal Emulator holds says the buyer approved this order: no approval event names it, and its payment record is not in an approved state.",
+            steps: [
+              "No call through PayPal Emulator's proxy names this order, so there is no create response to approve from and no capture request to read approval from.",
+              "PayPal Emulator completes this step from an approval event, an explicit PayPal resource state, or a capture request for this order. Elapsed time is never evidence.",
+            ],
+          }
+        : {
+            state: "waiting",
+            summary: "The order is created and waiting for the buyer.",
+            ...(approveHref
+              ? { action: { label: "Open buyer approval", href: approveHref } }
+              : {}),
+            steps: [
+              "Open the approve link from the create order response, or send the buyer to it from your application.",
+              "PayPal Emulator completes this step from an approval event, an explicit PayPal resource state, or a later capture request for this order. Elapsed time is never evidence.",
+            ],
+          },
     });
   }
 
@@ -1890,16 +1929,26 @@ function project(input: ProjectInput): Built {
       why: WHY.captured,
       state: "waiting",
       focusEvent: -1,
-      pending: {
-        state: "waiting",
-        summary: approval
-          ? "The buyer approved, and your application has not captured yet."
-          : "PayPal Emulator is waiting for your application to capture this order.",
-        steps: [
-          "Return to your application so its approval return route runs and calls capture.",
-          "PayPal Emulator matches the capture by the order id in the request path, so a capture for another order starts its own journey.",
-        ],
-      },
+      pending: recordsOnly
+        ? {
+            state: "waiting",
+            summary:
+              "No capture call for this order is recorded, so this step cannot say whether your application captured it.",
+            steps: [
+              "This step settles from the capture request your application sends through PayPal Emulator's proxy, which names the order id in its path.",
+              "A delivery about a capture is PayPal's account of it, not your application's call, so it settles the webhook step instead of this one.",
+            ],
+          }
+        : {
+            state: "waiting",
+            summary: approval
+              ? "The buyer approved, and your application has not captured yet."
+              : "PayPal Emulator is waiting for your application to capture this order.",
+            steps: [
+              "Return to your application so its approval return route runs and calls capture.",
+              "PayPal Emulator matches the capture by the order id in the request path, so a capture for another order starts its own journey.",
+            ],
+          },
     });
   }
 
