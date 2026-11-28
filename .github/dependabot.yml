@@ -102,8 +102,9 @@ updates:
       - dependency-name: vitest
         update-types:
           - version-update:semver-major
-      # Its major tracks vitest's: 5.0.0 needs vitest 5's coverage provider
-      # API, so it moves with vitest and @vitest/coverage-v8 by hand (#1002).
+      # Its major tracks vitest's: each implements one vitest major's coverage
+      # provider API (5.x is vitest 5's), so a major moves by hand together
+      # with vitest and @vitest/coverage-v8, as all three did in #1002.
       - dependency-name: vitest-monocart-coverage
         update-types:
           - version-update:semver-major
