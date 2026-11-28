@@ -74,6 +74,13 @@ const fetchTrap = vi.fn(async () => {
   throw new Error("network call reached fetch — the guard did not fire");
 });
 
+// And it is file-wide: beforeAll stubs fetch before it loads the action
+// modules, so a call made while they load, or one an earlier test set off,
+// fails every refusal after it. Vitest 5 clears mock history before each
+// test unless told otherwise (`clearMocks`), which would confine each check
+// to its own test, so this file keeps the history (#1002).
+vi.setConfig({ clearMocks: false });
+
 beforeAll(async () => {
   vi.stubGlobal("fetch", fetchTrap);
   dispute = await import("@/app/actions/dispute");
