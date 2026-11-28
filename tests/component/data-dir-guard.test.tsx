@@ -2,12 +2,14 @@
  * The data-dir guard is armed in THIS project too, not just in `unit`.
  *
  * Both guards are `resolve.alias` entries at the root of vitest.config.ts,
- * and the component project picks them up through `extends: true` — one word,
+ * and the component project picks them up by inheriting the root config
+ * (`extends: true`, Vitest 5's default for an inline project) — one setting,
  * in a config block that is edited for unrelated reasons, and no component
- * test reaches `dataDir()` today. So nothing would notice its removal until a
- * component test grew a store import and started reading the developer's
- * real `.paypal-emulator`, which is the shape of #285: the file that armed the bug was
- * three modules away and added for an unrelated reason.
+ * test reaches `dataDir()` today. So nothing would notice an `extends: false`
+ * there until a component test grew a store import and started reading the
+ * developer's real `.paypal-emulator`, which is the shape of #285: the file
+ * that armed the bug was three modules away and added for an unrelated
+ * reason.
  *
  * A jsdom project can do this damage as easily as a node one — the modules
  * under `lib/` are the same files, and `readState` renames an unparseable

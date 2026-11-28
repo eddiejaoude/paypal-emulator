@@ -74,6 +74,13 @@ const fetchTrap = vi.fn(async () => {
   throw new Error("network call reached fetch — the guard did not fire");
 });
 
+// File-wide: the hooks below seed their rows with the trap in place, and the
+// Settle cases emit webhooks, so a call from a seed, or one an earlier test
+// set off, fails every refusal after it. Vitest 5 clears mock history before
+// each test unless told otherwise (`clearMocks`), which would confine each
+// check to its own test, so this file keeps the history (#1002).
+vi.setConfig({ clearMocks: false });
+
 beforeAll(async () => {
   vi.stubGlobal("fetch", fetchTrap);
   const store = await storePromise;

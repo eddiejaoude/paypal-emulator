@@ -29,14 +29,32 @@
  *
  * And the guard that would have caught all of it on day one: a measured key
  * must name a file that exists.
+ *
+ * `isMeasuredEntry` asks the same question of a whole V8 entry (#1002).
+ * monocart only runs `sourceFilter` over what a usable source map unpacks,
+ * and it discards a map with no mappings, which is what Vite 8.4 gives a
+ * JSON module. So every JSON file a unit test loaded reached the unit report
+ * unfiltered, at 100%, until the entry's own path was judged too.
  */
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { CoverageReport } from "monocart-coverage-reports";
+import type {
+  CoverageReportOptions,
+  V8CoverageEntry,
+} from "monocart-coverage-reports";
 import {
+  isMeasuredEntry,
   isMeasuredSource,
   normalizeTurbopackSourcePath,
   parseLcov,
   unresolvedSources,
 } from "../../scripts/coverage-common.mjs";
+import defaultConfig from "@/vitest.config";
+import { isRecord } from "@/lib/type-guards";
 
 /** The App Router path shapes Turbopack percent-encodes, one per convention. */
 const APP_ROUTER_PATHS = [
@@ -124,6 +142,177 @@ describe("isMeasuredSource", () => {
   it("still measures the .tsx pages either exclusion could swallow", () => {
     expect(isMeasuredSource("app/docs/layout.tsx")).toBe(true);
     expect(isMeasuredSource("app/page.tsx")).toBe(true);
+  });
+});
+
+describe("isMeasuredEntry", () => {
+  /** The file url V8 names a module in the repo by, percent-encoded. */
+  const urlOf = (path: string) => pathToFileURL(join(process.cwd(), path)).href;
+
+  it.each([
+    "lib/type-guards.ts",
+    "components/ui/button.tsx",
+    ...APP_ROUTER_PATHS,
+  ])("keeps %s, judged by the module's own path", (path) => {
+    expect(isMeasuredEntry({ url: urlOf(path) })).toBe(true);
+  });
+
+  it("keeps an App Router file by the decoded url the provider hands monocart", () => {
+    // vitest-monocart-coverage decodes every url before monocart sees it
+    // (`decodeUrl` in its lib/provider.js), so the segment syntax arrives
+    // literal rather than as the %5B escapes `urlOf` builds.
+    const url = decodeURIComponent(urlOf("app/docs/[[...slug]]/page.tsx"));
+    expect(url).toContain("/app/docs/[[...slug]]/page.tsx");
+    expect(isMeasuredEntry({ url })).toBe(true);
+  });
+
+  it("judges the path, not a query string after it", () => {
+    expect(
+      isMeasuredEntry({ url: `${urlOf("lib/type-guards.ts")}?v=1a2b3c` }),
+    ).toBe(true);
+  });
+
+  it.each([
+    "coverage-floors.json",
+    "package.json",
+    "lib/explorer/catalog/index.json",
+    "lib/emulator/openapi/specs/checkout_orders_v2.json",
+  ])("boundary: drops %s, a JSON module the unit tests load", (path) => {
+    expect(isMeasuredEntry({ url: urlOf(path) })).toBe(false);
+  });
+
+  it.each([
+    "tests/unit/coverage-source-paths.test.ts",
+    "scripts/coverage-common.mjs",
+    "node_modules/vitest/dist/index.js",
+  ])("boundary: drops %s, as sourceFilter always did", (path) => {
+    expect(isMeasuredEntry({ url: urlOf(path) })).toBe(false);
+  });
+
+  it("boundary: drops a lib/ file outside the working directory", () => {
+    // Judged from the working directory, as the provider judges each map's
+    // source: another checkout's lib/ is not this one's.
+    const elsewhere = pathToFileURL(join(tmpdir(), "lib", "x.ts")).href;
+    expect(isMeasuredEntry({ url: elsewhere })).toBe(false);
+  });
+
+  it.each(["node:fs", "http://127.0.0.1:3000/_next/static/chunks/app.js"])(
+    "boundary: drops %s, which is not a file",
+    (url) => {
+      expect(isMeasuredEntry({ url })).toBe(false);
+    },
+  );
+});
+
+/**
+ * The unit report's filters (vitest.config.ts), run through monocart over the
+ * two kinds of entry the unit suite hands it: a product module with a usable
+ * map, and a JSON module as Vite 8.4 transforms it, whose map has empty
+ * `mappings`. Each map has the module's own path as its one source, the way
+ * the provider (`addSources` in vitest-monocart-coverage's lib/provider.js)
+ * gives every map, so monocart unpacks the product module and runs
+ * `sourceFilter` on it, and discards the JSON module's map.
+ */
+describe("the unit report's filters", () => {
+  const sandbox = mkdtempSync(join(tmpdir(), "unit-report-filters-"));
+  afterAll(() => {
+    rmSync(sandbox, { recursive: true, force: true });
+  });
+
+  /** A module that ran once, top to bottom. */
+  const ran = (
+    path: string,
+    source: string,
+    sourceMap?: object,
+  ): V8CoverageEntry => ({
+    url: pathToFileURL(join(process.cwd(), path)).href,
+    scriptId: path,
+    source,
+    ...(sourceMap ? { sourceMap } : {}),
+    functions: [
+      {
+        functionName: "",
+        isBlockCoverage: true,
+        ranges: [{ startOffset: 0, endOffset: source.length, count: 1 }],
+      },
+    ],
+  });
+
+  const PROBE = "export const probe = () => 1;\n";
+
+  // Fresh objects for every report: monocart moves `source` and `sourceMap`
+  // off the entries it is given.
+  const entries = () => [
+    ran("lib/report-filter-probe.ts", PROBE, {
+      version: 3,
+      mappings: "AAAA",
+      names: [],
+      sources: ["lib/report-filter-probe.ts"],
+      sourcesContent: [PROBE],
+    }),
+    ran("coverage-floors.json", "export default { unit: { lines: 94 } };\n", {
+      version: 3,
+      mappings: "",
+      names: [],
+      sources: ["coverage-floors.json"],
+    }),
+  ];
+
+  /** The files an lcov written from `entries()` under `filters` names. */
+  async function reported(
+    filters: Pick<CoverageReportOptions, "entryFilter" | "sourceFilter">,
+    name: string,
+  ) {
+    const outputDir = join(sandbox, name);
+    const report = new CoverageReport({
+      ...filters,
+      logging: "error",
+      outputDir,
+      reports: ["lcovonly"],
+    });
+    await report.add(entries());
+    await report.generate();
+    const lcov = readFileSync(join(outputDir, "lcov.info"), "utf8");
+    return [...parseLcov(lcov).keys()];
+  }
+
+  it("are the two path rules, so the cases below speak for the real report", () => {
+    // The provider's options are not part of Vitest's coverage type (the
+    // config hands them over `as never`), so they are read back as data.
+    const coverage: unknown = defaultConfig.test?.coverage;
+    const options = isRecord(coverage) ? coverage.coverageReportOptions : null;
+    // Without options, the identity checks would compare against nothing.
+    if (!isRecord(options))
+      throw new Error("the default config passes monocart no options");
+    expect(options.entryFilter).toBe(isMeasuredEntry);
+    expect(options.sourceFilter).toBe(isMeasuredSource);
+  });
+
+  it("report the product module and not the JSON one", async () => {
+    const filters = {
+      entryFilter: isMeasuredEntry,
+      sourceFilter: isMeasuredSource,
+    };
+    expect(await reported(filters, "unit")).toEqual([
+      "lib/report-filter-probe.ts",
+    ]);
+  });
+
+  it("boundary: sourceFilter alone reports the JSON module (#1002)", async () => {
+    // What the unit report did from the move to Vitest 5 until
+    // isMeasuredEntry. Should monocart ever filter such an entry itself, this
+    // fails, and the entry filter can be reconsidered rather than kept on
+    // trust.
+    const unfiltered = await reported(
+      { sourceFilter: isMeasuredSource },
+      "source-filter-only",
+    );
+    expect(unfiltered).toEqual(
+      expect.arrayContaining([
+        "coverage-floors.json",
+        "lib/report-filter-probe.ts",
+      ]),
+    );
   });
 });
 

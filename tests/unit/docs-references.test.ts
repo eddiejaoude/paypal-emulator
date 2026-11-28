@@ -783,8 +783,9 @@ describe("UI labels the docs quote in bold", () => {
   // once inside a full `COVERAGE=1` run on a loaded machine, which tripped
   // vitest's default 5s and failed a commit that changed one PNG (#656).
   // The test is synchronous, and vitest checks the budget only after a
-  // synchronous test returns (`withTimeout` in `@vitest/runner`), so this
-  // cannot stop a hang; it only decides how slow a finished parse may be
+  // synchronous test returns (`withTimeout` in the runner Vitest 5 bundles,
+  // `node_modules/vitest/dist/chunks/run.*.js`), so this cannot stop a
+  // hang; it only decides how slow a finished parse may be
   // before it fails the run. 30s is about 15x the worst full-run time and
   // 5x the outlier, so a time past it points at a regression, not load.
   // The parse has one caller, so caching it would save nothing.
