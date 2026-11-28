@@ -19,8 +19,9 @@ updates:
     # example, #1227 for the subscriptions example). One entry rather than
     # one per directory so the groups and exclusions below span all four: a
     # next or react bump lands in PayPal Emulator and every example in the
-    # same PR, and no example can fall behind the versions PayPal Emulator
-    # runs.
+    # same PR, and no example can fall behind the next and react versions
+    # PayPal Emulator runs. A major the ignores below hold back moves by hand
+    # in each directory, so those can differ: vitest is one, until #1387.
     directories:
       - "/"
       - "/examples/nextjs-checkout"
@@ -99,6 +100,9 @@ updates:
       - dependency-name: typescript
         update-types:
           - version-update:semver-major
+      # Spans all four directories, so it also holds the three examples on
+      # vitest 4.1.12 while PayPal Emulator runs 5: #1387 moves them by hand.
+      # Drop this reference when #1387 closes.
       - dependency-name: vitest
         update-types:
           - version-update:semver-major
