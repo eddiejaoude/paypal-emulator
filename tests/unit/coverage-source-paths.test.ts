@@ -146,7 +146,7 @@ describe("isMeasuredSource", () => {
 });
 
 describe("isMeasuredEntry", () => {
-  /** The url vitest-monocart-coverage hands monocart for a file in the repo. */
+  /** The file url V8 names a module in the repo by, percent-encoded. */
   const urlOf = (path: string) => pathToFileURL(join(process.cwd(), path)).href;
 
   it.each([
@@ -155,6 +155,15 @@ describe("isMeasuredEntry", () => {
     ...APP_ROUTER_PATHS,
   ])("keeps %s, judged by the module's own path", (path) => {
     expect(isMeasuredEntry({ url: urlOf(path) })).toBe(true);
+  });
+
+  it("keeps an App Router file by the decoded url the provider hands monocart", () => {
+    // vitest-monocart-coverage decodes every url before monocart sees it
+    // (`decodeUrl` in its lib/provider.js), so the segment syntax arrives
+    // literal rather than as the %5B escapes `urlOf` builds.
+    const url = decodeURIComponent(urlOf("app/docs/[[...slug]]/page.tsx"));
+    expect(url).toContain("/app/docs/[[...slug]]/page.tsx");
+    expect(isMeasuredEntry({ url })).toBe(true);
   });
 
   it("judges the path, not a query string after it", () => {
@@ -197,10 +206,12 @@ describe("isMeasuredEntry", () => {
 
 /**
  * The unit report's filters (vitest.config.ts), run through monocart over the
- * two kinds of entry the unit suite hands it: a product module, and a JSON
- * module as Vite 8.4 transforms it, whose map has empty `mappings` and is
- * given the module's own path as its one source, the way the provider gives
- * every map.
+ * two kinds of entry the unit suite hands it: a product module with a usable
+ * map, and a JSON module as Vite 8.4 transforms it, whose map has empty
+ * `mappings`. Each map has the module's own path as its one source, the way
+ * the provider (`addSources` in vitest-monocart-coverage's lib/provider.js)
+ * gives every map, so monocart unpacks the product module and runs
+ * `sourceFilter` on it, and discards the JSON module's map.
  */
 describe("the unit report's filters", () => {
   const sandbox = mkdtempSync(join(tmpdir(), "unit-report-filters-"));
@@ -227,10 +238,18 @@ describe("the unit report's filters", () => {
     ],
   });
 
+  const PROBE = "export const probe = () => 1;\n";
+
   // Fresh objects for every report: monocart moves `source` and `sourceMap`
   // off the entries it is given.
   const entries = () => [
-    ran("lib/report-filter-probe.ts", "export const probe = () => 1;\n"),
+    ran("lib/report-filter-probe.ts", PROBE, {
+      version: 3,
+      mappings: "AAAA",
+      names: [],
+      sources: ["lib/report-filter-probe.ts"],
+      sourcesContent: [PROBE],
+    }),
     ran("coverage-floors.json", "export default { unit: { lines: 94 } };\n", {
       version: 3,
       mappings: "",
