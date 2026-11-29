@@ -2350,11 +2350,68 @@ const VERIFICATION_LABELS: Record<EventVerification, string> = {
   "verification-pending": "Verification not answered yet",
 };
 
-const VERIFIED: readonly EventVerification[] = [
-  "verified",
-  "paypal-emulator-signed",
-  "polled",
-];
+/**
+ * The verdicts that make a delivery trustworthy, each with who established
+ * it, as the second clause of a delivery's summary. It sits beside
+ * VERIFICATION_LABELS because one card shows both (the summary, and the
+ * label as its note), so the two have to name the same party: PayPal for a
+ * delivery it verified, PayPal Emulator for one carrying its own signature,
+ * and PayPal Emulator's fetch for one it polled, which PayPal sent unsigned
+ * (#1399). Each clause holds on every path that reaches its verdict: the
+ * body is parsed on arrival, before any verdict, and a delivery PayPal
+ * Emulator emits itself is stamped with its own signature without a check.
+ *
+ * This record is this file's own list of trusted verdicts, and the only
+ * one: lib/webhook-policy.ts exports no such set (forwardBlockReason lets
+ * these three through by falling through to null), so keep the two in step
+ * by hand. A new EventVerification member compiles here untouched and reads
+ * as unverified until it is added, which is the safe default.
+ */
+const VERIFIED_BY = {
+  verified:
+    "PayPal verified its signature against the raw body before PayPal Emulator acted on it",
+  "paypal-emulator-signed":
+    "the signature over its raw body is PayPal Emulator's own",
+  polled:
+    "PayPal Emulator fetched it from PayPal over an authenticated connection, so PayPal sent no signature to check",
+} as const satisfies Partial<Record<EventVerification, string>>;
+
+type TrustedVerification = keyof typeof VERIFIED_BY;
+
+function isVerified(
+  verification: EventVerification,
+): verification is TrustedVerification {
+  return Object.hasOwn(VERIFIED_BY, verification);
+}
+
+/**
+ * What the webhook step says the signature covers, or null where it has
+ * nothing true to say (#1399). Every verdict is listed, so a new one has to
+ * decide.
+ *
+ *   verified          the signature was checked against the bytes as they
+ *                     arrived: PayPal is asked about the delivered body
+ *                     spliced into its request, not a re-serialization.
+ *   failed            the signature does not match the raw body as
+ *                     delivered. That holds on every path to this verdict:
+ *                     PayPal rejected it, local ingest checked it itself
+ *                     (PayPal not asked), or a fault case stamped it without
+ *                     a check, so the field claims no checker.
+ *   paypal-emulator-signed  the signature covers the raw body, which holds
+ *                     whether ingest checked it or PayPal Emulator emitted
+ *                     the delivery and stamped it without a check.
+ *   polled            PayPal sent no signature: PayPal Emulator fetched it.
+ *   unverified        nothing was checked.
+ *   verification-pending  no answer yet; the step shows no evidence.
+ */
+const SIGNATURE_COVERS: Record<EventVerification, EvidenceField | null> = {
+  verified: { name: "Checked against", value: "Raw body, as delivered" },
+  failed: { name: "Does not match", value: "Raw body, as delivered" },
+  "paypal-emulator-signed": { name: "Signed over", value: "Raw body" },
+  polled: null,
+  unverified: null,
+  "verification-pending": null,
+};
 
 /**
  * One delivery on a trace. `root` is set for a story that is not a checkout
@@ -2371,7 +2428,10 @@ function deliveryEvent(
   captureId: string | undefined,
   root?: JourneyRoot,
 ): JourneyEvent {
-  const verified = VERIFIED.includes(delivery.verification);
+  const verifiedBy = isVerified(delivery.verification)
+    ? VERIFIED_BY[delivery.verification]
+    : undefined;
+  const verified = verifiedBy !== undefined;
   const pending = delivery.verification === "verification-pending";
   const resourceId = deliveryResourceId(delivery);
   const ownRoot = root?.kind === "webhook";
@@ -2387,10 +2447,10 @@ function deliveryEvent(
     detail: delivery.type,
     note: VERIFICATION_LABELS[delivery.verification],
     outcome: verified ? "success" : pending ? "missing" : "error",
-    summary: verified
+    summary: verifiedBy
       ? ownRoot
-        ? "This delivery is the story, and PayPal Emulator verified its signature against the raw body before parsing it."
-        : `The delivery names ${named} explicitly, and PayPal Emulator verified its signature against the raw body before parsing it.`
+        ? `This delivery is the story, and ${verifiedBy}.`
+        : `The delivery names ${named} explicitly, and ${verifiedBy}.`
       : pending
         ? "The delivery arrived and its signature has not been answered yet, so PayPal Emulator holds it rather than deciding either way."
         : "The delivery arrived and PayPal Emulator could not authenticate it, so it was never forwarded to your handler.",
@@ -2428,6 +2488,7 @@ function webhookStep(
   captureId: string | undefined,
 ): JourneyStep {
   const resourceId = deliveryResourceId(delivery);
+  const signatureCovers = SIGNATURE_COVERS[delivery.verification];
   const fields: EvidenceField[] = [
     { name: "Event type", value: delivery.type, mono: true },
     ...(resourceId
@@ -2443,7 +2504,7 @@ function webhookStep(
         ]
       : []),
     { name: "Signature", value: VERIFICATION_LABELS[delivery.verification] },
-    { name: "Checked against", value: "Raw body, before parsing" },
+    ...(signatureCovers ? [signatureCovers] : []),
   ];
   const record = {
     label: "Open webhook event",
@@ -2456,7 +2517,7 @@ function webhookStep(
     payload: { raw: evidenceBody(delivery.rawBody) },
   };
 
-  if (VERIFIED.includes(delivery.verification)) {
+  if (isVerified(delivery.verification)) {
     return {
       id: "webhook",
       title: TITLES.webhook,
@@ -2631,7 +2692,7 @@ function handlerStep(input: {
     };
   }
 
-  if (delivery && !VERIFIED.includes(delivery.verification)) {
+  if (delivery && !isVerified(delivery.verification)) {
     return {
       id: "handler",
       title: TITLES.handler,

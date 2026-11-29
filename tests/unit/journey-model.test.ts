@@ -950,6 +950,218 @@ describe("webhook correlation", () => {
   });
 });
 
+describe("who a delivery's summary credits (#1399)", () => {
+  // The summary and the note sit side by side on one card, so the party the
+  // summary credits has to be the party the note names.
+  const SUBSCRIPTION_ROOT = {
+    kind: "subscription",
+    id: SAMPLE_SUBSCRIBERS.chen,
+    label: "Subscription",
+  } as const;
+  const WEBHOOK_ROOT = {
+    kind: "webhook",
+    id: "WH-1",
+    label: "Webhook event",
+  } as const;
+
+  /** The card for one delivery, on a checkout or under an inspected root. */
+  function deliveryCard(
+    verification: JourneyDelivery["verification"],
+    root?: typeof SUBSCRIPTION_ROOT | typeof WEBHOOK_ROOT,
+  ) {
+    const settled = verification !== "verification-pending";
+    const trusted = ["verified", "paypal-emulator-signed", "polled"].includes(
+      verification,
+    );
+    const evidence = evidenceFor({
+      ...(root ? {} : { calls: [createOrder(), captureOrder()] }),
+      deliveries: [
+        delivery({
+          id: "WH-1",
+          verification,
+          origin: verification === "verified" ? "tunnel" : "local",
+          forwarded: trusted,
+          ...(trusted
+            ? {}
+            : {
+                forwardBlockReason: settled
+                  ? "signature-failed"
+                  : "verification-pending",
+              }),
+        }),
+      ],
+    });
+    const journey = buildJourney(root ? { ...evidence, root } : evidence);
+    const card = journey.events.find((event) => event.id === "WH-1");
+    if (!card) throw new Error("no delivery card");
+    return card;
+  }
+
+  const TRUSTED = [
+    {
+      verification: "verified",
+      note: "Verified by PayPal",
+      clause:
+        "PayPal verified its signature against the raw body before PayPal Emulator acted on it",
+    },
+    {
+      verification: "paypal-emulator-signed",
+      note: "Verified against PayPal Emulator's own signature",
+      clause: "the signature over its raw body is PayPal Emulator's own",
+    },
+    {
+      verification: "polled",
+      note: "Fetched by PayPal Emulator over an authenticated connection",
+      clause:
+        "PayPal Emulator fetched it from PayPal over an authenticated connection, so PayPal sent no signature to check",
+    },
+  ] as const;
+
+  describe.each(TRUSTED)("a $verification delivery", (row) => {
+    it("credits the same party as its note on a webhook root", () => {
+      const card = deliveryCard(row.verification, WEBHOOK_ROOT);
+      expect(card.note).toBe(row.note);
+      expect(card.summary).toBe(
+        `This delivery is the story, and ${row.clause}.`,
+      );
+    });
+
+    it("credits the same party as its note on a named root", () => {
+      const card = deliveryCard(row.verification, SUBSCRIPTION_ROOT);
+      expect(card.note).toBe(row.note);
+      expect(card.summary).toBe(
+        `The delivery names subscription ${SAMPLE_SUBSCRIBERS.chen} explicitly, and ${row.clause}.`,
+      );
+    });
+
+    it("credits the same party as its note on a checkout", () => {
+      const card = deliveryCard(row.verification);
+      expect(card.title).toBe("Webhook received and verified");
+      expect(card.note).toBe(row.note);
+      expect(card.summary).toBe(
+        `The delivery names this payment explicitly, and ${row.clause}.`,
+      );
+    });
+  });
+
+  describe.each([
+    {
+      verification: "failed",
+      note: "Rejected: the signature did not verify",
+      summary:
+        "The delivery arrived and PayPal Emulator could not authenticate it, so it was never forwarded to your handler.",
+    },
+    {
+      verification: "unverified",
+      note: "Not verified",
+      summary:
+        "The delivery arrived and PayPal Emulator could not authenticate it, so it was never forwarded to your handler.",
+    },
+    {
+      verification: "verification-pending",
+      note: "Verification not answered yet",
+      summary:
+        "The delivery arrived and its signature has not been answered yet, so PayPal Emulator holds it rather than deciding either way.",
+    },
+  ] as const)("boundary: a $verification delivery", (row) => {
+    it.each([
+      { where: "a webhook root", root: WEBHOOK_ROOT },
+      { where: "a named root", root: SUBSCRIPTION_ROOT },
+      { where: "a checkout", root: undefined },
+    ])("keeps its current copy on $where", ({ root }) => {
+      const card = deliveryCard(row.verification, root);
+      expect(card.title).toBe("Webhook not verified");
+      expect(card.note).toBe(row.note);
+      expect(card.summary).toBe(row.summary);
+    });
+  });
+});
+
+describe("what a checkout's webhook step says the signature covers (#1399)", () => {
+  // The step panel and the delivery's card describe one delivery, so the
+  // panel must not claim a check the card says nobody made. Only the
+  // fields after the event and the resource it names are read: those are
+  // the ones about the signature. A held delivery shows no evidence at all
+  // (its step is waiting), so it has no row here.
+  function signatureFields(verification: JourneyDelivery["verification"]) {
+    const trusted = ["verified", "paypal-emulator-signed", "polled"].includes(
+      verification,
+    );
+    const journey = buildJourney(
+      evidenceFor({
+        calls: [createOrder(), captureOrder()],
+        deliveries: [
+          delivery({
+            id: "WH-1",
+            verification,
+            origin:
+              verification === "verified" || verification === "unverified"
+                ? "tunnel"
+                : "local",
+            forwarded: trusted,
+            ...(verification === "failed"
+              ? { forwardBlockReason: "signature-failed" }
+              : verification === "unverified"
+                ? { forwardBlockReason: "unverified-tunnel" }
+                : {}),
+          }),
+        ],
+      }),
+    );
+    const step = journey.steps.find((candidate) => candidate.id === "webhook");
+    const evidence = step?.evidence ?? step?.failure?.evidence;
+    if (!evidence) throw new Error("no webhook step evidence");
+    return evidence.fields.filter(
+      (field) => field.name !== "Event type" && !field.name.startsWith("Names"),
+    );
+  }
+
+  it.each([
+    {
+      verification: "verified",
+      fields: [
+        { name: "Signature", value: "Verified by PayPal" },
+        { name: "Checked against", value: "Raw body, as delivered" },
+      ],
+    },
+    {
+      verification: "paypal-emulator-signed",
+      fields: [
+        {
+          name: "Signature",
+          value: "Verified against PayPal Emulator's own signature",
+        },
+        { name: "Signed over", value: "Raw body" },
+      ],
+    },
+    {
+      verification: "polled",
+      fields: [
+        {
+          name: "Signature",
+          value: "Fetched by PayPal Emulator over an authenticated connection",
+        },
+      ],
+    },
+    {
+      verification: "failed",
+      fields: [
+        { name: "Signature", value: "Rejected: the signature did not verify" },
+        { name: "Does not match", value: "Raw body, as delivered" },
+      ],
+    },
+    {
+      verification: "unverified",
+      fields: [{ name: "Signature", value: "Not verified" }],
+    },
+  ] as const)(
+    "a $verification delivery shows only what is true of its signature",
+    ({ verification, fields }) => {
+      expect(signatureFields(verification)).toEqual(fields);
+    },
+  );
+});
+
 describe("the handler step", () => {
   it("says not configured when PayPal Emulator has no forwarding target", () => {
     const journey = buildJourney(
