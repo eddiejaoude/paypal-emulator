@@ -9,7 +9,14 @@
  * signature again.
  */
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import { useRouter } from "next/navigation";
 import { CopyButton } from "@/components/ui/copy-button";
 import type { WebhookEvent } from "@/types";
@@ -142,11 +149,27 @@ export function EventDrawer({
   // pin the page behind it, and restore focus to the previously-focused
   // element on close — the shared contract of lib/focus-trap, so this dialog
   // cannot drift from the other four.
-  useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null;
+  //
+  // Set up in a layout effect, so all of it is in place in the commit that
+  // shows the dialog (#1367). A feed row opens the drawer by pushing
+  // ?event=, which the App Router applies in a transition, and React yields
+  // to the browser, which may paint, before it runs a transition's passive
+  // effects: as a useEffect, the drawer could be on screen with focus still
+  // on the row and no Escape listener, and an Escape pressed in that frame
+  // closed nothing.
+  //
+  // Recording the opener and focusing Close happen once, at mount, in their
+  // own effect: the listener's effect re-runs whenever `onClose` changes, and
+  // by then focus is inside the dialog, so recording there would overwrite
+  // the opener with a dialog control the close is about to remove.
+  const returnFocusTo = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    returnFocusTo.current = document.activeElement as HTMLElement | null;
     closeButtonRef.current?.focus();
-    const unlockScroll = lockScroll(document.body);
+  }, []);
 
+  useLayoutEffect(() => {
+    const unlockScroll = lockScroll(document.body);
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         onClose();
@@ -166,9 +189,18 @@ export function EventDrawer({
     return () => {
       window.removeEventListener("keydown", onKey);
       unlockScroll();
-      previouslyFocused?.focus();
     };
   }, [onClose]);
+
+  // The way back waits for the close to commit, so it is a passive effect's
+  // cleanup. A layout cleanup runs inside the closing commit, and React ends
+  // that commit's DOM changes by focusing again whatever held focus when it
+  // began: after a click on the backdrop that is the page's <main>, which
+  // took the focus straight back from the row.
+  useEffect(() => {
+    const target = returnFocusTo.current;
+    return () => target?.focus();
+  }, []);
 
   /** Download the exact delivery body as a JSON fixture for the dev's tests. */
   function downloadFixture() {
