@@ -26,7 +26,9 @@ const router = vi.hoisted(() => ({
   refresh: vi.fn(),
   push: vi.fn(),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
+/** What useRouter() returns; a case swaps it for a new router identity. */
+const routing = vi.hoisted(() => ({ router }));
+vi.mock("next/navigation", () => ({ useRouter: () => routing.router }));
 
 /** A panel with two of its own controls, so Tab has somewhere to wrap. */
 function Panel() {
@@ -83,6 +85,7 @@ function PanelEndingWith({ last }: { last: React.ReactNode }) {
 const closeButton = () => screen.getByRole("button", { name: "Close" });
 
 beforeEach(() => {
+  routing.router = router;
   router.back.mockClear();
   router.refresh.mockClear();
 });
@@ -371,20 +374,22 @@ describe("the commits that open and close it (#1404)", () => {
     }
   });
 
+  /** The page the overlay opens over, with the button that opens it. */
+  function Page({ open }: { open: boolean }) {
+    return (
+      <main tabIndex={-1}>
+        <button type="button">Open the approval</button>
+        {open && <Panel />}
+      </main>
+    );
+  }
+
   it("hands focus back to the opener after a close that began with focus outside the dialog", () => {
     // A click on the backdrop moves focus to the page's <main> before the
     // overlay closes, and React ends the closing commit by focusing again
     // whatever held focus when that commit began. A focus() made from inside
     // the commit, by a layout effect's cleanup, loses to it: the opener gets
     // focus and <main> takes it straight back.
-    function Page({ open }: { open: boolean }) {
-      return (
-        <main tabIndex={-1}>
-          <button type="button">Open the approval</button>
-          {open && <Panel />}
-        </main>
-      );
-    }
     const { rerender } = render(<Page open={false} />);
     const opener = screen.getByRole("button", { name: "Open the approval" });
     opener.focus();
@@ -394,6 +399,30 @@ describe("the commits that open and close it (#1404)", () => {
     screen.getByRole("main").focus();
     rerender(<Page open={false} />);
 
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("leaves focus where the reader is and closes through the new router when useRouter returns a new object", () => {
+    // The listener's effect re-runs on a new router identity. Focusing Close
+    // lives in its own mount-only effect so that re-run cannot pull focus
+    // off the control the reader is on.
+    const { rerender } = render(<Page open={false} />);
+    const opener = screen.getByRole("button", { name: "Open the approval" });
+    opener.focus();
+    rerender(<Page open />);
+    const approve = screen.getByRole("button", { name: "Approve" });
+    approve.focus();
+
+    const next = { back: vi.fn(), refresh: vi.fn(), push: vi.fn() };
+    routing.router = next;
+    rerender(<Page open />);
+
+    expect(document.activeElement).toBe(approve);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(next.back).toHaveBeenCalledTimes(1);
+    expect(router.back).not.toHaveBeenCalled();
+
+    rerender(<Page open={false} />);
     expect(document.activeElement).toBe(opener);
   });
 });
