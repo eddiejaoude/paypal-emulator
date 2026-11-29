@@ -1037,7 +1037,7 @@ describe("an id only a delivery named (#1370)", () => {
       `Subscription ${SUBSCRIPTION_ID} named in the webhook payload`,
     );
     expect(sale?.summary).toBe(
-      `The delivery names subscription ${SUBSCRIPTION_ID} explicitly, and PayPal Emulator verified its own signature against the raw body before parsing it.`,
+      `The delivery names subscription ${SUBSCRIPTION_ID} explicitly, and the signature over its raw body is PayPal Emulator's own.`,
     );
   });
 
@@ -1114,7 +1114,7 @@ describe("an id only a delivery named (#1370)", () => {
     expect(deliveryIds(journey)).toEqual(["WH-TOKEN"]);
     const token = journey.events.find((event) => event.id === "WH-TOKEN");
     expect(token?.summary).toBe(
-      "This delivery is the story, and PayPal Emulator verified its own signature against the raw body before parsing it.",
+      "This delivery is the story, and the signature over its raw body is PayPal Emulator's own.",
     );
     expect(token?.evidenceLabel).toBe(
       "Webhook event WH-TOKEN, the delivery itself",
@@ -1445,7 +1445,7 @@ describe("the deliveries that named an inspected root (#1393)", () => {
       ["WH-SEED-attempt-2", "Handler accepted", "Attempt 2 of 2"],
     ]);
     expect(journey.events[0]?.summary).toBe(
-      "This delivery is the story, and PayPal Emulator verified its own signature against the raw body before parsing it.",
+      "This delivery is the story, and the signature over its raw body is PayPal Emulator's own.",
     );
   });
 });

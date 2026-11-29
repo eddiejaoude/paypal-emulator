@@ -2350,27 +2350,33 @@ const VERIFICATION_LABELS: Record<EventVerification, string> = {
   "verification-pending": "Verification not answered yet",
 };
 
-/** The verdicts that make a delivery trustworthy (lib/webhook-policy.ts). */
-type TrustedVerification = Extract<
-  EventVerification,
-  "verified" | "paypal-emulator-signed" | "polled"
->;
-
 /**
- * Who established a trusted verdict, as the second clause of a delivery's
- * summary. It sits beside VERIFICATION_LABELS because one card shows both
- * (the summary, and the label as its note), so the two have to name the
- * same party: PayPal for a delivery it verified, PayPal Emulator for one it
- * signed itself, and no signature at all for one it fetched (#1399).
+ * The verdicts that make a delivery trustworthy, each with who established
+ * it, as the second clause of a delivery's summary. It sits beside
+ * VERIFICATION_LABELS because one card shows both (the summary, and the
+ * label as its note), so the two have to name the same party: PayPal for a
+ * delivery it verified, PayPal Emulator for one carrying its own signature,
+ * and PayPal Emulator's fetch for one it polled, which PayPal sent unsigned
+ * (#1399). Each clause holds on every path that reaches its verdict: the
+ * body is parsed on arrival, before any verdict, and a delivery PayPal
+ * Emulator emits itself is stamped with its own signature without a check.
+ *
+ * This record is this file's own list of trusted verdicts, and the only
+ * one: lib/webhook-policy.ts exports no such set (forwardBlockReason lets
+ * these three through by falling through to null), so keep the two in step
+ * by hand. A new EventVerification member compiles here untouched and reads
+ * as unverified until it is added, which is the safe default.
  */
-const VERIFIED_BY: Record<TrustedVerification, string> = {
+const VERIFIED_BY = {
   verified:
-    "PayPal verified its signature against the raw body before PayPal Emulator parsed it",
+    "PayPal verified its signature against the raw body before PayPal Emulator acted on it",
   "paypal-emulator-signed":
-    "PayPal Emulator verified its own signature against the raw body before parsing it",
+    "the signature over its raw body is PayPal Emulator's own",
   polled:
-    "PayPal Emulator fetched it from PayPal over an authenticated connection, so it carries no signature to check",
-};
+    "PayPal Emulator fetched it from PayPal over an authenticated connection, so PayPal sent no signature to check",
+} as const satisfies Partial<Record<EventVerification, string>>;
+
+type TrustedVerification = keyof typeof VERIFIED_BY;
 
 function isVerified(
   verification: EventVerification,

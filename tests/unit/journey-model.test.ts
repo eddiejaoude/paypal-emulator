@@ -1002,19 +1002,18 @@ describe("who a delivery's summary credits (#1399)", () => {
       verification: "verified",
       note: "Verified by PayPal",
       clause:
-        "PayPal verified its signature against the raw body before PayPal Emulator parsed it",
+        "PayPal verified its signature against the raw body before PayPal Emulator acted on it",
     },
     {
       verification: "paypal-emulator-signed",
       note: "Verified against PayPal Emulator's own signature",
-      clause:
-        "PayPal Emulator verified its own signature against the raw body before parsing it",
+      clause: "the signature over its raw body is PayPal Emulator's own",
     },
     {
       verification: "polled",
       note: "Fetched by PayPal Emulator over an authenticated connection",
       clause:
-        "PayPal Emulator fetched it from PayPal over an authenticated connection, so it carries no signature to check",
+        "PayPal Emulator fetched it from PayPal over an authenticated connection, so PayPal sent no signature to check",
     },
   ] as const;
 

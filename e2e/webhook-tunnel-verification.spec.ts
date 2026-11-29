@@ -772,7 +772,7 @@ test.describe("Inspecting a delivery PayPal sent", () => {
     });
     await expect(
       card.getByText(
-        "This delivery is the story, and PayPal verified its signature against the raw body before PayPal Emulator parsed it.",
+        "This delivery is the story, and PayPal verified its signature against the raw body before PayPal Emulator acted on it.",
         { exact: true },
       ),
     ).toBeVisible();
@@ -913,7 +913,7 @@ test.describe("Poll mode against the same server", () => {
     });
     await expect(
       card.getByText(
-        "This delivery is the story, and PayPal Emulator fetched it from PayPal over an authenticated connection, so it carries no signature to check.",
+        "This delivery is the story, and PayPal Emulator fetched it from PayPal over an authenticated connection, so PayPal sent no signature to check.",
         { exact: true },
       ),
     ).toBeVisible();
