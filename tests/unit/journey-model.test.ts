@@ -1147,7 +1147,7 @@ describe("what a checkout's webhook step says the signature covers (#1399)", () 
       verification: "failed",
       fields: [
         { name: "Signature", value: "Rejected: the signature did not verify" },
-        { name: "Checked against", value: "Raw body, as delivered" },
+        { name: "Does not match", value: "Raw body, as delivered" },
       ],
     },
     {

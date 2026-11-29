@@ -2389,9 +2389,14 @@ function isVerified(
  * nothing true to say (#1399). Every verdict is listed, so a new one has to
  * decide.
  *
- *   verified, failed  a signature was checked against the bytes as they
+ *   verified          the signature was checked against the bytes as they
  *                     arrived: PayPal is asked about the delivered body
  *                     spliced into its request, not a re-serialization.
+ *   failed            the signature does not match the raw body as
+ *                     delivered. That holds on every path to this verdict:
+ *                     PayPal rejected it, local ingest checked it itself
+ *                     (PayPal not asked), or a fault case stamped it without
+ *                     a check, so the field claims no checker.
  *   paypal-emulator-signed  the signature covers the raw body, which holds
  *                     whether ingest checked it or PayPal Emulator emitted
  *                     the delivery and stamped it without a check.
@@ -2401,7 +2406,7 @@ function isVerified(
  */
 const SIGNATURE_COVERS: Record<EventVerification, EvidenceField | null> = {
   verified: { name: "Checked against", value: "Raw body, as delivered" },
-  failed: { name: "Checked against", value: "Raw body, as delivered" },
+  failed: { name: "Does not match", value: "Raw body, as delivered" },
   "paypal-emulator-signed": { name: "Signed over", value: "Raw body" },
   polled: null,
   unverified: null,
