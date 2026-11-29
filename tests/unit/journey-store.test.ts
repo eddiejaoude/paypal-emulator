@@ -827,6 +827,8 @@ describe("seeds that are not an order", () => {
       path: "/v1/oauth2/token",
       responseBody: JSON.stringify({ token_type: "Bearer", expires_in: 32400 }),
       refs: [],
+      createdAt: "2026-09-16T09:00:00.500Z",
+      durationMs: 40,
     });
 
     const journey = await journeyForResource("log-token-exchange");
@@ -836,8 +838,17 @@ describe("seeds that are not an order", () => {
       id: "log-token-exchange",
       label: "API request",
     });
-    expect(journey.events).toHaveLength(1);
     expect(journey.steps).toEqual([]);
+    // The story starts when the call went out, a round trip before the proxy
+    // recorded it, so "Sent at 0 ms" is that moment and not createdAt (#1398).
+    expect(journey.startedAt).toBe("2026-09-16T09:00:00.460Z");
+    expect(
+      journey.events.map(({ at, atLabel, durationMs }) => ({
+        at,
+        atLabel,
+        durationMs,
+      })),
+    ).toEqual([{ at: 0, atLabel: "Sent at", durationMs: 40 }]);
   });
 });
 
