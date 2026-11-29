@@ -1356,4 +1356,47 @@ describe("the commits that open and close the drawer (#1367)", () => {
 
     expect(document.activeElement).toBe(opener);
   });
+
+  it("leaves focus where the reader is and closes through the new onClose when the parent passes a new one (#1408)", async () => {
+    // The listener's effect re-runs on a new `onClose` identity. Focusing
+    // Close lives in its own mount-only effect so that re-run cannot pull
+    // focus off the control the reader is on.
+    actions.detail.mockResolvedValue(event());
+    function Page({ open, onClose }: { open: boolean; onClose: () => void }) {
+      return (
+        <main>
+          <button type="button">Inspect the row</button>
+          {open && (
+            <EventDrawer
+              eventId="WH-TEST-1"
+              onClose={onClose}
+              overrideActive={false}
+            />
+          )}
+        </main>
+      );
+    }
+    const first = vi.fn();
+    const { rerender } = render(<Page open={false} onClose={first} />);
+    const opener = screen.getByRole("button", { name: "Inspect the row" });
+    opener.focus();
+    rerender(<Page open onClose={first} />);
+    await waitFor(() =>
+      expect(screen.getByText(/Delivery attempts \(/)).toBeTruthy(),
+    );
+    const control = screen.getByRole("button", { name: "Copy event type" });
+    control.focus();
+    expect(document.activeElement).toBe(control);
+
+    const next = vi.fn();
+    rerender(<Page open onClose={next} />);
+
+    expect(document.activeElement).toBe(control);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
+
+    rerender(<Page open={false} onClose={next} />);
+    expect(document.activeElement).toBe(opener);
+  });
 });

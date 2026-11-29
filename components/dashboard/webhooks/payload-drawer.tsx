@@ -159,9 +159,11 @@ export function EventDrawer({
   // closed nothing.
   //
   // Recording the opener and focusing Close happen once, at mount, in their
-  // own effect: the listener's effect re-runs whenever `onClose` changes, and
-  // by then focus is inside the dialog, so recording there would overwrite
-  // the opener with a dialog control the close is about to remove.
+  // own effect. The listener's effect re-runs whenever `onClose` changes;
+  // merged into it, a new `onClose` identity would focus Close again and
+  // pull focus off whichever drawer control the reader was on. (Where focus
+  // goes on close would not change: the passive effect below reads the
+  // opener once, at mount.)
   const returnFocusTo = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     returnFocusTo.current = document.activeElement as HTMLElement | null;
