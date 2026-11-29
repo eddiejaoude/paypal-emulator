@@ -269,12 +269,13 @@ describe("an inspected journey with no checkout guide (#356)", () => {
 
 describe("what an evidence panel calls a call's time (#1398)", () => {
   /* Built by the model from recorded evidence rather than written as
-     events, so each label is the one its projection really gives a call.
-     An inspected trace places a call when it went out (createdAt minus its
-     round trip, #1393), and a checkout places it when it was recorded. One
-     label cannot be true of both. */
+     events, so each label is the one the inspected projection really gives
+     each row. It places a call when it went out (createdAt minus its round
+     trip, #1393), and a delivery and a forwarding attempt when they were
+     recorded. One label cannot be true of all three. The checkout
+     projection's half of this lives in tests/unit/journey-model.test.ts,
+     because a journey with steps never mounts this panel. */
   const STARTED_AT = "2026-09-17T09:00:00.000Z";
-  const ORDER_ID = "8XJ4517413602293K";
 
   function after(ms: number): string {
     return new Date(Date.parse(STARTED_AT) + ms).toISOString();
@@ -331,6 +332,22 @@ describe("what an evidence panel calls a call's time (#1398)", () => {
     headers: {},
   };
 
+  /* The same delivery forwarded once. postDelivery stamps an attempt's
+     timestamp after the handler answered (lib/forward.ts), so the attempt
+     has a round trip like a call yet is placed where it was recorded. */
+  const FORWARDED: JourneyDelivery = {
+    ...CANCELLED,
+    forwarded: true,
+    attempts: [
+      {
+        timestamp: after(97),
+        targetUrl: "http://localhost:3000/api/webhooks/paypal",
+        status: 200,
+        latencyMs: 5,
+      },
+    ],
+  };
+
   function inspected(
     calls: readonly JourneyCall[],
     deliveries: readonly JourneyDelivery[] = [],
@@ -355,42 +372,6 @@ describe("what an evidence panel calls a call's time (#1398)", () => {
         id: SUBSCRIPTION_ID,
         label: "Subscription",
       },
-    });
-  }
-
-  /** A saved checkout whose create order the proxy recorded at 90 ms. */
-  function checkout(): Journey {
-    return buildJourney({
-      session: {
-        id: "jr_1398",
-        recordingId: "rec_1398",
-        source: "app",
-        mode: "offline",
-        status: "saved",
-        startedAt: STARTED_AT,
-        focusOrderId: ORDER_ID,
-      },
-      proxyBase: "http://127.0.0.1:4000/api/paypal",
-      targetLabel: "Local emulator",
-      forwardUrl: null,
-      calls: [
-        recordedCall({
-          id: "log-create",
-          path: "/v2/checkout/orders",
-          createdAt: after(90),
-          durationMs: 6,
-          responseBody: JSON.stringify({
-            id: ORDER_ID,
-            status: "CREATED",
-            purchase_units: [
-              { amount: { currency_code: "USD", value: "84.00" } },
-            ],
-          }),
-          refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
-        }),
-      ],
-      deliveries: [],
-      resolvedRoots: [],
     });
   }
 
@@ -445,6 +426,27 @@ describe("what an evidence panel calls a call's time (#1398)", () => {
     expect(field(panel, "Sent at")).toBeNull();
   });
 
+  it("keeps Recorded at on a forwarding attempt, which has a round trip but is placed where it was recorded", async () => {
+    const user = userEvent.setup();
+    render(
+      <JourneyDetail
+        journey={inspected([cancelCall()], [FORWARDED])}
+        arrived={false}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: /^Handler accepted, .*, at 97 ms$/ }),
+    );
+
+    const panel = screen.getByRole("region", { name: "Handler accepted" });
+    expect(field(panel, "Round trip")).toBe("5 ms");
+    // A round trip does not make it a call: the attempt was recorded once
+    // the handler answered, so 97 ms is when it ended, not when it was sent.
+    expect(field(panel, "Recorded at")).toBe("97 ms");
+    expect(field(panel, "Sent at")).toBeNull();
+  });
+
   it.each([
     {
       boundary: "a round trip longer than the time since the start",
@@ -481,20 +483,4 @@ describe("what an evidence panel calls a call's time (#1398)", () => {
       expect(field(panel, "Recorded at")).toBeNull();
     },
   );
-
-  it("leaves a checkout's call where it was recorded, with no Sent at anywhere", async () => {
-    const user = userEvent.setup();
-    render(<JourneyDetail journey={checkout()} arrived={false} />);
-
-    // At createdAt, not createdAt minus the round trip: the checkout
-    // projection is the one #1393 did not move.
-    const row = screen.getByRole("button", {
-      name: /^Create order, .*, at 90 ms$/,
-    });
-    expect(screen.queryByText("Sent at")).toBeNull();
-
-    await user.click(row);
-
-    expect(screen.queryByText("Sent at")).toBeNull();
-  });
 });

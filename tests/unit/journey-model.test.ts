@@ -1625,6 +1625,74 @@ describe("an inspected resource's chips", () => {
   });
 });
 
+describe("where each projection places a call, and what it calls that time (#1398)", () => {
+  /* The same timing on both: the proxy recorded the call 90 ms into the
+     story, after a 6 ms round trip, so it went out at 84 ms. The evidence
+     panel prints `atLabel` beside `at`, falling back to "Recorded at", so
+     the label is a claim about where the projection put the call. A
+     checkout never mounts that panel, which is why its half is pinned here
+     rather than by rendering it. */
+  const RECORDED_AT = "2026-09-16T09:00:00.090Z";
+  const ROUND_TRIP_MS = 6;
+
+  it("leaves a checkout's call where it was recorded, with no Sent at", () => {
+    const journey = buildJourney(
+      evidenceFor({
+        focusOrderId: ORDER_ID,
+        calls: [
+          {
+            ...createOrder({ at: RECORDED_AT }),
+            durationMs: ROUND_TRIP_MS,
+          },
+        ],
+      }),
+    );
+
+    const event = journey.events.find(
+      (candidate) => candidate.id === "log-create",
+    );
+    expect(event?.at).toBe(90);
+    expect(event?.durationMs).toBe(ROUND_TRIP_MS);
+    expect(event).not.toHaveProperty("atLabel");
+  });
+
+  it("places an inspected call when it went out, a round trip earlier, and says Sent at", () => {
+    const journey = buildJourney({
+      ...evidenceFor({
+        calls: [
+          call({
+            id: "log-cancel",
+            path: `/v1/billing/subscriptions/${SAMPLE_SUBSCRIBERS.chen}/cancel`,
+            status: 204,
+            createdAt: RECORDED_AT,
+            durationMs: ROUND_TRIP_MS,
+            refs: [
+              {
+                id: SAMPLE_SUBSCRIBERS.chen,
+                kind: "subscription",
+                source: "path",
+              },
+            ],
+          }),
+        ],
+      }),
+      root: {
+        kind: "subscription",
+        id: SAMPLE_SUBSCRIBERS.chen,
+        label: "Subscription",
+      },
+    });
+
+    expect(journey.events).toHaveLength(1);
+    expect(journey.events[0]).toMatchObject({
+      id: "log-cancel",
+      at: 84,
+      atLabel: "Sent at",
+      durationMs: ROUND_TRIP_MS,
+    });
+  });
+});
+
 describe("outcomeChip", () => {
   it("reads a complete journey as Complete", () => {
     expect(
