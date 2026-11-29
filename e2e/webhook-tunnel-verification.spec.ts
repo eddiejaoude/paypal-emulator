@@ -750,6 +750,36 @@ test.describe("Inspecting a delivery PayPal sent", () => {
     await expect(main.getByText(/^·\s*Sandbox$/)).toBeVisible();
     await expect(main.getByText(/^·\s*Emulator$/)).toHaveCount(0);
   });
+
+  test("a delivery PayPal verified credits PayPal on its card, as its note does", async ({
+    request,
+    page,
+  }) => {
+    // The summary and the note sit on one card, so they must name the same
+    // party: this delivery was checked by PayPal's verify-webhook-signature,
+    // not by PayPal Emulator (#1399).
+    await setPayPalMode(request, "SUCCESS");
+    const eventId = `WH-INSPECT-CREDIT-${Date.now()}`;
+    const transmissionId = `tx-${eventId}`;
+    const res = await request.post(ROUTE, delivery(eventId, transmissionId));
+    expect(res.status()).toBe(200);
+
+    await page.goto(
+      `/dashboard/journeys/${encodeURIComponent(transmissionId)}`,
+    );
+    const card = page.getByRole("region", {
+      name: "Webhook received and verified",
+    });
+    await expect(
+      card.getByText(
+        "This delivery is the story, and PayPal verified its signature against the raw body before PayPal Emulator parsed it.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      card.getByText("Verified by PayPal", { exact: true }),
+    ).toBeVisible();
+  });
 });
 
 test.describe("Keyboard focus through re-verify", () => {
@@ -874,5 +904,24 @@ test.describe("Poll mode against the same server", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText("Polled", { exact: true })).toBeVisible();
     await expect(dialog.getByText("DELIVERED").first()).toBeVisible();
+
+    // ...and on its journey card, which credits the fetch rather than a
+    // signature check nobody made, as its note does (#1399).
+    await page.goto(`/dashboard/journeys/${encodeURIComponent(eventId)}`);
+    const card = page.getByRole("region", {
+      name: "Webhook received and verified",
+    });
+    await expect(
+      card.getByText(
+        "This delivery is the story, and PayPal Emulator fetched it from PayPal over an authenticated connection, so it carries no signature to check.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      card.getByText(
+        "Fetched by PayPal Emulator over an authenticated connection",
+        { exact: true },
+      ),
+    ).toBeVisible();
   });
 });

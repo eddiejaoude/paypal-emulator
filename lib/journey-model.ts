@@ -2350,11 +2350,33 @@ const VERIFICATION_LABELS: Record<EventVerification, string> = {
   "verification-pending": "Verification not answered yet",
 };
 
-const VERIFIED: readonly EventVerification[] = [
-  "verified",
-  "paypal-emulator-signed",
-  "polled",
-];
+/** The verdicts that make a delivery trustworthy (lib/webhook-policy.ts). */
+type TrustedVerification = Extract<
+  EventVerification,
+  "verified" | "paypal-emulator-signed" | "polled"
+>;
+
+/**
+ * Who established a trusted verdict, as the second clause of a delivery's
+ * summary. It sits beside VERIFICATION_LABELS because one card shows both
+ * (the summary, and the label as its note), so the two have to name the
+ * same party: PayPal for a delivery it verified, PayPal Emulator for one it
+ * signed itself, and no signature at all for one it fetched (#1399).
+ */
+const VERIFIED_BY: Record<TrustedVerification, string> = {
+  verified:
+    "PayPal verified its signature against the raw body before PayPal Emulator parsed it",
+  "paypal-emulator-signed":
+    "PayPal Emulator verified its own signature against the raw body before parsing it",
+  polled:
+    "PayPal Emulator fetched it from PayPal over an authenticated connection, so it carries no signature to check",
+};
+
+function isVerified(
+  verification: EventVerification,
+): verification is TrustedVerification {
+  return Object.hasOwn(VERIFIED_BY, verification);
+}
 
 /**
  * One delivery on a trace. `root` is set for a story that is not a checkout
@@ -2371,7 +2393,10 @@ function deliveryEvent(
   captureId: string | undefined,
   root?: JourneyRoot,
 ): JourneyEvent {
-  const verified = VERIFIED.includes(delivery.verification);
+  const verifiedBy = isVerified(delivery.verification)
+    ? VERIFIED_BY[delivery.verification]
+    : undefined;
+  const verified = verifiedBy !== undefined;
   const pending = delivery.verification === "verification-pending";
   const resourceId = deliveryResourceId(delivery);
   const ownRoot = root?.kind === "webhook";
@@ -2387,10 +2412,10 @@ function deliveryEvent(
     detail: delivery.type,
     note: VERIFICATION_LABELS[delivery.verification],
     outcome: verified ? "success" : pending ? "missing" : "error",
-    summary: verified
+    summary: verifiedBy
       ? ownRoot
-        ? "This delivery is the story, and PayPal Emulator verified its signature against the raw body before parsing it."
-        : `The delivery names ${named} explicitly, and PayPal Emulator verified its signature against the raw body before parsing it.`
+        ? `This delivery is the story, and ${verifiedBy}.`
+        : `The delivery names ${named} explicitly, and ${verifiedBy}.`
       : pending
         ? "The delivery arrived and its signature has not been answered yet, so PayPal Emulator holds it rather than deciding either way."
         : "The delivery arrived and PayPal Emulator could not authenticate it, so it was never forwarded to your handler.",
@@ -2456,7 +2481,7 @@ function webhookStep(
     payload: { raw: evidenceBody(delivery.rawBody) },
   };
 
-  if (VERIFIED.includes(delivery.verification)) {
+  if (isVerified(delivery.verification)) {
     return {
       id: "webhook",
       title: TITLES.webhook,
@@ -2631,7 +2656,7 @@ function handlerStep(input: {
     };
   }
 
-  if (delivery && !VERIFIED.includes(delivery.verification)) {
+  if (delivery && !isVerified(delivery.verification)) {
     return {
       id: "handler",
       title: TITLES.handler,
