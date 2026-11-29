@@ -16,6 +16,7 @@ import { buildJourney } from "@/lib/journey-model";
 import type { JourneyRow } from "@/lib/journey-store";
 import type { ResourceKind } from "@/lib/request-correlation";
 import { SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
+import type { ForwardAttempt } from "@/lib/webhook-store";
 
 /* The recorded-call read every live journey build starts with, kept genuine
    and only wrapped in a spy. A stamped row is meant to be served from its
@@ -793,55 +794,54 @@ describe("seeds that are not an order", () => {
   });
 });
 
+/**
+ * One stored delivery whose payload names `resourceId`. The store reads the
+ * linking ids out of the body, so the related order and subscription go
+ * where PayPal puts them.
+ */
+async function deliver(opts: {
+  id: string;
+  type: string;
+  resourceType: string;
+  resourceId: string;
+  relatedOrderId?: string;
+  relatedSubscriptionId?: string;
+  receivedAt?: string;
+  attempts?: ForwardAttempt[];
+}): Promise<void> {
+  await addEvent({
+    id: opts.id,
+    type: opts.type,
+    receivedAt: opts.receivedAt ?? "2026-09-16T12:00:00.000Z",
+    headers: {},
+    rawBody: JSON.stringify({
+      event_type: opts.type,
+      resource_type: opts.resourceType,
+      resource: {
+        id: opts.resourceId,
+        ...(opts.relatedOrderId
+          ? {
+              supplementary_data: {
+                related_ids: { order_id: opts.relatedOrderId },
+              },
+            }
+          : {}),
+        ...(opts.relatedSubscriptionId
+          ? { billing_agreement_id: opts.relatedSubscriptionId }
+          : {}),
+      },
+    }),
+    forwarded: (opts.attempts ?? []).length > 0,
+    attempts: opts.attempts ?? [],
+    verification: "paypal-emulator-signed",
+    origin: "local",
+  });
+}
+
+const deliveryIds = (journey: { events: readonly { id: string }[] }) =>
+  journey.events.map((event) => event.id).filter((id) => id.startsWith("WH-"));
+
 describe("an id only a delivery named (#1370)", () => {
-  /**
-   * One stored delivery whose payload names `resourceId`, and no call. The
-   * store reads the linking ids out of the body, so the related order and
-   * subscription go where PayPal puts them.
-   */
-  async function deliver(opts: {
-    id: string;
-    type: string;
-    resourceType: string;
-    resourceId: string;
-    relatedOrderId?: string;
-    relatedSubscriptionId?: string;
-    receivedAt?: string;
-  }): Promise<void> {
-    await addEvent({
-      id: opts.id,
-      type: opts.type,
-      receivedAt: opts.receivedAt ?? "2026-09-16T12:00:00.000Z",
-      headers: {},
-      rawBody: JSON.stringify({
-        event_type: opts.type,
-        resource_type: opts.resourceType,
-        resource: {
-          id: opts.resourceId,
-          ...(opts.relatedOrderId
-            ? {
-                supplementary_data: {
-                  related_ids: { order_id: opts.relatedOrderId },
-                },
-              }
-            : {}),
-          ...(opts.relatedSubscriptionId
-            ? { billing_agreement_id: opts.relatedSubscriptionId }
-            : {}),
-        },
-      }),
-      forwarded: false,
-      attempts: [],
-      verification: "paypal-emulator-signed",
-      origin: "local",
-    });
-  }
-
-  const deliveryIds = (journey: { events: readonly { id: string }[] }) =>
-    journey.events
-      .map((event) => event.id)
-      .filter((id) => id.startsWith("WH-"));
-
   it("inspects an order a delivery named as its checkout, delivery included", async () => {
     await deliver({
       id: "WH-NAMES-ORDER",
@@ -1045,6 +1045,292 @@ describe("an id only a delivery named (#1370)", () => {
     expect(ids).toHaveLength(50);
     expect(ids[0]).toBe("WH-MANY-00");
     expect(ids).not.toContain("WH-MANY-50");
+  });
+});
+
+describe("the deliveries that named an inspected root (#1393)", () => {
+  /** One recorded call naming `id` as `kind`, so the root has calls. */
+  async function recordNaming(
+    id: string,
+    kind: ResourceKind,
+    path: string,
+  ): Promise<void> {
+    await record({
+      id: `log-${id}`,
+      path,
+      responseBody: JSON.stringify({ id }),
+      refs: [{ id, kind, source: "response" }],
+    });
+  }
+
+  it("lists every delivery that named a subscription with recorded calls, oldest first", async () => {
+    await recordNaming(
+      SUBSCRIPTION_ID,
+      "subscription",
+      "/v1/billing/subscriptions",
+    );
+    // Stored newest first, so the order on the trace is the read's, not the
+    // insert's. The sale names its subscription only in
+    // related_subscription_id.
+    await deliver({
+      id: "WH-SUB-SALE",
+      type: "PAYMENT.SALE.COMPLETED",
+      resourceType: "sale",
+      resourceId: "SALE-FOR-SUB",
+      relatedSubscriptionId: SUBSCRIPTION_ID,
+      receivedAt: "2026-09-16T12:05:00.000Z",
+    });
+    await deliver({
+      id: "WH-SUB-ACTIVATED",
+      type: "BILLING.SUBSCRIPTION.ACTIVATED",
+      resourceType: "subscription",
+      resourceId: SUBSCRIPTION_ID,
+      receivedAt: "2026-09-16T12:00:00.000Z",
+    });
+
+    const evidence = await journeyEvidenceForResource(SUBSCRIPTION_ID);
+    if (!evidence) throw new Error("no journey");
+    expect(evidence.calls.map((call) => call.id)).toEqual([
+      `log-${SUBSCRIPTION_ID}`,
+    ]);
+    expect(evidence.deliveries.map((delivery) => delivery.id)).toEqual([
+      "WH-SUB-ACTIVATED",
+      "WH-SUB-SALE",
+    ]);
+
+    const journey = buildJourney(evidence);
+    expect(journey.root?.kind).toBe("subscription");
+    expect(journey.steps).toEqual([]);
+    // Both deliveries came after the call, so the call's start stays the
+    // story's: recorded at the record() clock's first tick, 09:00:01.000,
+    // after 120 ms.
+    expect(journey.startedAt).toBe("2026-09-16T09:00:00.880Z");
+    expect(journey.events.map((event) => event.id)).toEqual([
+      `log-${SUBSCRIPTION_ID}`,
+      "WH-SUB-ACTIVATED",
+      "WH-SUB-SALE",
+    ]);
+    expect(
+      journey.events.find((event) => event.id === "WH-SUB-ACTIVATED")
+        ?.evidenceLabel,
+    ).toBe(`Subscription ${SUBSCRIPTION_ID} named in the webhook payload`);
+  });
+
+  it.each([
+    [
+      "invoice",
+      "INV2-1393",
+      "/v2/invoicing/invoices",
+      "invoices",
+      "INVOICING.INVOICE.PAID",
+    ],
+    [
+      "payout",
+      "PAYOUT-1393",
+      "/v1/payments/payouts",
+      "payouts",
+      "PAYMENT.PAYOUTSBATCH.SUCCESS",
+    ],
+    [
+      "dispute",
+      "PP-D-1393",
+      "/v1/customer/disputes/PP-D-1393",
+      "dispute",
+      "CUSTOMER.DISPUTE.CREATED",
+    ],
+  ] as const)(
+    "an inspected %s with recorded calls lists the delivery that named %s, and not one naming another id of its kind",
+    async (kind, id, path, resourceType, type) => {
+      await recordNaming(id, kind, path);
+      await deliver({ id: `WH-${id}`, type, resourceType, resourceId: id });
+      // Same kind, different id: a payload that never named this root.
+      await deliver({
+        id: `WH-${id}-OTHER`,
+        type,
+        resourceType,
+        resourceId: `${id}-OTHER`,
+      });
+
+      const journey = await journeyForResource(id);
+      if (!journey) throw new Error("no journey");
+      expect(journey.root?.kind).toBe(kind);
+      expect(journey.steps).toEqual([]);
+      expect(journey.events.map((event) => event.id)).toEqual([
+        `log-${id}`,
+        `WH-${id}`,
+      ]);
+    },
+  );
+
+  it("reads at most 50 deliveries for a root with recorded calls, the oldest first", async () => {
+    await recordNaming(
+      SUBSCRIPTION_ID,
+      "subscription",
+      "/v1/billing/subscriptions",
+    );
+    for (let index = 0; index < 51; index += 1) {
+      await deliver({
+        id: `WH-MANY-${String(index).padStart(2, "0")}`,
+        type: "BILLING.SUBSCRIPTION.UPDATED",
+        resourceType: "subscription",
+        resourceId: SUBSCRIPTION_ID,
+        receivedAt: new Date(
+          Date.parse("2026-09-16T12:00:00.000Z") + index * 1000,
+        ).toISOString(),
+      });
+    }
+
+    const journey = await journeyForResource(SUBSCRIPTION_ID);
+    if (!journey) throw new Error("no journey");
+    const ids = deliveryIds(journey);
+    expect(ids).toHaveLength(50);
+    expect(ids[0]).toBe("WH-MANY-00");
+    expect(ids.at(-1)).toBe("WH-MANY-49");
+  });
+
+  it("starts the story at a delivery that arrived before the first recorded call", async () => {
+    // The record() clock starts at 09:00:01, so this delivery is earlier
+    // than every call. Starting at the first call would pin it to 0 ms and
+    // draw it after the call it preceded.
+    await recordNaming(
+      SUBSCRIPTION_ID,
+      "subscription",
+      "/v1/billing/subscriptions",
+    );
+    await deliver({
+      id: "WH-EARLY",
+      type: "BILLING.SUBSCRIPTION.ACTIVATED",
+      resourceType: "subscription",
+      resourceId: SUBSCRIPTION_ID,
+      receivedAt: "2026-09-16T08:00:00.000Z",
+    });
+
+    const journey = await journeyForResource(SUBSCRIPTION_ID);
+    if (!journey) throw new Error("no journey");
+    expect(journey.startedAt).toBe("2026-09-16T08:00:00.000Z");
+    expect(journey.events.map((event) => event.id)).toEqual([
+      "WH-EARLY",
+      `log-${SUBSCRIPTION_ID}`,
+    ]);
+  });
+
+  it("keeps the call's start for a delivery that arrived while the call was in flight", async () => {
+    // The call is recorded at 09:00:01.000 after 120 ms (record()), so it
+    // went out at 09:00:00.880 and the story starts there. A delivery it
+    // caused is stamped inside that window, before the call's createdAt: it
+    // must not start the story, or the effect is drawn above its cause.
+    await recordNaming(
+      SUBSCRIPTION_ID,
+      "subscription",
+      "/v1/billing/subscriptions",
+    );
+    await deliver({
+      id: "WH-IN-FLIGHT",
+      type: "BILLING.SUBSCRIPTION.CREATED",
+      resourceType: "subscription",
+      resourceId: SUBSCRIPTION_ID,
+      receivedAt: "2026-09-16T09:00:00.950Z",
+    });
+
+    const journey = await journeyForResource(SUBSCRIPTION_ID);
+    if (!journey) throw new Error("no journey");
+    expect(journey.startedAt).toBe("2026-09-16T09:00:00.880Z");
+    expect(journey.events.map((event) => event.id)).toEqual([
+      `log-${SUBSCRIPTION_ID}`,
+      "WH-IN-FLIGHT",
+    ]);
+  });
+
+  it("draws a delivery a later call caused after that call, not above it", async () => {
+    // Two calls name the subscription: the create, recorded at 09:00:01.000,
+    // and a cancel recorded at 09:00:02.000, each after 120 ms (record()), so
+    // the cancel went out at 09:00:01.880. Its BILLING.SUBSCRIPTION.CANCELLED
+    // is stamped inside that window, before the cancel's createdAt. Placing
+    // the cancel at its createdAt drew the delivery above the call that
+    // caused it, for every call but the first.
+    await recordNaming(
+      SUBSCRIPTION_ID,
+      "subscription",
+      "/v1/billing/subscriptions",
+    );
+    await record({
+      id: "log-cancel",
+      path: `/v1/billing/subscriptions/${SUBSCRIPTION_ID}/cancel`,
+      status: 204,
+      responseBody: "",
+      refs: [{ id: SUBSCRIPTION_ID, kind: "subscription", source: "path" }],
+    });
+    await deliver({
+      id: "WH-CANCELLED",
+      type: "BILLING.SUBSCRIPTION.CANCELLED",
+      resourceType: "subscription",
+      resourceId: SUBSCRIPTION_ID,
+      receivedAt: "2026-09-16T09:00:01.950Z",
+    });
+
+    const journey = await journeyForResource(SUBSCRIPTION_ID);
+    if (!journey) throw new Error("no journey");
+    expect(journey.events.map((event) => [event.id, event.at])).toEqual([
+      [`log-${SUBSCRIPTION_ID}`, 0],
+      ["log-cancel", 1000],
+      ["WH-CANCELLED", 1070],
+    ]);
+  });
+
+  it("shows a delivery seed whose payload names no order, with every forwarding attempt", async () => {
+    await deliver({
+      id: "WH-SEED",
+      type: "BILLING.SUBSCRIPTION.ACTIVATED",
+      resourceType: "subscription",
+      resourceId: SUBSCRIPTION_ID,
+      receivedAt: "2026-09-16T12:00:00.000Z",
+      attempts: [
+        {
+          timestamp: "2026-09-16T12:00:01.000Z",
+          targetUrl: "http://localhost:3000/api/webhooks/paypal",
+          status: 500,
+          latencyMs: 40,
+        },
+        {
+          timestamp: "2026-09-16T12:01:00.000Z",
+          targetUrl: "http://localhost:3000/api/webhooks/paypal",
+          status: 200,
+          latencyMs: 30,
+        },
+      ],
+    });
+    // Another delivery naming the same subscription is the subscription's
+    // story, not this delivery's.
+    await deliver({
+      id: "WH-SEED-SIBLING",
+      type: "BILLING.SUBSCRIPTION.UPDATED",
+      resourceType: "subscription",
+      resourceId: SUBSCRIPTION_ID,
+      receivedAt: "2026-09-16T12:05:00.000Z",
+    });
+
+    const journey = await journeyForResource("WH-SEED");
+    if (!journey) throw new Error("no journey");
+    expect(journey.root).toEqual({
+      kind: "webhook",
+      id: "WH-SEED",
+      label: "Webhook event",
+    });
+    expect(journey.steps).toEqual([]);
+    expect(
+      journey.events.map((event) => [event.id, event.title, event.note]),
+    ).toEqual([
+      [
+        "WH-SEED",
+        "Webhook received and verified",
+        "Verified against PayPal Emulator's own signature",
+      ],
+      ["WH-SEED-attempt-1", "Handler rejected", "Attempt 1 of 2"],
+      ["WH-SEED-attempt-2", "Handler accepted", "Attempt 2 of 2"],
+    ]);
+    expect(journey.events[0]?.summary).toBe(
+      "This delivery is the story, and PayPal Emulator verified its signature against the raw body before parsing it.",
+    );
   });
 });
 

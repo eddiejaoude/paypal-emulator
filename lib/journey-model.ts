@@ -1207,7 +1207,12 @@ function inspectRecords(evidence: JourneyEvidence, root: JourneyRoot): Journey {
     const error = failed ? errorOf(call.responseBody) : null;
     events.push({
       id: call.id,
-      at: since(startedAt, call.createdAt),
+      /* When the call went out, not when it was recorded: createdAt is
+         stamped after the answer, and a delivery the call caused is stamped
+         while it is still in flight, so placing the call at createdAt drew
+         that delivery above its cause (#1393). The row's round trip is
+         durationMs, read from this start as afterOrderMs reads it. */
+      at: Math.max(0, since(startedAt, call.createdAt) - call.durationMs),
       durationMs: call.durationMs,
       from: "app",
       to: "paypal",

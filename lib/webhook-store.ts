@@ -1067,8 +1067,10 @@ export async function getEventsForResources(
 
 /**
  * The deliveries whose payload named this one id in any of the three places
- * a payload can name it, oldest first, with their bodies: the journey
- * inspector's read for an id no recorded call named (#1370).
+ * a payload can name it, oldest first, with their bodies. The journey
+ * inspector's read for any root with no focus order: an id no recorded call
+ * named (#1370), and a subscription, invoice, payout, dispute or orderless
+ * capture whose recorded calls did name it (#1393).
  *
  * Three predicates rather than getEventsForResources' two, because the
  * webhook drawer offers Inspect journey for every id it shows, and it shows
