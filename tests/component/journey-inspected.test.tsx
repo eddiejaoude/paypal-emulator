@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { JourneyDetail } from "@/components/dashboard/journey-detail";
-import type {
-  Journey,
-  JourneyEvent,
-  JourneyResource,
+import {
+  buildJourney,
+  type Journey,
+  type JourneyCall,
+  type JourneyDelivery,
+  type JourneyEvent,
+  type JourneyResource,
 } from "@/lib/journey-model";
 import { SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
 
@@ -261,5 +264,237 @@ describe("an inspected journey with no checkout guide (#356)", () => {
     expect(within(row).getAllByRole("cell")[3]?.textContent).toBe(
       "POST /v1/billing/subscriptions/activateAttempt 1 of 2 of one idempotent request",
     );
+  });
+});
+
+describe("what an evidence panel calls a call's time (#1398)", () => {
+  /* Built by the model from recorded evidence rather than written as
+     events, so each label is the one its projection really gives a call.
+     An inspected trace places a call when it went out (createdAt minus its
+     round trip, #1393), and a checkout places it when it was recorded. One
+     label cannot be true of both. */
+  const STARTED_AT = "2026-09-17T09:00:00.000Z";
+  const ORDER_ID = "8XJ4517413602293K";
+
+  function after(ms: number): string {
+    return new Date(Date.parse(STARTED_AT) + ms).toISOString();
+  }
+
+  function recordedCall(
+    call: Pick<JourneyCall, "id" | "path" | "createdAt" | "durationMs"> &
+      Partial<JourneyCall>,
+  ): JourneyCall {
+    return {
+      method: "POST",
+      status: 201,
+      target: "emulator",
+      requestHeaders: {},
+      requestBody: "",
+      responseBody: "",
+      refs: [],
+      ...call,
+    };
+  }
+
+  /** A cancel the proxy recorded at 90 ms, after a 6 ms round trip. */
+  function cancelCall(
+    timing: Pick<JourneyCall, "createdAt" | "durationMs"> = {
+      createdAt: after(90),
+      durationMs: 6,
+    },
+  ): JourneyCall {
+    return recordedCall({
+      id: "log-cancel",
+      path: `/v1/billing/subscriptions/${SUBSCRIPTION_ID}/cancel`,
+      status: 204,
+      refs: [{ id: SUBSCRIPTION_ID, kind: "subscription", source: "path" }],
+      ...timing,
+    });
+  }
+
+  /* Stamped while the cancel was still in flight, which is the gap #1393
+     placed the call before. A delivery is placed where it was received. */
+  const CANCELLED: JourneyDelivery = {
+    id: "WH-1398-CANCELLED",
+    type: "BILLING.SUBSCRIPTION.CANCELLED",
+    receivedAt: after(87),
+    resourceId: SUBSCRIPTION_ID,
+    verification: "paypal-emulator-signed",
+    origin: "local",
+    forwarded: false,
+    attempts: [],
+    rawBody: JSON.stringify({
+      id: "WH-1398-CANCELLED",
+      event_type: "BILLING.SUBSCRIPTION.CANCELLED",
+      resource: { id: SUBSCRIPTION_ID, status: "CANCELLED" },
+    }),
+    headers: {},
+  };
+
+  function inspected(
+    calls: readonly JourneyCall[],
+    deliveries: readonly JourneyDelivery[] = [],
+  ): Journey {
+    return buildJourney({
+      session: {
+        id: SUBSCRIPTION_ID,
+        recordingId: "",
+        source: "unknown",
+        mode: "offline",
+        status: "inspected",
+        startedAt: STARTED_AT,
+      },
+      proxyBase: "http://127.0.0.1:4000/api/paypal",
+      targetLabel: "Local emulator",
+      forwardUrl: null,
+      calls,
+      deliveries,
+      resolvedRoots: [],
+      root: {
+        kind: "subscription",
+        id: SUBSCRIPTION_ID,
+        label: "Subscription",
+      },
+    });
+  }
+
+  /** A saved checkout whose create order the proxy recorded at 90 ms. */
+  function checkout(): Journey {
+    return buildJourney({
+      session: {
+        id: "jr_1398",
+        recordingId: "rec_1398",
+        source: "app",
+        mode: "offline",
+        status: "saved",
+        startedAt: STARTED_AT,
+        focusOrderId: ORDER_ID,
+      },
+      proxyBase: "http://127.0.0.1:4000/api/paypal",
+      targetLabel: "Local emulator",
+      forwardUrl: null,
+      calls: [
+        recordedCall({
+          id: "log-create",
+          path: "/v2/checkout/orders",
+          createdAt: after(90),
+          durationMs: 6,
+          responseBody: JSON.stringify({
+            id: ORDER_ID,
+            status: "CREATED",
+            purchase_units: [
+              { amount: { currency_code: "USD", value: "84.00" } },
+            ],
+          }),
+          refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+        }),
+      ],
+      deliveries: [],
+      resolvedRoots: [],
+    });
+  }
+
+  /** The value beside `name` in the panel's evidence table, or null. */
+  function field(panel: HTMLElement, name: string): string | null {
+    const term = within(panel)
+      .queryAllByRole("term")
+      .find((candidate) => candidate.textContent === name);
+    return term ? (term.nextElementSibling?.textContent ?? null) : null;
+  }
+
+  it("says an inspected call was sent at the time its row is placed, beside its round trip", async () => {
+    const user = userEvent.setup();
+    render(
+      <JourneyDetail
+        journey={inspected([cancelCall()], [CANCELLED])}
+        arrived={false}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: /^POST cancel, .*, at 84 ms$/ }),
+    );
+
+    const panel = screen.getByRole("region", { name: "POST cancel" });
+    expect(field(panel, "Sent at")).toBe("84 ms");
+    expect(field(panel, "Round trip")).toBe("6 ms");
+    // 84 ms is when it went out. The proxy recorded it at 90 ms, so a
+    // "Recorded at" here would be a round trip early.
+    expect(field(panel, "Recorded at")).toBeNull();
+  });
+
+  it("keeps Recorded at on a delivery in the same trace, which is placed where it was received", async () => {
+    const user = userEvent.setup();
+    render(
+      <JourneyDetail
+        journey={inspected([cancelCall()], [CANCELLED])}
+        arrived={false}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", {
+        name: /^Webhook received and verified, BILLING\.SUBSCRIPTION\.CANCELLED, at 87 ms$/,
+      }),
+    );
+
+    const panel = screen.getByRole("region", {
+      name: "Webhook received and verified",
+    });
+    expect(field(panel, "Recorded at")).toBe("87 ms");
+    expect(field(panel, "Sent at")).toBeNull();
+  });
+
+  it.each([
+    {
+      boundary: "a round trip longer than the time since the start",
+      timing: { createdAt: after(3), durationMs: 40 },
+      sentAt: "0 ms",
+      roundTrip: "40 ms",
+    },
+    {
+      boundary: "a round trip of 0 ms, which prints no round trip",
+      timing: { createdAt: after(90), durationMs: 0 },
+      sentAt: "90 ms",
+      roundTrip: null,
+    },
+    {
+      boundary: "a call sent a second or more into the journey",
+      timing: { createdAt: after(2500), durationMs: 1200 },
+      sentAt: "1.3 s",
+      roundTrip: "1.2 s",
+    },
+  ])(
+    "says Sent at for an inspected call with $boundary",
+    ({ timing, sentAt, roundTrip }) => {
+      render(
+        <JourneyDetail
+          journey={inspected([cancelCall(timing)])}
+          arrived={false}
+        />,
+      );
+
+      // The only event, so the panel opens on it.
+      const panel = screen.getByRole("region", { name: "POST cancel" });
+      expect(field(panel, "Sent at")).toBe(sentAt);
+      expect(field(panel, "Round trip")).toBe(roundTrip);
+      expect(field(panel, "Recorded at")).toBeNull();
+    },
+  );
+
+  it("leaves a checkout's call where it was recorded, with no Sent at anywhere", async () => {
+    const user = userEvent.setup();
+    render(<JourneyDetail journey={checkout()} arrived={false} />);
+
+    // At createdAt, not createdAt minus the round trip: the checkout
+    // projection is the one #1393 did not move.
+    const row = screen.getByRole("button", {
+      name: /^Create order, .*, at 90 ms$/,
+    });
+    expect(screen.queryByText("Sent at")).toBeNull();
+
+    await user.click(row);
+
+    expect(screen.queryByText("Sent at")).toBeNull();
   });
 });

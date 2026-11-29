@@ -1,4 +1,4 @@
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Locator } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { test, expect } from "./support/coverage-fixture";
 import {
@@ -118,6 +118,19 @@ async function deliveryNaming(
     eventId = hit?.id ?? "";
   }).toPass({ timeout: 20_000 });
   return eventId;
+}
+
+/**
+ * One row of the selected event's evidence table, addressed by its field
+ * name: the name is the term and the recorded value the definition beside
+ * it, read as a pair so a field that lost its value cannot pass on the label
+ * alone.
+ */
+function evidenceValue(panel: Locator, field: string): Locator {
+  return panel
+    .getByRole("term")
+    .filter({ hasText: new RegExp(`^${field}$`) })
+    .locator("xpath=following-sibling::dd[1]");
 }
 
 test.describe("Inspecting a journey from a recorded id", () => {
@@ -292,6 +305,35 @@ test.describe("Inspecting a journey from a recorded id", () => {
         /^Webhook received and verified, BILLING\.SUBSCRIPTION\.CANCELLED, /,
       ),
     ]);
+
+    /* The cancel row sits where the call went out, so its evidence says
+       "Sent at", at the time the row prints, with the round trip read
+       forward from it (#1398). The proxy recorded it a round trip later,
+       so "Recorded at" here would name a time that is not when it was
+       recorded. */
+    const cancelRow = page.getByRole("button", { name: /^POST cancel, / });
+    const sentAt = /, at (\d+(?:\.\d)? (?:ms|s))$/.exec(
+      (await cancelRow.getAttribute("aria-label")) ?? "",
+    )?.[1];
+    expect(sentAt, "the cancel row names when it is placed").toBeTruthy();
+    await cancelRow.click();
+    const cancelPanel = page.getByRole("region", { name: "POST cancel" });
+    await expect(evidenceValue(cancelPanel, "Sent at")).toHaveText(
+      sentAt ?? "",
+    );
+    await expect(evidenceValue(cancelPanel, "Recorded at")).toHaveCount(0);
+    /* A delivery is placed where PayPal Emulator received it, which is
+       when it was recorded, so its label is unchanged. */
+    await page
+      .getByRole("button", {
+        name: /^Webhook received and verified, BILLING\.SUBSCRIPTION\.CANCELLED, /,
+      })
+      .click();
+    const deliveryPanel = page.getByRole("region", {
+      name: "Webhook received and verified",
+    });
+    await expect(evidenceValue(deliveryPanel, "Recorded at")).toBeVisible();
+    await expect(evidenceValue(deliveryPanel, "Sent at")).toHaveCount(0);
 
     await page.goto(`/dashboard/journeys/${encodeURIComponent(eventId)}`);
     await expect(
