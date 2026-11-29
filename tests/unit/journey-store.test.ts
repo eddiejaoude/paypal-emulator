@@ -113,6 +113,7 @@ async function record(opts: {
     source: "path" | "response";
   }[];
   createdAt?: string;
+  durationMs?: number;
 }): Promise<void> {
   clock += 1;
   await addApiLog({
@@ -120,7 +121,7 @@ async function record(opts: {
     method: "POST",
     path: opts.path,
     status: opts.status ?? 201,
-    durationMs: 120,
+    durationMs: opts.durationMs ?? 120,
     target: "emulator",
     requestHeaders: {},
     requestBody: JSON.stringify({
@@ -631,6 +632,40 @@ describe("seeds that are not an order", () => {
     expect(journey.steps).toEqual([]);
     expect(journey.title).toBe(`Subscription ${SUBSCRIPTION_ID}`);
     expect(journey.source).toBe("unknown");
+  });
+
+  it("starts at the earliest call, not the first one recorded (#1397)", async () => {
+    // A goes out at 0 ms and is recorded at 500 ms; B goes out at 100 ms and
+    // is recorded first, at 200 ms.
+    await record({
+      id: "log-subscription-b",
+      path: `/v1/billing/subscriptions/${SUBSCRIPTION_ID}/activate`,
+      responseBody: "",
+      refs: [{ id: SUBSCRIPTION_ID, kind: "subscription", source: "path" }],
+      createdAt: "2026-09-16T09:00:00.200Z",
+      durationMs: 100,
+    });
+    await record({
+      id: "log-subscription-a",
+      path: "/v1/billing/subscriptions",
+      responseBody: JSON.stringify({
+        id: SUBSCRIPTION_ID,
+        status: "APPROVAL_PENDING",
+      }),
+      refs: [{ id: SUBSCRIPTION_ID, kind: "subscription", source: "response" }],
+      createdAt: "2026-09-16T09:00:00.500Z",
+      durationMs: 500,
+    });
+
+    const journey = await journeyForResource(SUBSCRIPTION_ID);
+    if (!journey) throw new Error("no journey");
+    expect(journey.startedAt).toBe("2026-09-16T09:00:00.000Z");
+    expect(
+      journey.events.map((event) => ({ title: event.title, at: event.at })),
+    ).toEqual([
+      { title: "POST subscriptions", at: 0 },
+      { title: "POST activate", at: 100 },
+    ]);
   });
 
   it("inspects a delivery by its transmission id when its payload names no order", async () => {
