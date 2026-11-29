@@ -32,8 +32,9 @@ import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { EventMeta } from "@/components/dashboard/webhooks/event-meta";
 import { AttemptTimeline } from "@/components/dashboard/webhooks/attempt-timeline";
 import { EventDrawer } from "@/components/dashboard/webhooks/payload-drawer";
+import { startTransition } from "react";
 import { renderToString } from "react-dom/server";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 
 const routing = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -1260,5 +1261,88 @@ describe("opening a deep-linked event (#923)", () => {
       act(() => root?.unmount());
       container.remove();
     }
+  });
+});
+
+describe("the commits that open and close the drawer (#1367)", () => {
+  it("closes on an Escape pressed in the commit that first shows it, still loading", async () => {
+    // A feed row opens the drawer by pushing ?event=, which the App Router
+    // applies inside startTransition, and React yields to the browser, which
+    // may paint, before it runs a transition's passive effects. So the drawer
+    // can be on screen before any useEffect of its own has run, and a key
+    // pressed then has to find the Escape listener already installed.
+    // Rendered outside act on purpose: act flushes passive effects before it
+    // returns, which would close the very gap this test presses into.
+    const detail = Promise.withResolvers<WebhookEvent | null>();
+    actions.detail.mockReturnValue(detail.promise);
+    const onClose = vi.fn();
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    // A MutationObserver callback is a microtask, so it runs once the commit
+    // that inserted the dialog has finished and before the scheduler task
+    // that flushes the transition's passive effects.
+    const arrival = Promise.withResolvers<string | null>();
+    const observer = new MutationObserver(() => {
+      const dialog = container.querySelector('[role="dialog"]');
+      if (!dialog) return;
+      observer.disconnect();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      arrival.resolve(dialog.getAttribute("aria-label"));
+    });
+    observer.observe(container, { childList: true });
+    try {
+      startTransition(() =>
+        root.render(
+          <EventDrawer
+            eventId="WH-TEST-1"
+            onClose={onClose}
+            overrideActive={false}
+          />,
+        ),
+      );
+      // The loading state, as in every e2e failure the issue logged.
+      expect(await arrival.promise).toBe("Webhook event details");
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("hands focus back to the opener after a close that began with focus outside the dialog", () => {
+    // A click on the backdrop moves focus to the page's <main> before the
+    // drawer closes, and React ends the closing commit by focusing again
+    // whatever held focus when that commit began. A focus() made from inside
+    // the commit, by a layout effect's cleanup, lost to it: the opener got
+    // focus and <main> took it straight back.
+    actions.detail.mockReturnValue(
+      Promise.withResolvers<WebhookEvent | null>().promise,
+    );
+    function Page({ open }: { open: boolean }) {
+      return (
+        <main tabIndex={-1}>
+          <button type="button">Inspect the row</button>
+          {open && (
+            <EventDrawer
+              eventId="WH-TEST-1"
+              onClose={() => {}}
+              overrideActive={false}
+            />
+          )}
+        </main>
+      );
+    }
+    const { rerender } = render(<Page open={false} />);
+    const opener = screen.getByRole("button", { name: "Inspect the row" });
+    opener.focus();
+    rerender(<Page open />);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Close event details" }),
+    );
+
+    screen.getByRole("main").focus();
+    rerender(<Page open={false} />);
+
+    expect(document.activeElement).toBe(opener);
   });
 });
