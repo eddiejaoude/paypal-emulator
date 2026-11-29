@@ -718,6 +718,40 @@ test.describe("What the Webhooks page shows", () => {
   });
 });
 
+test.describe("Inspecting a delivery PayPal sent", () => {
+  test("a delivery naming no order reads as a sandbox journey", async ({
+    request,
+    page,
+  }) => {
+    // This server is on the sandbox, and the delivery came in over the
+    // tunnel and was verified by PayPal: nothing about it is the emulator.
+    // Its payload names a capture and no order, so the delivery is the
+    // journey's root, and no recorded call says which mode it arrived in.
+    // The store it was read from does (#1395).
+    await setPayPalMode(request, "SUCCESS");
+    const eventId = `WH-INSPECT-SANDBOX-${Date.now()}`;
+    const transmissionId = `tx-${eventId}`;
+    const res = await request.post(ROUTE, delivery(eventId, transmissionId));
+    expect(res.status()).toBe(200);
+
+    await page.goto(
+      `/dashboard/journeys/${encodeURIComponent(transmissionId)}`,
+    );
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: `Webhook event ${transmissionId}`,
+      }),
+    ).toBeVisible();
+    // The session line's facts: every one after the first starts with an
+    // aria-hidden "·" separator (JourneySessionLine), so the mode reads as
+    // that separator and the word, and the word alone matches nothing.
+    const main = page.getByRole("main");
+    await expect(main.getByText(/^·\s*Sandbox$/)).toBeVisible();
+    await expect(main.getByText(/^·\s*Emulator$/)).toHaveCount(0);
+  });
+});
+
 test.describe("Keyboard focus through re-verify", () => {
   // Enter on the footer button must leave focus inside the modal: while
   // PayPal is being asked, and after the answer settles the delivery and the
