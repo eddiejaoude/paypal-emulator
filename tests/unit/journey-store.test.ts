@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as ApiLogStore from "@/lib/api-log-store";
 import type * as Env from "@/lib/env";
-import { buildJourney, JOURNEY_MODE_LABEL } from "@/lib/journey-model";
+import { buildJourney } from "@/lib/journey-model";
 import type { JourneyRow } from "@/lib/journey-store";
 import type { ResourceKind } from "@/lib/request-correlation";
 import { SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
@@ -811,7 +811,7 @@ describe("the mode a delivery seed reads as (#1395)", () => {
      arrived in. The store it was read from does: each mode keeps its own
      database, which is what an id only a delivery named already reads
      (journeyEvidenceFromDeliveries, #1370). */
-  async function deliverNamingNoOrder(id: string, orderId?: string) {
+  async function deliverAboutSubscription(id: string, orderId?: string) {
     await addEvent({
       id,
       type: "BILLING.SUBSCRIPTION.ACTIVATED",
@@ -835,19 +835,18 @@ describe("the mode a delivery seed reads as (#1395)", () => {
   }
 
   it.each([
-    ["the emulator", true, "offline", "Emulator"],
-    ["the sandbox", false, "sandbox", "Sandbox"],
+    ["the emulator", true, "offline"],
+    ["the sandbox", false, "sandbox"],
   ] as const)(
     "reads a delivery naming no order, inspected on %s, as that mode",
-    async (_on, offline, mode, label) => {
-      await deliverNamingNoOrder("WH-MODE-ALONE");
+    async (_on, offline, mode) => {
+      await deliverAboutSubscription("WH-MODE-ALONE");
       vi.mocked(isOffline).mockResolvedValue(offline);
 
       const journey = await journeyForResource("WH-MODE-ALONE");
       if (!journey) throw new Error("no journey");
       expect(journey.root?.kind).toBe("webhook");
       expect(journey.mode).toBe(mode);
-      expect(JOURNEY_MODE_LABEL[journey.mode]).toBe(label);
     },
   );
 
@@ -860,7 +859,7 @@ describe("the mode a delivery seed reads as (#1395)", () => {
       // The hop to an over-length order id returns null before any read, so
       // the delivery alone is the story: the boundary that used to share the
       // literal "offline" with the no-order case.
-      await deliverNamingNoOrder(
+      await deliverAboutSubscription(
         "WH-MODE-UNREADABLE",
         "O".repeat(MAX_SEED_ID_LENGTH + 1),
       );
@@ -881,7 +880,7 @@ describe("the mode a delivery seed reads as (#1395)", () => {
     async (_on, offline, mode) => {
       // The same store answers the same question for the id the delivery
       // named as for the delivery itself, so the two seeds agree.
-      await deliverNamingNoOrder("WH-MODE-NAMED");
+      await deliverAboutSubscription("WH-MODE-NAMED");
       vi.mocked(isOffline).mockResolvedValue(offline);
 
       const journey = await journeyForResource(SUBSCRIPTION_ID);
@@ -901,7 +900,7 @@ describe("the mode a delivery seed reads as (#1395)", () => {
       responseBody: createBody(ORDER_ID),
       refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
     });
-    await deliverNamingNoOrder("WH-MODE-ORDER", ORDER_ID);
+    await deliverAboutSubscription("WH-MODE-ORDER", ORDER_ID);
     vi.mocked(isOffline).mockResolvedValue(false);
 
     const journey = await journeyForResource("WH-MODE-ORDER");

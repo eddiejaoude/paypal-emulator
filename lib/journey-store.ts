@@ -721,8 +721,9 @@ export async function journeyEvidenceForResource(
     ),
     getEvent(trimmed),
     getApiLogById(trimmed),
-    /* Read with the rest, so a story told from deliveries alone costs no
-       second round of reads; the call paths take their mode from the calls. */
+    /* Resolved once here so the delivery seed below and
+       journeyEvidenceFromDeliveries say the same mode; the call paths take
+       theirs from the calls. */
     isOffline(),
   ]);
 
