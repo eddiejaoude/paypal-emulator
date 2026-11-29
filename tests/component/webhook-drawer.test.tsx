@@ -1290,6 +1290,13 @@ describe("the commits that open and close the drawer (#1367)", () => {
       arrival.resolve(dialog.getAttribute("aria-label"));
     });
     observer.observe(container, { childList: true });
+    // Without a bound, a dialog that never arrives would fail as a vitest
+    // timeout that names nothing.
+    const neverInserted = Promise.withResolvers<never>();
+    const giveUp = setTimeout(
+      () => neverInserted.reject(new Error("the dialog was never inserted")),
+      1000,
+    );
     try {
       startTransition(() =>
         root.render(
@@ -1301,9 +1308,13 @@ describe("the commits that open and close the drawer (#1367)", () => {
         ),
       );
       // The loading state, as in every e2e failure the issue logged.
-      expect(await arrival.promise).toBe("Webhook event details");
+      expect(await Promise.race([arrival.promise, neverInserted.promise])).toBe(
+        "Webhook event details",
+      );
       expect(onClose).toHaveBeenCalledOnce();
     } finally {
+      clearTimeout(giveUp);
+      observer.disconnect();
       act(() => root.unmount());
       container.remove();
     }
