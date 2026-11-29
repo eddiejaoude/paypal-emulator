@@ -634,7 +634,7 @@ describe("seeds that are not an order", () => {
     expect(journey.source).toBe("unknown");
   });
 
-  it("starts at the earliest call, not the first one recorded (#1397)", async () => {
+  it("starts the story at a call that went out first but was recorded later (#1397)", async () => {
     // A goes out at 0 ms and is recorded at 500 ms; B goes out at 100 ms and
     // is recorded first, at 200 ms.
     await record({
