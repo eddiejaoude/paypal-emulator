@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useEffect, useRef } from "react";
+import { createContext, useEffect, useLayoutEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { lockScroll, trapTabTarget } from "@/lib/focus-trap";
 
@@ -42,12 +42,29 @@ export function RouteModal({
 
   // Focus management: move focus into the dialog on open, trap Tab inside
   // it, pin the page behind it, and restore focus to the previously-focused
-  // element on close — the same contract as the payload drawer.
-  useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null;
+  // element on close — the same contract as the payload drawer, split the
+  // same way (#1367).
+  //
+  // Set up in layout effects, so all of it is in place in the commit that
+  // shows the dialog (#1404). A navigation mounts this overlay, the App
+  // Router commits a navigation in a transition, and React may yield to the
+  // browser, which may paint, before it runs a transition's passive effects:
+  // as a useEffect, the overlay could be on screen with focus still on the
+  // control that opened it and no Escape listener, and an Escape pressed in
+  // that frame closed nothing.
+  //
+  // Recording the opener and focusing Close happen once, at mount, in their
+  // own effect: the listener's effect re-runs whenever `router` changes, and
+  // by then focus is inside the dialog, so recording there would overwrite
+  // the opener with a dialog control the close is about to remove.
+  const returnFocusTo = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    returnFocusTo.current = document.activeElement as HTMLElement | null;
     closeButtonRef.current?.focus();
-    const unlockScroll = lockScroll(document.body);
+  }, []);
 
+  useLayoutEffect(() => {
+    const unlockScroll = lockScroll(document.body);
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         router.back();
@@ -67,9 +84,18 @@ export function RouteModal({
     return () => {
       window.removeEventListener("keydown", onKey);
       unlockScroll();
-      previouslyFocused?.focus();
     };
   }, [router]);
+
+  // The way back waits for the close to commit, so it is a passive effect's
+  // cleanup. A layout cleanup runs inside the closing commit, and React ends
+  // that commit's DOM changes by focusing again whatever held focus when it
+  // began: after a click on the backdrop that is the page's <main>, which
+  // would take the focus straight back from the opener.
+  useEffect(() => {
+    const target = returnFocusTo.current;
+    return () => target?.focus();
+  }, []);
 
   // The page beneath kept its client-cached state the whole time the modal
   // was open; refresh once the modal leaves the tree so it re-renders with

@@ -15,8 +15,10 @@
  * is asserting the contract. The component itself is never mocked.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { startTransition } from "react";
+import { createRoot } from "react-dom/client";
 import { RouteModal } from "@/components/ui/route-modal";
 
 const router = vi.hoisted(() => ({
@@ -312,5 +314,86 @@ describe("RouteModal", () => {
 
     view.unmount();
     expect(document.body.style.overflow).toBe("auto");
+  });
+});
+
+describe("the commits that open and close it (#1404)", () => {
+  it("has focus on Close and closes on an Escape pressed in the commit that first shows it", async () => {
+    // The approval overlay is an intercepted route, so a navigation mounts
+    // it, and the App Router commits a navigation inside startTransition.
+    // React yields to the browser, which may paint, before it runs a
+    // transition's passive effects, so the overlay can be on screen before
+    // any useEffect of its own has run, and a key pressed then has to find
+    // the Escape listener already installed.
+    // Rendered outside act on purpose: act flushes passive effects before it
+    // returns, which would close the very gap this test presses into.
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    // A MutationObserver callback is a microtask, so it runs once the commit
+    // that inserted the dialog has finished and before the scheduler task
+    // that flushes the transition's passive effects.
+    const arrival = Promise.withResolvers<{
+      dialog: string | null;
+      focused: string | null | undefined;
+      closes: number;
+    }>();
+    const observer = new MutationObserver(() => {
+      const dialog = container.querySelector('[role="dialog"]');
+      if (!dialog) return;
+      observer.disconnect();
+      // Where focus is in the frame the overlay first shows.
+      const focused = document.activeElement?.getAttribute("aria-label");
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      arrival.resolve({
+        dialog: dialog.getAttribute("aria-label"),
+        focused,
+        closes: router.back.mock.calls.length,
+      });
+    });
+    observer.observe(container, { childList: true });
+    // Without a bound, a dialog that never arrives would fail as a vitest
+    // timeout that names nothing.
+    const neverInserted = Promise.withResolvers<never>();
+    const giveUp = setTimeout(
+      () => neverInserted.reject(new Error("the dialog was never inserted")),
+      1000,
+    );
+    try {
+      startTransition(() => root.render(<Panel />));
+      expect(
+        await Promise.race([arrival.promise, neverInserted.promise]),
+      ).toEqual({ dialog: "Approve payment", focused: "Close", closes: 1 });
+    } finally {
+      clearTimeout(giveUp);
+      observer.disconnect();
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("hands focus back to the opener after a close that began with focus outside the dialog", () => {
+    // A click on the backdrop moves focus to the page's <main> before the
+    // overlay closes, and React ends the closing commit by focusing again
+    // whatever held focus when that commit began. A focus() made from inside
+    // the commit, by a layout effect's cleanup, loses to it: the opener gets
+    // focus and <main> takes it straight back.
+    function Page({ open }: { open: boolean }) {
+      return (
+        <main tabIndex={-1}>
+          <button type="button">Open the approval</button>
+          {open && <Panel />}
+        </main>
+      );
+    }
+    const { rerender } = render(<Page open={false} />);
+    const opener = screen.getByRole("button", { name: "Open the approval" });
+    opener.focus();
+    rerender(<Page open />);
+    expect(document.activeElement).toBe(closeButton());
+
+    screen.getByRole("main").focus();
+    rerender(<Page open={false} />);
+
+    expect(document.activeElement).toBe(opener);
   });
 });
