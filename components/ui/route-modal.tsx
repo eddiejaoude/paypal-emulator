@@ -46,17 +46,26 @@ export function RouteModal({
   // same way (#1367).
   //
   // Set up in layout effects, so all of it is in place in the commit that
-  // shows the dialog (#1404). A navigation mounts this overlay, the App
-  // Router commits a navigation in a transition, and React may yield to the
-  // browser, which may paint, before it runs a transition's passive effects:
-  // as a useEffect, the overlay could be on screen with focus still on the
-  // control that opened it and no Escape listener, and an Escape pressed in
-  // that frame closed nothing.
+  // shows the dialog (#1404), whatever else that commit holds. A navigation
+  // mounts this overlay, and the App Router commits a navigation in a
+  // transition. React ends every commit by asking the Scheduler to yield to
+  // the browser, so a transition's passive effects run in a later task,
+  // unless something else in the same commit schedules a sync update, which
+  // flushes them first. Measured in jsdom only: mounted on its own in a
+  // transition, with these as useEffects, the overlay was in the document
+  // with focus still on the opener and no Escape listener. In Chromium the
+  // passive effects had always run by the time the dialog was in the DOM
+  // (260 of 260 runs on /dashboard/payments); the candidate is a sync update
+  // from something else in the navigation commit, not established which.
+  // Nothing in this file asks for that early flush, so the layout effects
+  // remove the overlay's dependency on it.
   //
   // Recording the opener and focusing Close happen once, at mount, in their
-  // own effect: the listener's effect re-runs whenever `router` changes, and
-  // by then focus is inside the dialog, so recording there would overwrite
-  // the opener with a dialog control the close is about to remove.
+  // own effect. The listener's effect re-runs whenever `router` changes;
+  // merged into it, a new router identity would focus Close again and pull
+  // focus off whichever dialog control the reader was on. (Where focus goes
+  // on close would not change: the passive effect below reads the opener
+  // once, at mount.)
   const returnFocusTo = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     returnFocusTo.current = document.activeElement as HTMLElement | null;
