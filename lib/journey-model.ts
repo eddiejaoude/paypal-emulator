@@ -2385,6 +2385,30 @@ function isVerified(
 }
 
 /**
+ * What the webhook step says the signature covers, or null where it has
+ * nothing true to say (#1399). Every verdict is listed, so a new one has to
+ * decide.
+ *
+ *   verified, failed  a signature was checked against the bytes as they
+ *                     arrived: PayPal is asked about the delivered body
+ *                     spliced into its request, not a re-serialization.
+ *   paypal-emulator-signed  the signature covers the raw body, which holds
+ *                     whether ingest checked it or PayPal Emulator emitted
+ *                     the delivery and stamped it without a check.
+ *   polled            PayPal sent no signature: PayPal Emulator fetched it.
+ *   unverified        nothing was checked.
+ *   verification-pending  no answer yet; the step shows no evidence.
+ */
+const SIGNATURE_COVERS: Record<EventVerification, EvidenceField | null> = {
+  verified: { name: "Checked against", value: "Raw body, as delivered" },
+  failed: { name: "Checked against", value: "Raw body, as delivered" },
+  "paypal-emulator-signed": { name: "Signed over", value: "Raw body" },
+  polled: null,
+  unverified: null,
+  "verification-pending": null,
+};
+
+/**
  * One delivery on a trace. `root` is set for a story that is not a checkout
  * (inspectRecords): its delivery named that root rather than a payment, so
  * the summary and the evidence label say which id it named (#1370). A root
@@ -2459,6 +2483,7 @@ function webhookStep(
   captureId: string | undefined,
 ): JourneyStep {
   const resourceId = deliveryResourceId(delivery);
+  const signatureCovers = SIGNATURE_COVERS[delivery.verification];
   const fields: EvidenceField[] = [
     { name: "Event type", value: delivery.type, mono: true },
     ...(resourceId
@@ -2474,7 +2499,7 @@ function webhookStep(
         ]
       : []),
     { name: "Signature", value: VERIFICATION_LABELS[delivery.verification] },
-    { name: "Checked against", value: "Raw body, before parsing" },
+    ...(signatureCovers ? [signatureCovers] : []),
   ];
   const record = {
     label: "Open webhook event",

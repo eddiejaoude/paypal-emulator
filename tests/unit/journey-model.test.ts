@@ -1077,6 +1077,91 @@ describe("who a delivery's summary credits (#1399)", () => {
   });
 });
 
+describe("what a checkout's webhook step says the signature covers (#1399)", () => {
+  // The step panel and the delivery's card describe one delivery, so the
+  // panel must not claim a check the card says nobody made. Only the
+  // fields after the event and the resource it names are read: those are
+  // the ones about the signature. A held delivery shows no evidence at all
+  // (its step is waiting), so it has no row here.
+  function signatureFields(verification: JourneyDelivery["verification"]) {
+    const trusted = ["verified", "paypal-emulator-signed", "polled"].includes(
+      verification,
+    );
+    const journey = buildJourney(
+      evidenceFor({
+        calls: [createOrder(), captureOrder()],
+        deliveries: [
+          delivery({
+            id: "WH-1",
+            verification,
+            origin:
+              verification === "verified" || verification === "unverified"
+                ? "tunnel"
+                : "local",
+            forwarded: trusted,
+            ...(verification === "failed"
+              ? { forwardBlockReason: "signature-failed" }
+              : verification === "unverified"
+                ? { forwardBlockReason: "unverified-tunnel" }
+                : {}),
+          }),
+        ],
+      }),
+    );
+    const step = journey.steps.find((candidate) => candidate.id === "webhook");
+    const evidence = step?.evidence ?? step?.failure?.evidence;
+    if (!evidence) throw new Error("no webhook step evidence");
+    return evidence.fields.filter(
+      (field) => field.name !== "Event type" && !field.name.startsWith("Names"),
+    );
+  }
+
+  it.each([
+    {
+      verification: "verified",
+      fields: [
+        { name: "Signature", value: "Verified by PayPal" },
+        { name: "Checked against", value: "Raw body, as delivered" },
+      ],
+    },
+    {
+      verification: "paypal-emulator-signed",
+      fields: [
+        {
+          name: "Signature",
+          value: "Verified against PayPal Emulator's own signature",
+        },
+        { name: "Signed over", value: "Raw body" },
+      ],
+    },
+    {
+      verification: "polled",
+      fields: [
+        {
+          name: "Signature",
+          value: "Fetched by PayPal Emulator over an authenticated connection",
+        },
+      ],
+    },
+    {
+      verification: "failed",
+      fields: [
+        { name: "Signature", value: "Rejected: the signature did not verify" },
+        { name: "Checked against", value: "Raw body, as delivered" },
+      ],
+    },
+    {
+      verification: "unverified",
+      fields: [{ name: "Signature", value: "Not verified" }],
+    },
+  ] as const)(
+    "a $verification delivery shows only what is true of its signature",
+    ({ verification, fields }) => {
+      expect(signatureFields(verification)).toEqual(fields);
+    },
+  );
+});
+
 describe("the handler step", () => {
   it("says not configured when PayPal Emulator has no forwarding target", () => {
     const journey = buildJourney(
