@@ -713,7 +713,7 @@ export async function journeyEvidenceForResource(
   const trimmed = resourceId.trim();
   if (!trimmed || trimmed.length > MAX_SEED_ID_LENGTH) return null;
 
-  const [kinds, seedPage, delivery, call] = await Promise.all([
+  const [kinds, seedPage, delivery, call, offline] = await Promise.all([
     resourceKindsForId(trimmed),
     getApiLogPage(
       { resource: trimmed },
@@ -721,6 +721,10 @@ export async function journeyEvidenceForResource(
     ),
     getEvent(trimmed),
     getApiLogById(trimmed),
+    /* Resolved once here so the delivery seed below and
+       journeyEvidenceFromDeliveries say the same mode; the call paths take
+       theirs from the calls. */
+    isOffline(),
   ]);
 
   /* A delivery, seeded by its transmission id. When its payload named an
@@ -746,11 +750,13 @@ export async function journeyEvidenceForResource(
       ]);
       if (fromOrder) return fromOrder;
     }
+    /* No call recorded which target answered, so the mode is the store this
+       delivery was read from: each mode keeps its own database (#1395). */
     return inspected({
       root: { kind: "webhook", id: trimmed, label: rootLabel("webhook") },
       logs: [],
       startedAt: delivery.receivedAt,
-      mode: "offline",
+      mode: offline ? "offline" : "sandbox",
       deliveries: [delivery],
     });
   }
@@ -770,7 +776,7 @@ export async function journeyEvidenceForResource(
   }
 
   if (seedPage.logs.length === 0) {
-    return journeyEvidenceFromDeliveries(trimmed, followed);
+    return journeyEvidenceFromDeliveries(trimmed, followed, offline);
   }
 
   /* Which order this resource belongs to, from an explicit link only: the id
@@ -932,11 +938,10 @@ const DELIVERED_KINDS: Readonly<Record<string, ResourceKind>> = {
 async function journeyEvidenceFromDeliveries(
   id: string,
   followed: readonly string[],
+  /* isOffline(), read by the caller with its own lookups. */
+  offline: boolean,
 ): Promise<JourneyEvidence | null> {
-  const [named, offline] = await Promise.all([
-    getEventsNamingId(id, MAX_JOURNEY_DELIVERIES),
-    isOffline(),
-  ]);
+  const named = await getEventsNamingId(id, MAX_JOURNEY_DELIVERIES);
   const earliest = named[0];
   if (!earliest) return null;
   /* No call recorded which target answered, so the mode is the store these

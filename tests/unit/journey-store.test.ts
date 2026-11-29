@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as ApiLogStore from "@/lib/api-log-store";
+import type * as Env from "@/lib/env";
 import { buildJourney } from "@/lib/journey-model";
 import type { JourneyRow } from "@/lib/journey-store";
 import type { ResourceKind } from "@/lib/request-correlation";
@@ -27,6 +28,15 @@ vi.mock("@/lib/api-log-store", async (importOriginal) => {
     ...actual,
     getApiLogsForSession: vi.fn(actual.getApiLogsForSession),
   };
+});
+
+/* The mode resolver, kept genuine and only wrapped, so a test can stand on
+   the sandbox. This file runs pinned offline with no stored profile, and
+   each mode keeps its own database, so a sandbox store holding a delivery is
+   reachable only by saying so here (#1395). */
+vi.mock("@/lib/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof Env>();
+  return { ...actual, isOffline: vi.fn(actual.isOffline) };
 });
 
 /* The two actions under test call assertLocalRequest and refreshDashboard,
@@ -64,6 +74,7 @@ const {
   switchFocus,
 } = await import("@/lib/journey-store");
 const { addApiLog, getApiLogsForSession } = await import("@/lib/api-log-store");
+const { isOffline } = await import("@/lib/env");
 const { insertPayment } = await import("@/lib/sync-store");
 const { addEvent } = await import("@/lib/webhook-store");
 const { getDb } = await import("@/lib/db");
@@ -160,6 +171,7 @@ afterEach(async () => {
   await db.execute(`DELETE FROM api_logs`);
   await db.execute(`DELETE FROM webhook_events`);
   clock = 0;
+  vi.mocked(isOffline).mockReset();
 });
 
 describe("the recording session", () => {
@@ -791,6 +803,110 @@ describe("seeds that are not an order", () => {
     });
     expect(journey.events).toHaveLength(1);
     expect(journey.steps).toEqual([]);
+  });
+});
+
+describe("the mode a delivery seed reads as (#1395)", () => {
+  /* A delivery is not a call, so no recorded target says which mode it
+     arrived in. The store it was read from does: each mode keeps its own
+     database, which is what an id only a delivery named already reads
+     (journeyEvidenceFromDeliveries, #1370). */
+  async function deliverAboutSubscription(id: string, orderId?: string) {
+    await addEvent({
+      id,
+      type: "BILLING.SUBSCRIPTION.ACTIVATED",
+      receivedAt: "2026-09-16T12:00:00.000Z",
+      headers: {},
+      rawBody: JSON.stringify({
+        event_type: "BILLING.SUBSCRIPTION.ACTIVATED",
+        resource: {
+          id: SUBSCRIPTION_ID,
+          ...(orderId
+            ? { supplementary_data: { related_ids: { order_id: orderId } } }
+            : {}),
+        },
+      }),
+      forwarded: false,
+      attempts: [],
+      verification: "paypal-emulator-signed",
+      origin: "local",
+      resourceId: SUBSCRIPTION_ID,
+    });
+  }
+
+  it.each([
+    ["the emulator", true, "offline"],
+    ["the sandbox", false, "sandbox"],
+  ] as const)(
+    "reads a delivery naming no order, inspected on %s, as that mode",
+    async (_on, offline, mode) => {
+      await deliverAboutSubscription("WH-MODE-ALONE");
+      vi.mocked(isOffline).mockResolvedValue(offline);
+
+      const journey = await journeyForResource("WH-MODE-ALONE");
+      if (!journey) throw new Error("no journey");
+      expect(journey.root?.kind).toBe("webhook");
+      expect(journey.mode).toBe(mode);
+    },
+  );
+
+  it.each([
+    ["the emulator", true, "offline"],
+    ["the sandbox", false, "sandbox"],
+  ] as const)(
+    "reads a delivery whose named order cannot be read, inspected on %s, as that mode",
+    async (_on, offline, mode) => {
+      // The hop to an over-length order id returns null before any read, so
+      // the delivery alone is the story: the boundary that used to share the
+      // literal "offline" with the no-order case.
+      await deliverAboutSubscription(
+        "WH-MODE-UNREADABLE",
+        "O".repeat(MAX_SEED_ID_LENGTH + 1),
+      );
+      vi.mocked(isOffline).mockResolvedValue(offline);
+
+      const journey = await journeyForResource("WH-MODE-UNREADABLE");
+      if (!journey) throw new Error("no journey");
+      expect(journey.root?.kind).toBe("webhook");
+      expect(journey.mode).toBe(mode);
+    },
+  );
+
+  it.each([
+    ["the emulator", true, "offline"],
+    ["the sandbox", false, "sandbox"],
+  ] as const)(
+    "reads an id only a delivery named, inspected on %s, as that mode",
+    async (_on, offline, mode) => {
+      // The same store answers the same question for the id the delivery
+      // named as for the delivery itself, so the two seeds agree.
+      await deliverAboutSubscription("WH-MODE-NAMED");
+      vi.mocked(isOffline).mockResolvedValue(offline);
+
+      const journey = await journeyForResource(SUBSCRIPTION_ID);
+      if (!journey) throw new Error("no journey");
+      expect(journey.root?.kind).toBe("webhook");
+      expect(journey.mode).toBe(mode);
+    },
+  );
+
+  it("keeps the mode the order's recorded calls name when the delivery is followed to its order", async () => {
+    // A recorded call says which target answered, so that evidence wins
+    // over the store's mode: the hop's journey is the order's, not the
+    // delivery's.
+    await record({
+      id: "log-order-for-mode",
+      path: "/v2/checkout/orders",
+      responseBody: createBody(ORDER_ID),
+      refs: [{ id: ORDER_ID, kind: "order", source: "response" }],
+    });
+    await deliverAboutSubscription("WH-MODE-ORDER", ORDER_ID);
+    vi.mocked(isOffline).mockResolvedValue(false);
+
+    const journey = await journeyForResource("WH-MODE-ORDER");
+    if (!journey) throw new Error("no journey");
+    expect(journey.root?.kind).toBe("order");
+    expect(journey.mode).toBe("offline");
   });
 });
 
