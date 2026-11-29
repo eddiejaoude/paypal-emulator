@@ -1384,12 +1384,7 @@ describe("the commits that open and close the drawer (#1367)", () => {
     await waitFor(() =>
       expect(screen.getByText(/Delivery attempts \(/)).toBeTruthy(),
     );
-    const dialog = screen.getByRole("dialog");
-    const close = screen.getByRole("button", { name: "Close event details" });
-    const control = Array.from(dialog.querySelectorAll("button")).find(
-      (b) => b !== close && !b.disabled,
-    );
-    if (!control) throw new Error("the drawer has no control besides Close");
+    const control = screen.getByRole("button", { name: "Copy event type" });
     control.focus();
     expect(document.activeElement).toBe(control);
 
