@@ -666,7 +666,7 @@ function InspectedEventPanel({
     ...(event.durationMs
       ? [{ name: "Round trip", value: formatElapsed(event.durationMs) }]
       : []),
-    { name: "Recorded at", value: formatElapsed(event.at) },
+    { name: event.atLabel ?? "Recorded at", value: formatElapsed(event.at) },
     ...(event.note
       ? [{ name: "PayPal Emulator note", value: event.note }]
       : []),

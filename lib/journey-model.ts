@@ -83,6 +83,13 @@ export interface JourneyEvent {
   id: string;
   /** Milliseconds from the start of the journey. */
   at: number;
+  /**
+   * What `at` marks, as the evidence panel labels it. Absent means when
+   * PayPal Emulator recorded the event. An inspected call is placed when it
+   * went out rather than when its answer was recorded (#1393), so it says
+   * "Sent at" and its round trip reads forward from there (#1398).
+   */
+  atLabel?: "Sent at";
   /** Round trip for a call; omitted for a one-sided event. */
   durationMs?: number;
   from: LaneId;
@@ -1213,6 +1220,7 @@ function inspectRecords(evidence: JourneyEvidence, root: JourneyRoot): Journey {
          that delivery above its cause (#1393). The row's round trip is
          durationMs, read from this start as afterOrderMs reads it. */
       at: Math.max(0, since(startedAt, call.createdAt) - call.durationMs),
+      atLabel: "Sent at",
       durationMs: call.durationMs,
       from: "app",
       to: "paypal",
