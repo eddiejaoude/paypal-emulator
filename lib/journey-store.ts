@@ -763,12 +763,18 @@ export async function journeyEvidenceForResource(
 
   /* One recorded call, seeded by its own id. Reached only when the id is not
      a resource and not a delivery, which is the case that linked to nothing:
-     a token exchange, or a create the target refused before minting an id. */
+     a token exchange, or a create the target refused before minting an id.
+     The story starts when the call went out, createdAt - durationMs, as a
+     resource's story below does: the proxy stamps createdAt after the answer,
+     and starting there would put the call's "Sent at 0 ms" on the moment it
+     was recorded (#1398). */
   if (seedPage.logs.length === 0 && call) {
     return inspected({
       root: { kind: "request", id: trimmed, label: rootLabel("request") },
       logs: [call],
-      startedAt: call.createdAt,
+      startedAt: new Date(
+        Date.parse(call.createdAt) - call.durationMs,
+      ).toISOString(),
       mode: call.target === "emulator" ? "offline" : "sandbox",
       /* A call id is not a field any payload links a delivery by. */
       deliveries: [],
