@@ -9,9 +9,18 @@
  */
 import { Profiler } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { applyCatalogAction } from "@/app/actions/catalog";
+import {
+  applyCatalogAction,
+  type CatalogApplyActionResult,
+} from "@/app/actions/catalog";
 import { CatalogApply } from "@/components/dashboard/catalog-apply";
 
 vi.mock("@/app/actions/catalog", () => ({
@@ -170,6 +179,41 @@ describe("Catalog Apply", () => {
     await waitFor(() =>
       expect(screen.getByText("Already in sync")).toBeTruthy(),
     );
+  });
+
+  it("boundary, an offline apply settles before focus leaves the disabled Apply: puts focus on what landed", async () => {
+    const applied = Promise.withResolvers<CatalogApplyActionResult>();
+    vi.mocked(applyCatalogAction).mockReturnValueOnce(applied.promise);
+    render(
+      <CatalogApply
+        status="drift"
+        mode="offline"
+        counts={{ create: 1, update: 0 }}
+      />,
+    );
+    const button = apply("Apply to offline emulator");
+    button.focus();
+    // fireEvent dispatches synchronously, so nothing here yields to the
+    // rendering update where jsdom moves focus off the Apply it disables:
+    // the settle finds focus on it, the way Firefox and Safari kept it
+    // before whatwg/html#8392, and only its being passed as `own` lets the
+    // settle take it.
+    fireEvent.click(button);
+    expect(button).toHaveProperty("disabled", true);
+    expect(document.activeElement).toBe(button);
+
+    // Settled inside `act`, which drains the transition and the restore
+    // effect in microtasks: a `waitFor` poll is a timer, and jsdom's focus
+    // fixup runs on one too, so polling could let it move focus to the body
+    // before the effect reads it, and the case would pass without `own`.
+    await act(async () => {
+      applied.resolve({
+        success: true,
+        applied: [{ action: "create-product", key: "acme", id: "PROD-1" }],
+      });
+    });
+
+    expect(document.activeElement).toBe(screen.getByText("Applied 1 change"));
   });
 
   it("shows the refusal inline after a confirmed apply fails, and can ask again", async () => {

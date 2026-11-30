@@ -14,9 +14,21 @@
  * next rendering update, the way Chromium does, the engine the #921 keyboard
  * pass measured. So `press` waits for focus to reach the body before it hands
  * the action back, and a settle that restored nothing would leave it there.
+ * Firefox and Safari kept focus on the disabled control until
+ * whatwg/html#8392, and a settle that comes before that rendering update
+ * finds focus there too: the boundary case settles inside that window, and
+ * it is the one that fails if the pressed button is not passed as its own to
+ * `settledFocusIsFree`.
  */
 import { describe, expect, it, vi, type Mock } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
   AllSandboxResult,
@@ -252,6 +264,41 @@ describe("Sandboxes focus at settle (#921)", () => {
     expect(document.activeElement).toBe(
       within(opened).getByRole("button", { name: "Check PayPal" }),
     );
+  });
+
+  it("boundary, the switch settles before focus leaves the disabled Open sandbox: moves focus to the opened card", async () => {
+    const view = page();
+    const pending = Promise.withResolvers<unknown>();
+    switchCredentialProfile.mockReturnValueOnce(pending.promise);
+    const button = within(card("Second sandbox")).getByRole("button", {
+      name: "Open sandbox",
+    });
+    button.focus();
+    // fireEvent dispatches synchronously, so nothing here yields to the
+    // rendering update where jsdom moves focus off the button it disables:
+    // the settle finds focus on it, the way Firefox and Safari kept it
+    // before whatwg/html#8392, and only its being passed as `own` lets the
+    // settle take it.
+    fireEvent.click(button);
+    expect(button).toHaveProperty("disabled", true);
+    expect(document.activeElement).toBe(button);
+
+    view.rerender(
+      tree([
+        summary("first", "First sandbox", false),
+        summary("second", "Second sandbox", true),
+      ]),
+    );
+    // Settled inside `act`, which drains the transition and the restore
+    // effect in microtasks: a `waitFor` poll is a timer, and jsdom's focus
+    // fixup runs on one too, so polling could let it move focus to the body
+    // before the effect reads it, and the case would pass without `own`.
+    await act(async () => {
+      pending.resolve({ success: true, profileId: "second" });
+    });
+
+    expect(button).toHaveProperty("disabled", true);
+    expect(document.activeElement).toBe(card("Second sandbox"));
   });
 
   it("returns focus to Open sandbox when the switch is refused", async () => {
