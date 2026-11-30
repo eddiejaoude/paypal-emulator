@@ -594,6 +594,80 @@ describe("PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}", () => {
     });
   });
 
+  it("echoes the refused path as value on NOT_PATCHABLE and on a blank path", async () => {
+    // Measured at sandbox: `/carrier` answers NOT_PATCHABLE with
+    // `value: "/carrier"` (credentialed contract run on 2026-10-02, #623),
+    // and a blank path answers PATCH_PATH_REQUIRED with `value: "   "`
+    // (hand probe for #717, three runs). #819 brings the emulator in line.
+    const order = await capturedOrder("ORD-TRK819");
+    await call("POST", ["v2", "checkout", "orders", order.id, "track"], {
+      capture_id: "CAP-TRK819",
+      tracking_number: "819",
+      carrier: "USPS",
+    });
+    const trackerPath = [
+      "v2",
+      "checkout",
+      "orders",
+      order.id,
+      "trackers",
+      "CAP-TRK819-819",
+    ];
+
+    const res = await call("PATCH", trackerPath, [
+      { op: "replace", path: "/carrier", value: "DHL" },
+      { op: "replace", path: "   ", value: true },
+    ]);
+    expect(res.status).toBe(422);
+    expect(body(res).details).toEqual([
+      expect.objectContaining({
+        field: "path",
+        issue: "NOT_PATCHABLE",
+        value: "/carrier",
+      }),
+      expect.objectContaining({
+        field: "path",
+        issue: "PATCH_PATH_REQUIRED",
+        value: "   ",
+      }),
+    ]);
+  });
+
+  it("boundary, no value on an absent, empty, null or non-string path", async () => {
+    // Sandbox carries no `value` for an absent, empty or null path (#717),
+    // and answers `path: 42` with no details at all (#433), so there is no
+    // measured echo for the emulator's NOT_PATCHABLE stand-in to copy.
+    const order = await capturedOrder("ORD-TRK820");
+    await call("POST", ["v2", "checkout", "orders", order.id, "track"], {
+      capture_id: "CAP-TRK820",
+      tracking_number: "820",
+      carrier: "USPS",
+    });
+    const trackerPath = [
+      "v2",
+      "checkout",
+      "orders",
+      order.id,
+      "trackers",
+      "CAP-TRK820-820",
+    ];
+
+    for (const member of [
+      { op: "replace", value: true },
+      { op: "replace", path: "", value: true },
+      { op: "replace", path: null, value: true },
+      { op: "replace", path: 42, value: true },
+    ]) {
+      const res = await call("PATCH", trackerPath, [member]);
+      expect(res.status, JSON.stringify(member)).toBe(422);
+      const details = body(res).details as Array<Record<string, unknown>>;
+      expect(details, JSON.stringify(member)).toHaveLength(1);
+      expect(at(details, 0), JSON.stringify(member)).not.toHaveProperty(
+        "value",
+      );
+    }
+  });
+
   it("boundary, the three answers that moved with the Orders v2 handlerOwned entry", async () => {
     // These three moved in PR #436 as a consequence of
     // `handlerOwned: [["patch", "from"], ["patch", "path"]]` in

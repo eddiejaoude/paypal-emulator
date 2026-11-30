@@ -42,6 +42,7 @@ import {
 import type { OrderTracker } from "@/types";
 import { nowIso } from "@/lib/now";
 import { documentedBody } from "@/lib/emulator/openapi";
+import { echoValue } from "@/lib/emulator/openapi/schema";
 
 /**
  * What is left of this endpoint's 400s once the vendored slice runs first.
@@ -177,14 +178,17 @@ const TRACKER_PATCH_PATHS = ["/status", "/items", "/notify_payer"] as const;
  * UNPROCESSABLE_ENTITY, field `path` without the index, issue
  * PATCH_PATH_REQUIRED, location body, the name the order patch gives a
  * missing path (`applyOperation` in lib/emulator/handlers/orders.ts). The
- * blank one also echoes `value: "   "`, which the emulator does not yet
- * send (known drift, #819). A member with neither `path` nor `value` is 500
+ * blank one also echoes `value: "   "`, and so does the emulator (#819).
+ * The absent, empty and null ones carry no `value` there. A member with neither `path` nor `value` is 500
  * INTERNAL_SERVICE_ERROR there instead; the emulator answers it
  * PATCH_PATH_REQUIRED, the nearest measured refusal, and the compatibility
  * matrix records the difference.
  *
- * A path outside the three is 422 `path` NOT_PATCHABLE (#623). A `path`
- * that is not a string takes that answer too. It reaches this rule because
+ * A path outside the three is 422 `path` NOT_PATCHABLE (#623), echoing the
+ * refused path as `value` as sandbox does (`"/carrier"`, credentialed run
+ * on 2026-10-02, #819). A `path` that is not a string takes that answer
+ * too, without a `value`: sandbox answers it with no details at all, so
+ * there is no measured echo to copy. It reaches this rule because
  * the checkout_orders_v2 slice hands `path` to the handlers
  * (scripts/vendor-openapi.mjs), and sandbox answers `path: 42` 500
  * INTERNAL_SERVICE_ERROR with no details (#433, three runs). That is a
@@ -204,6 +208,7 @@ function pathRefusal(
     return {
       issue: "PATCH_PATH_REQUIRED",
       field: "path",
+      ...(blank && path !== "" ? { value: echoValue(path) } : {}),
       location: "body",
       description:
         "Please specify a 'path' for the field for which the operation " +
@@ -214,6 +219,7 @@ function pathRefusal(
   return {
     issue: "NOT_PATCHABLE",
     field: "path",
+    ...(typeof path === "string" ? { value: echoValue(path) } : {}),
     location: "body",
     description:
       "Cannot be patched: a tracker patch can address /status, /items or " +

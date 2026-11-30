@@ -971,8 +971,8 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
     "that branch had merged integration/batch-9; the PR's one later commit " +
     "changed only this note) repeats the first two " +
     "as steps: both answer as above on both surfaces, and sandbox's " +
-    'NOT_PATCHABLE detail also echoes `value: "/carrier"`, which the ' +
-    "emulator does not yet send (known drift, #819). A member with no " +
+    'NOT_PATCHABLE detail also echoes `value: "/carrier"`, as the ' +
+    "emulator now does (#819), as it echoes a blank `path`. A member with no " +
     "`path` was measured by hand for #717 on 2026-10-02, on captured card " +
     "orders carrying one tracker (four runs; the blank path and the " +
     "precedence cases three): an absent, empty, `null` or blank `path` is " +
@@ -1622,7 +1622,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
       TRACKER_PATH_AND_VALUE_MISSING_REFUSED,
     ],
     scenarios: [ORDERS],
-    driftFields: ["keyPaths"],
+    driftFields: [],
     sandbox: TRACKER_PATCH_RUN_624,
   }),
 
