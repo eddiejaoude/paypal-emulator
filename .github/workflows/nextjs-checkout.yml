@@ -29,7 +29,14 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: examples/nextjs-checkout/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            examples/nextjs-checkout/package-lock.json
+      # The end-to-end suite builds and starts the real PayPal Emulator from
+      # the repository root, through the test helper in packages/test
+      # (playwright.config.ts), so the root installs too.
+      - run: npm ci
+        working-directory: .
       - run: npm ci
       - run: npm run format:check
       - run: npm run lint

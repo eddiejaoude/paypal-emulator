@@ -1,8 +1,50 @@
-import { expect, test } from "@playwright/test";
+import { connect } from "@paypal-emulator/test";
+import { expect, test, type Page } from "@playwright/test";
 
-test("completes an approved checkout against PayPal Emulator", async ({
+/**
+ * The PayPal Emulator playwright.config.ts started for this run, through the
+ * test helper, so a spec can ask it what it did.
+ */
+function paypalEmulator() {
+  const url: unknown = test.info().config.metadata.paypalEmulatorUrl;
+  if (typeof url !== "string") {
+    throw new Error(
+      "playwright.config.ts names no PayPal Emulator: set metadata.paypalEmulatorUrl.",
+    );
+  }
+  return connect(url);
+}
+
+/**
+ * Press one of the buttons on PayPal Emulator's approval page until `effect`
+ * holds. The page is a Next.js page, and a press that lands before it has
+ * hydrated reaches no handler, so a single click can do nothing.
+ */
+async function pressUntil(
+  page: Page,
+  name: string,
+  effect: () => Promise<void>,
+): Promise<void> {
+  const button = page.getByRole("button", { name });
+  await expect(button).toBeVisible();
+  await expect(async () => {
+    if (await button.isVisible()) await button.click();
+    await effect();
+  }).toPass({ timeout: 10_000 });
+}
+
+/** PayPal Emulator's own buyer approval page for this order. */
+async function expectApprovalPage(page: Page): Promise<void> {
+  await expect(
+    page.getByRole("heading", { name: "Pay merchant@business.example.com" }),
+  ).toBeVisible();
+  await expect(page.getByText("$48.00")).toBeVisible();
+}
+
+test("completes an approved checkout against PayPal Emulator, and its handler accepts the signed capture webhook", async ({
   page,
 }) => {
+  const since = new Date();
   await page.goto("/");
   await expect(
     page.getByText("Active target: PayPal Emulator recording proxy"),
@@ -16,20 +58,32 @@ test("completes an approved checkout against PayPal Emulator", async ({
 
   await page.getByRole("button", { name: "Continue to PayPal" }).click();
 
-  await expect(
-    page.getByRole("heading", { name: "Approve test payment" }),
-  ).toBeVisible();
-  await page.getByRole("link", { name: "Approve payment" }).click();
-
-  await expect(
-    page.getByRole("heading", { name: "Complete your order" }),
-  ).toBeVisible();
+  await expectApprovalPage(page);
+  const completeOrder = page.getByRole("heading", {
+    name: "Complete your order",
+  });
+  await pressUntil(page, "Approve payment", async () => {
+    await expect(completeOrder).toBeVisible({ timeout: 2_000 });
+  });
+  const orderId = new URL(page.url()).searchParams.get("token");
+  if (!orderId) {
+    throw new Error("The storefront's return URL carried no order id.");
+  }
   await page.getByRole("button", { name: "Capture payment" }).click();
 
   await expect(
     page.getByRole("heading", { name: "Your morning ritual is on its way" }),
   ).toBeVisible();
   await expect(page.getByText("$48.00")).toBeVisible();
+
+  // PayPal Emulator delivered the capture's webhook to the storefront's
+  // handler, which verified the signature and answered 204.
+  const delivery = await paypalEmulator().waitForWebhook({
+    type: "PAYMENT.CAPTURE.COMPLETED",
+    resourceId: orderId,
+    since,
+  });
+  expect(delivery.attempts.map((attempt) => attempt.status)).toEqual([204]);
 });
 
 test("switches to PayPal sandbox by keyboard and refuses to run unconfigured", async ({
@@ -97,19 +151,20 @@ test("switches to PayPal sandbox by keyboard and refuses to run unconfigured", a
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Continue to PayPal" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Approve test payment" }),
-  ).toBeVisible();
+  await expectApprovalPage(page);
 });
 
 test("returns a cancelled checkout without capture", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Continue to PayPal" }).click();
-  await page.getByRole("link", { name: "Cancel checkout" }).click();
+  await expectApprovalPage(page);
+  const noPayment = page.getByRole("heading", {
+    name: "No payment was captured",
+  });
+  await pressUntil(page, "Cancel and return", async () => {
+    await expect(noPayment).toBeVisible({ timeout: 2_000 });
+  });
 
-  await expect(
-    page.getByRole("heading", { name: "No payment was captured" }),
-  ).toBeVisible();
   // The target is an app setting, not storefront furniture: the control and
   // the active target stay on every page of the demo.
   await expect(

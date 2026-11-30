@@ -113,9 +113,28 @@ export const EXAMPLES = [
   {
     dir: "examples/nextjs-checkout",
     workflow: ".github/workflows/nextjs-checkout.yml",
-    // Its suite drives a stub (tests/support/paypal-emulator-stub.mjs), not
-    // the emulator, so nothing outside the example can break it.
-    e2eTriggers: ["examples/nextjs-checkout/"],
+    // Its suite checks out against the real emulator, built from this
+    // checkout and started through the test helper (packages/test, #1201):
+    // the orders, approve and webhook handlers in lib/emulator/, the
+    // approval page (app/approve/, components/approval/, its Server Action
+    // app/actions/approval.ts), the recording proxy the storefront calls
+    // (app/api/paypal/), the emulator route (app/api/mock/), the control
+    // routes the helper calls (app/api/paypal-emulator/), the delivery
+    // forward (lib/forward.ts), and proxy.ts in front of all of them. The
+    // same boundary rule as nextjs-login's below.
+    e2eTriggers: [
+      "examples/nextjs-checkout/",
+      "packages/test/",
+      "lib/emulator/",
+      "app/approve/",
+      "components/approval/",
+      "app/actions/approval.ts",
+      "app/api/paypal/",
+      "app/api/mock/",
+      "app/api/paypal-emulator/",
+      "lib/forward.ts",
+      "proxy.ts",
+    ],
   },
   {
     dir: "examples/nextjs-login",
