@@ -760,11 +760,31 @@ test.describe("Setup wizard accessibility", () => {
     await expect(offline).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(cont).toBeFocused();
+    // Every element focus visits from here, so a Name field focused and
+    // then left inside the same commit still shows up (#909).
+    await page.evaluate(() => {
+      const w = window as unknown as { __focusins: string[] };
+      w.__focusins = [];
+      document.addEventListener("focusin", (event) => {
+        const el = event.target as HTMLElement;
+        w.__focusins.push(
+          `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 30) || el.id}"`,
+        );
+        if (el.closest('[data-testid="credential-profile-form"]'))
+          w.__focusins.push("in-form");
+      });
+    });
     await page.keyboard.press("Enter");
     await expect(
       page.getByRole("heading", { name: "Add your sandbox", level: 1 }),
     ).toBeFocused();
     await expectStep(page, 3);
+    const focusins = await page.evaluate(
+      () => (window as unknown as { __focusins: string[] }).__focusins,
+    );
+    console.log(`[#909] focusin before the first Tab: ${focusins.join(", ")}`);
+    // Boundary: arrival only ever focuses the heading, never the form.
+    expect(focusins).not.toContain("in-form");
     await expectNoSeriousA11yViolations(page, "/setup step 3 (add sandbox)");
 
     // The heading comes first, then the form in reading order.
