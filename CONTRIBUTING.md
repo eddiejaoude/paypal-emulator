@@ -511,7 +511,7 @@ paypal-emulator/
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── connect/                 # Log in with PayPal consent page: offline's stand-in for paypal.com/connect
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 35 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 36 pages
 │   ├── paypal-emulator-throw/            # Throws on render, to prove the boundary; see PAYPAL_EMULATOR_E2E
 │   ├── paypal-emulator-csp-probe/        # Renders a stored payload unescaped, to prove the CSP refuses it; see PAYPAL_EMULATOR_E2E
 │   └── dashboard/
@@ -602,6 +602,8 @@ paypal-emulator/
 │   ├── route-bundle.mjs         # npm run bundle:routes: First Load JS per route, read from an existing .next/
 │   ├── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
 │   └── workflows-run.mjs        # npm run workflows:run: saved workflows, headless, for local CI
+├── packages/
+│   └── test/                    # @paypal-emulator/test: start PayPal Emulator from a test suite (shares its boot with workflows:run)
 ├── tests/
 │   ├── unit/                    # Vitest project `unit` — logic, stores, policies, scripts
 │   ├── component/               # Vitest project `component` — one component or hook

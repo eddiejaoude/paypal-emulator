@@ -205,9 +205,45 @@ The body takes three fields:
 
 A page in your browser cannot call this route: like the reset, it refuses a non-loopback `Origin`.
 
+## Sign a webhook body
+
+`POST /api/paypal-emulator/webhooks/sign` answers the headers PayPal Emulator puts on a delivery it signs, made for the body you send, so a test can post that body to your handler with a real signature. Your handler then verifies it as it verifies any emulator delivery: with `verify-webhook-signature`, or against the certificate `paypal-cert-url` names. Nothing is sent and nothing is stored, and every call gets a transmission id of its own.
+
+```bash
+curl -X POST http://127.0.0.1:2999/api/paypal-emulator/webhooks/sign \
+  -H "Content-Type: application/json" \
+  -d '{"body": "{\"id\":\"WH-TEST-1\",\"event_type\":\"PAYMENT.CAPTURE.COMPLETED\"}"}'
+```
+
+```json
+{
+  "headers": {
+    "content-type": "application/json",
+    "paypal-transmission-id": "6d1c3c8e-0f45-4c1a-9a8e-2b0f5f2f5c11",
+    "paypal-auth-algo": "SHA256withRSA",
+    "paypal-cert-url": "http://localhost:2999/api/mock/v1/notifications/certs/CERT-…",
+    "paypal-transmission-sig": "…",
+    "paypal-transmission-time": "2026-11-30T12:00:00.000Z",
+    "x-paypal-emulator-webhook-id": "WH-MOCK-EP-EMULATOR",
+    "x-paypal-emulator-mock": "1"
+  }
+}
+```
+
+- `body`, required: the delivery body as a string, exactly the bytes you will send, at most 1,000,000 bytes. The signature covers its CRC-32, so send that same string.
+- `webhookId`, optional: the endpoint the delivery is signed as. Leave it out for `WH-MOCK-EP-EMULATOR`, the id emulator deliveries are signed as.
+
+| Answer                            | When                                                                                                                              |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `200`                             | The headers above.                                                                                                                |
+| `400 PAYPAL_EMULATOR_BAD_REQUEST` | The body is not JSON, `body` is missing, empty, not a string or too long, or a field is unknown or malformed. Nothing was signed. |
+| `500 PAYPAL_EMULATOR_SIGN_FAILED` | Signing threw, most likely because the data directory is not writable. The message carries the cause.                             |
+
+Like the reset and the fire, it refuses a non-loopback `Origin`.
+
 ## In a test suite
 
-Wait for PayPal Emulator once, then reset before each test. With Vitest or Jest:
+From JavaScript or TypeScript, the `@paypal-emulator/test` package does all of this, the waits included: see [use the emulator in your tests](/docs/guides/use-in-your-tests). By hand, wait for PayPal Emulator once, then reset before each test. With Vitest or Jest:
 
 ```ts
 const BASE = "http://127.0.0.1:2999";
