@@ -14,7 +14,8 @@
  * data directory. So two invocations at once share no database, port,
  * idempotency key (minted per run by the runner) or cassette (copied into
  * each directory), and the developer's own PayPal Emulator and `.paypal-emulator/` are never
- * touched. The run itself goes through the thin route
+ * touched. The boot itself is packages/test/server.mjs, which the test
+ * helper's `start()` shares (#1201). The run goes through the thin route
  * app/api/paypal-emulator/workflows/run, which calls the same `runWorkflow` Server
  * Action as the Run button, so a headless run and an interactive one are
  * judged by one runner.
@@ -42,9 +43,7 @@
  * written.
  */
 
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { once } from "node:events";
 import {
   copyFileSync,
   existsSync,
@@ -58,21 +57,22 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 // A default import: @next/env is a bundled CommonJS module whose exports
 // Node's ESM loader cannot see by name, so `import { loadEnvConfig }` fails.
 import nextEnv from "@next/env";
+import {
+  freePort,
+  paypalEmulatorEnv,
+  spawnPayPalEmulator,
+} from "../packages/test/server.mjs";
 
 /** The results document's `format`, so a consumer can refuse a stray file. */
 export const RESULTS_FORMAT = "paypal-emulator-workflow-results";
 export const RESULTS_VERSION = 1;
 
-/** How long PayPal Emulator may take to answer its first request. */
-export const BOOT_TIMEOUT_MS = 60_000;
 /**
  * How long one workflow may run. Node's fetch gives up waiting for response
  * headers after 300 s (undici `headersTimeout`), so a longer bound here would
@@ -81,8 +81,7 @@ export const BOOT_TIMEOUT_MS = 60_000;
 export const RUN_TIMEOUT_MS = 300_000;
 /** The longest message the command adds to a result. */
 const MAX_MESSAGE = 500;
-/** Server output kept for the boot failure message. */
-const LOG_LINES_KEPT = 200;
+/** Server output the boot failure message quotes. */
 const LOG_LINES_SHOWN = 40;
 
 /** The ids the workflow store mints, and the only file names it reads. */
@@ -377,87 +376,6 @@ export function seedDataDir(dir, { sources, profile, cassettes }) {
     writeFileSync(join(workflows, `${workflowId}.json`), text);
     return { source, workflowId };
   });
-}
-
-/**
- * The environment the run's PayPal Emulator starts with. Everything that names a
- * file or a port points into the run's own directory and port, so nothing
- * reaches the developer's PayPal Emulator: PAYPAL_EMULATOR_MOCK_URL above all, or the proxy
- * would forward offline calls to the emulator on port 2999.
- *
- * The child reads no `.env` file itself. `run` has already loaded them with
- * @next/env in production mode, as `next start` would, and that sets
- * `__NEXT_PROCESSED_ENV`, which reaches the child through the spread below;
- * `next start` calls `loadEnvConfig` without `forceReload`
- * (node_modules/next/dist/server/config.js), and @next/env returns early on
- * that marker. So `base` is everything the child sees, `.env.local`
- * included. PAYPAL_ENVIRONMENT is still blanked: the live refusal has
- * already read it, and a non-live value from `.env.local` would otherwise
- * reach the child, whose boot check warns that the variable is no longer
- * read (lib/env-flags.ts `assertNoLiveIntent`).
- *
- * @param {Record<string, string | undefined>} base
- * @param {{ port: number; dataDir: string; sandbox: boolean }} input
- * @returns {Record<string, string | undefined>}
- */
-export function paypalEmulatorEnv(base, { port, dataDir, sandbox }) {
-  return {
-    ...base,
-    PAYPAL_ENVIRONMENT: "",
-    PAYPAL_EMULATOR_OFFLINE: sandbox ? "" : "1",
-    PAYPAL_EMULATOR_DATA_DIR: dataDir,
-    PAYPAL_EMULATOR_CATALOG_FILE: join(dataDir, "paypal.catalog.ts"),
-    PAYPAL_EMULATOR_CATALOG_LOCKFILE: join(dataDir, "paypal.catalog.lock.json"),
-    PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${port}/api/mock`,
-  };
-}
-
-/**
- * A loopback port nothing is listening on, chosen by the operating system.
- *
- * @returns {Promise<number>}
- */
-export async function freePort() {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  // `once` rejects on the server's `error` event, so a failed listen throws.
-  await once(server, "listening");
-  const address = server.address();
-  server.close();
-  await once(server, "close");
-  if (address && typeof address === "object") return address.port;
-  throw new Error("The operating system did not assign a port.");
-}
-
-/**
- * Wait until the run's PayPal Emulator is ready, or say why it never will.
- * Ready is `GET /api/paypal-emulator/ready` answering 200: the database is
- * open and the offline samples are loaded (#1258).
- *
- * @param {string} base
- * @param {{ exited: () => boolean }} child
- * @returns {Promise<string | null>} null when ready, else the reason
- */
-async function waitForPayPalEmulator(base, child) {
-  const deadline = Date.now() + BOOT_TIMEOUT_MS;
-  let last = "no answer yet";
-  while (Date.now() < deadline) {
-    if (child.exited()) return "PayPal Emulator exited before it answered.";
-    try {
-      const res = await fetch(`${base}/api/paypal-emulator/ready`, {
-        signal: AbortSignal.timeout(2_000),
-      });
-      if (res.ok) return null;
-      last = `HTTP ${res.status}`;
-    } catch (err) {
-      // Not listening yet, most likely; the deadline decides when to stop,
-      // and the last reason is what the timeout message reports.
-      last =
-        err instanceof Error ? (err.cause?.code ?? err.message) : String(err);
-    }
-    await delay(250);
-  }
-  return `PayPal Emulator did not answer within ${BOOT_TIMEOUT_MS / 1000} s (last: ${last}).`;
 }
 
 // ─── Results ─────────────────────────────────────────────────────────────────
@@ -844,21 +762,15 @@ async function run(argv, root) {
   const stopped = new AbortController();
   /** @type {string | null} */
   let dataDir = null;
-  let child = null;
-  let exited = false;
-  const { promise: closed, resolve: markClosed } = Promise.withResolvers();
+  /** @type {ReturnType<typeof spawnPayPalEmulator> | null} */
+  let emulator = null;
   /** @type {Promise<void> | undefined} */
   let stopping;
   // Once, whether the run finishes, throws, or is interrupted first.
   const stop = () =>
     (stopping ??= (async () => {
       stopped.abort();
-      if (child && !exited) {
-        child.kill("SIGTERM");
-        const forced = setTimeout(() => child?.kill("SIGKILL"), 10_000);
-        await closed;
-        clearTimeout(forced);
-      }
+      await emulator?.stop();
       if (dataDir === null) return;
       if (options.keepDataDir) say(`Kept the run's data directory: ${dataDir}`);
       else rmSync(dataDir, { recursive: true, force: true });
@@ -884,59 +796,28 @@ async function run(argv, root) {
       cassettes,
     });
     const port = await freePort();
-    const base = `http://127.0.0.1:${port}`;
     say(
       `Running ${named.length} ${named.length === 1 ? "workflow" : "workflows"} on ${where}.` +
         ` Isolated PayPal Emulator on port ${port}, data directory ${dataDir}.`,
     );
 
-    /** @type {string[]} */
-    const log = [];
-    const keep = (chunk) => {
-      log.push(...String(chunk).split("\n").filter(Boolean));
-      log.splice(0, Math.max(0, log.length - LOG_LINES_KEPT));
-    };
-    child = spawn(
-      process.execPath,
-      [
-        join(root, "node_modules", "next", "dist", "bin", "next"),
-        "start",
-        "-p",
-        String(port),
-        "-H",
-        "127.0.0.1",
-      ],
-      {
-        cwd: root,
-        env: paypalEmulatorEnv(process.env, {
-          port,
-          dataDir,
-          sandbox: options.sandbox,
-        }),
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    child.stdout?.on("data", keep);
-    child.stderr?.on("data", keep);
-    child.once("exit", () => {
-      exited = true;
-      markClosed(undefined);
+    emulator = spawnPayPalEmulator({
+      root,
+      port,
+      env: paypalEmulatorEnv(process.env, {
+        port,
+        dataDir,
+        sandbox: options.sandbox,
+      }),
     });
-    // A spawn that fails emits `error` and never `exit`; the boot wait
-    // then reports it with this line.
-    child.once("error", (err) => {
-      log.push(`PayPal Emulator could not start: ${err.message}`);
-      exited = true;
-      markClosed(undefined);
-    });
-
-    const problem = await waitForPayPalEmulator(base, { exited: () => exited });
+    const problem = await emulator.waitUntilReady();
     if (stopped.signal.aborted) return INTERRUPTED;
     if (problem) {
       say(`${problem} Last lines of its output:`);
-      for (const line of log.slice(-LOG_LINES_SHOWN)) say(`  ${line}`);
+      for (const line of emulator.lastLines(LOG_LINES_SHOWN)) say(`  ${line}`);
       return 2;
     }
+    const base = emulator.baseUrl;
 
     const entries = [];
     for (const [i, workflow] of named.entries()) {

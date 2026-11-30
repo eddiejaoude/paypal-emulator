@@ -9,6 +9,9 @@
     "npm": ">=11"
   },
   "packageManager": "npm@11.19.0",
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "dev": "next dev -p 2999 -H 127.0.0.1",
     "demo": "node scripts/demo.mjs",

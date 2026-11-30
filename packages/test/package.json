@@ -1,0 +1,17 @@
+{
+  "name": "@paypal-emulator/test",
+  "version": "0.1.0-beta.1",
+  "private": true,
+  "description": "Run PayPal Emulator from a test suite: start an isolated one, reset it, fire and wait for webhooks, approve orders, and sign and verify deliveries. This is not a PayPal project.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.mts",
+      "default": "./index.mjs"
+    }
+  }
+}
