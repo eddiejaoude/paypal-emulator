@@ -136,6 +136,7 @@ let seededBefore: {
   eventSig: string;
   tunnelHeaders: string;
   tunnelRawBody: string;
+  subscriber: string;
 };
 
 beforeAll(async () => {
@@ -153,6 +154,9 @@ beforeAll(async () => {
 
   await seedOfflineData("manual");
   await backDateEverything();
+  const subscriber = String(
+    (await one(`SELECT MAX(created_at) AS at FROM subscribers`)).at,
+  );
   // A seeded delivery whose body carries payload timestamps, aged with the
   // rest of the dataset and signed exactly as the seeder signs — so the
   // re-base has an envelope to move, and something to re-sign, whatever the
@@ -283,6 +287,7 @@ beforeAll(async () => {
     eventSig: key(sampleHeaders, "paypal-transmission-sig"),
     tunnelHeaders: String(tunnel.headers),
     tunnelRawBody: String(tunnel.raw_body),
+    subscriber,
   };
 
   // The boot a developer's `npm run dev` performs: the store is not empty, so
@@ -409,11 +414,12 @@ describe("offline boot — re-basing a stale sample dataset", () => {
     const subscriber = await one(
       `SELECT MAX(created_at) AS at FROM subscribers`,
     );
-    // Authored months back on purpose (the customer journey), so the test is
-    // that it moved by the offset, not that it is recent.
-    expect(Date.parse(String(subscriber.at))).toBeGreaterThan(
-      Date.now() - 200 * DAY_MS,
-    );
+    // Authored with an absolute date on purpose (the customer journey), so
+    // the test is that it moved by the offset, not that it is recent.
+    const subscriberShiftMs =
+      Date.parse(String(subscriber.at)) - Date.parse(seededBefore.subscriber);
+    expect(subscriberShiftMs).toBeGreaterThanOrEqual(BACKDATE_DAYS * DAY_MS);
+    expect(subscriberShiftMs).toBeLessThan(BACKDATE_DAYS * DAY_MS + 3_600_000);
 
     // The header the dashboard dates the dataset with, and the Sync History
     // entry behind it, move with the rows they describe.
