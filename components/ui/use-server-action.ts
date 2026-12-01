@@ -222,15 +222,20 @@ export function useServerAction(
  * back into the row they left is the bug.
  *
  * A control that is only disabled is different: Chrome moves focus off it
- * to the body, but Firefox and Safari kept focus on the disabled control
- * until Firefox 151 and WebKit 26.5 (whatwg/html#8392). So a caller whose
- * pressed control stays mounted at settle passes it as `own`: focus
- * already there is not taken from anyone either. Where the settle then
- * moves focus to a different element, `own` is what lets it happen in
- * those browsers; without it they would silently withhold that move.
- * Where the settle restores focus to the pressed control itself, focus is
- * already on it, so `own` only keeps the restore call harmless: leaving it
- * out changes nothing a user can observe.
+ * to the body at once, but Firefox and Safari kept focus on the disabled
+ * control until they shipped the focus fixup rule in 2023 (Firefox 110,
+ * WebKit 260067@main; whatwg/html#8392), and since then move it only at
+ * the next rendering update. So a caller whose pressed control stays
+ * mounted at settle passes it as `own`: focus already there is not taken
+ * from anyone either. Where the settle then moves focus to a different
+ * element, `own` is what lets it happen: without it the move is silently
+ * withheld, in those browsers when the control is disabled, and in every
+ * browser when the control is only `aria-disabled` and so never loses
+ * focus. Where the settle restores focus to the pressed control itself,
+ * `own` changes nothing a user can observe: a browser that dropped focus
+ * to the body gets it restored either way, and one that kept it on the
+ * control has nothing to restore, whether the guard lets the redundant
+ * `focus()` through (with `own`) or skips it (without).
  *
  * Call it at the moment of focusing, not when the action was sent: the
  * pending window is exactly when focus may move.
