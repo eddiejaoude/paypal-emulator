@@ -977,7 +977,7 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
     "orders carrying one tracker (four runs; the blank path and the " +
     "precedence cases three): an absent, empty, `null` or blank `path` is " +
     "422 UNPROCESSABLE_ENTITY `path` PATCH_PATH_REQUIRED, the blank one " +
-    'also echoing `value: "   "` as the emulator now does (#819), one detail per ' +
+    "also echoing its `path` as `value`, as the emulator now does (#819), one detail per " +
     "member beside any NOT_PATCHABLE one in the order sent, answered ahead " +
     "of the `/status` 400 and behind the operation's refusal, with nothing " +
     "applied, all now as the emulator answers; a member with neither " +
