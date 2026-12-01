@@ -202,10 +202,13 @@ describe("Catalog Apply", () => {
     expect(button).toHaveProperty("disabled", true);
     expect(document.activeElement).toBe(button);
 
-    // Settled inside `act`, which drains the transition and the restore
-    // effect in microtasks: a `waitFor` poll is a timer, and jsdom's focus
-    // fixup runs on one too, so polling could let it move focus to the body
-    // before the effect reads it, and the case would pass without `own`.
+    // Settled inside `act` rather than polled with `waitFor`. `act` flushes the
+    // transition and the restore effect after one `setImmediate`, which Node
+    // runs ahead of the timers phase where jsdom's 16.67 ms focus fixup lives.
+    // A `waitFor` poll yields to that phase, so the fixup can move focus to
+    // the body before the effect reads it, and the case can pass without
+    // `own`. Keep the click-to-settle stretch free of awaits: resumed from a
+    // `setImmediate` and more than 16.67 ms late, it passes without `own` too.
     await act(async () => {
       applied.resolve({
         success: true,

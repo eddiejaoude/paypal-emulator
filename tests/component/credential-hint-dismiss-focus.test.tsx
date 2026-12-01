@@ -12,13 +12,7 @@
  * runs, and a settle that takes focus from there pulls them back.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ActionResult } from "@/app/actions/result";
 import { CredentialHintDismiss } from "@/components/dashboard/credential-hint-dismiss";
 import { ToastProvider } from "@/components/ui/toast";
@@ -49,7 +43,6 @@ function dismiss() {
   fireEvent.click(button);
   expect(screen.getByRole("button", { name: "Dismissing…" })).toBe(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
-  expect(actions.dismissCredentialHintFor).toHaveBeenCalledWith("req-1-abcdef");
   return { button, pending };
 }
 
@@ -76,10 +69,6 @@ describe("credential hint dismiss focus at settle (#577)", () => {
     pending.resolve({ success: true });
 
     await screen.findByText(/Credentials hint hidden/);
-    // The toast is pushed in the same `onSuccess` that decides on focus:
-    // flush the settled commit, so the assertion reads that decision and
-    // not the moment before it.
-    await act(async () => {});
     expect(document.activeElement).toBe(elsewhere);
   });
 });

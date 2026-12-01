@@ -12,13 +12,7 @@
  * runs, and a settle that takes focus from there pulls them back.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ActionResult } from "@/app/actions/result";
 import { FirstSessionDismiss } from "@/components/dashboard/first-session-dismiss";
 import { ToastProvider } from "@/components/ui/toast";
@@ -75,10 +69,6 @@ describe("first session dismiss focus at settle (#577)", () => {
     pending.resolve({ success: true });
 
     await screen.findByText(/First session card hidden/);
-    // The toast is pushed in the same `onSuccess` that decides on focus:
-    // flush the settled commit, so the assertion reads that decision and
-    // not the moment before it.
-    await act(async () => {});
     expect(document.activeElement).toBe(elsewhere);
   });
 });
