@@ -50,30 +50,54 @@ const selected = (paths: string[]) =>
 
 describe("example-gate e2e triggers: which paths select which example", () => {
   it.each([
-    ["the provider", "lib/emulator/login.ts"],
-    ["the oauth handler", "lib/emulator/handlers/oauth.ts"],
-    ["the identity handler", "lib/emulator/handlers/identity.ts"],
     ["the consent page", "app/connect/page.tsx"],
     ["the consent Server Action", "app/actions/login.ts"],
     ["the consent form", "components/login/consent-form.tsx"],
     ["the log redaction", "lib/redact.ts"],
-    ["the route the token call reaches", "app/api/paypal/[...path]/route.ts"],
-    ["the proxy in front of every request", "proxy.ts"],
-    ["the consent Action's local and offline gate", "app/actions/result.ts"],
-    ["the tunnel check /connect refuses on", "lib/request-origin.ts"],
-    ["the offline check /connect reads", "lib/env.ts"],
     ["the example's own source", "examples/nextjs-login/src/lib/auth.ts"],
     ["the example's lockfile", "examples/nextjs-login/package-lock.json"],
   ])("%s (%s) runs nextjs-login's suite and not the checkout's", (_n, path) => {
     expect(selected([path])).toEqual([LOGIN]);
   });
 
+  it.each([
+    ["the provider", "lib/emulator/login.ts"],
+    ["the oauth handler", "lib/emulator/handlers/oauth.ts"],
+    ["the identity handler", "lib/emulator/handlers/identity.ts"],
+    ["the route the token call reaches", "app/api/paypal/[...path]/route.ts"],
+    ["the proxy in front of every request", "proxy.ts"],
+    [
+      "the local and offline gate both flows' Actions call",
+      "app/actions/result.ts",
+    ],
+    ["the Host gate every route they call checks", "lib/request-origin.ts"],
+    ["the offline check both flows read", "lib/env.ts"],
+  ])("%s (%s) runs both suites that run the real emulator", (_n, path) => {
+    expect(selected([path])).toEqual([CHECKOUT, LOGIN]);
+  });
+
   it("a change inside the checkout demo runs its suite and not the login example's", () => {
-    // Its suite drives a stub, so the emulator's provider is not a trigger.
     expect(selected(["examples/nextjs-checkout/src/app/page.tsx"])).toEqual([
       CHECKOUT,
     ]);
-    expect(selected(["lib/emulator/login.ts"])).not.toContain(CHECKOUT);
+  });
+
+  it.each([
+    ["the test helper that starts its emulator", "packages/test/index.mjs"],
+    ["the approval page it drives", "components/approval/approve-buttons.tsx"],
+    ["the control route it waits on", "app/api/paypal-emulator/ready/route.ts"],
+  ])(
+    "%s (%s) runs the checkout demo's suite, which runs the real emulator",
+    (_n, path) => {
+      expect(selected([path])).toEqual([CHECKOUT]);
+    },
+  );
+
+  it("an emulator handler runs both suites that run the real emulator", () => {
+    expect(selected(["lib/emulator/handlers/orders.ts"])).toEqual([
+      CHECKOUT,
+      LOGIN,
+    ]);
   });
 
   it("a change inside the subscriptions example runs its suite and no other", () => {
@@ -142,7 +166,7 @@ describe("example-gate e2e reasons: a skipped suite says why", () => {
     });
 
     expect(checkout?.reason).toBe(
-      `SKIPPED: none of the 2 files ${BASE}...HEAD changes is under its triggers (examples/nextjs-checkout/, scripts/example-gate.mjs).`,
+      `SKIPPED: none of the 2 files ${BASE}...HEAD changes is under its triggers (examples/nextjs-checkout/, packages/test/, lib/emulator/, app/approve/, components/approval/, app/actions/approval.ts, app/api/paypal/, app/api/mock/, app/api/paypal-emulator/, lib/forward.ts, proxy.ts, app/actions/result.ts, lib/request-origin.ts, lib/env.ts, scripts/example-gate.mjs).`,
     );
     for (const trigger of [
       "examples/nextjs-login/",
@@ -246,7 +270,7 @@ describe("example-gate changed paths: what git reports for base...HEAD", () => {
       planE2e(changed)
         .filter((p) => p.run)
         .map((p) => p.dir),
-    ).toEqual([LOGIN]);
+    ).toEqual([CHECKOUT, LOGIN]);
   });
 
   it("counts only what the branch changed since it left the base, not the base's later commits", () => {

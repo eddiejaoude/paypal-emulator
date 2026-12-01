@@ -38,7 +38,13 @@ describe("GET /api/paypal-emulator/ready", () => {
     const res = await get();
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ready: true, mode: "offline" });
+    // The data directory it serves, so a harness can tell its own server
+    // from another one on the same port.
+    expect(await res.json()).toEqual({
+      ready: true,
+      mode: "offline",
+      dataDir: dir,
+    });
     const { hasAnyPayments } = await import("@/lib/sync-store");
     expect(await hasAnyPayments()).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();

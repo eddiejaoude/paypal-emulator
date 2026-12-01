@@ -31,7 +31,6 @@ import {
   entryFor,
   exitCodeFor,
   findProfile,
-  freePort,
   liveIntentProblem,
   main,
   parseArgs,
@@ -40,8 +39,9 @@ import {
   renderJunit,
   RESULTS_FORMAT,
   seedDataDir,
-  paypalEmulatorEnv,
 } from "../../scripts/workflows-run.mjs";
+// The boot half, shared with the test helper's start() (#1201).
+import { freePort, paypalEmulatorEnv } from "../../packages/test/server.mjs";
 import { tempDataDir } from "../support/temp-data-dir";
 
 /** The data directory this file's children are given (tests/setup.ts). */
@@ -823,6 +823,9 @@ describe("live intent in a .env file", () => {
       join(process.cwd(), "node_modules"),
       join(root, "node_modules"),
     );
+    // The script boots through the test helper's shared module, imported
+    // from packages/ beside scripts/ (#1201).
+    symlinkSync(join(process.cwd(), "packages"), join(root, "packages"));
     if (envLocal !== null) writeFileSync(join(root, ".env.local"), envLocal);
     const flow = join(root, "flow.json");
     writeFileSync(flow, DEFINITION);

@@ -405,6 +405,45 @@ test.describe("Accessibility", () => {
         "/dashboard/webhooks with the payload drawer and a handler's answer open",
       );
     });
+
+    test("the payload drawer's Copy as test is a keyboard stop that announces the copy, with no serious violations (#1201)", async ({
+      page,
+      context,
+    }) => {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.goto(
+        `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+      );
+      const drawer = page.getByRole("dialog", { name: /Webhook event/ });
+      // A deep link renders the drawer on the server; a key pressed before
+      // hydration reaches no handler.
+      await expect(drawer).toHaveAttribute("data-hydrated", "true");
+
+      // Keyboard only: the next Tab stop after Copy JSON, and Enter copies.
+      await drawer.getByRole("button", { name: "Copy JSON" }).focus();
+      await page.keyboard.press("Tab");
+      const copyAsTest = drawer.getByRole("button", {
+        name: "Copy as test: a Vitest test that sends this payload, signed, to your handler",
+      });
+      await expect(copyAsTest).toBeFocused();
+      await expect(copyAsTest).toHaveText("Copy as test");
+      await page.keyboard.press("Enter");
+      // Its name flips to the outcome in the polite live region, as every
+      // copy button's does, and focus stays on it.
+      const copied = drawer.getByRole("button", { name: "Copied" });
+      await expect(copied).toBeFocused();
+      await expect(copied).toHaveAttribute("aria-live", "polite");
+      const clip = await page.evaluate(() => navigator.clipboard.readText());
+      expect(clip).toContain("await paypalEmulator.signWebhook(body);");
+      expect(clip).toContain(`"id": "${SAMPLE_EVENTS.captureCompleted}"`);
+
+      // The same axe-core workaround as the tests above (#669).
+      await fitToViewport(page, drawer);
+      await expectNoSeriousA11yViolations(
+        page,
+        "/dashboard/webhooks with the payload drawer's Copy as test pressed",
+      );
+    });
   });
 
   test("an API Requests row with its response headers open has no serious violations (#1220)", async ({

@@ -460,7 +460,11 @@ test.describe("Control API", () => {
     // offline self-heal, and none of them may bring the samples back.
     await page.goto("/dashboard/payments");
     const ready = await page.request.get("/api/paypal-emulator/ready");
-    expect(await ready.json()).toEqual({ ready: true, mode: "offline" });
+    expect(await ready.json()).toEqual({
+      ready: true,
+      mode: "offline",
+      dataDir: expect.any(String),
+    });
     const sampleOrder = `${MOCK}/v2/checkout/orders/${SAMPLE_ORDERS.chenCaptured}`;
     const headers = await authed(page.request);
     expect((await page.request.get(sampleOrder, { headers })).status()).toBe(

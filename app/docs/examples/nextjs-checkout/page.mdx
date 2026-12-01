@@ -1,6 +1,6 @@
 # Next.js checkout example
 
-`examples/nextjs-checkout` is a customer storefront that buys one product through PayPal Emulator. It creates an Orders v2 order, sends the buyer to PayPal Emulator's local approval page, captures the payment, and verifies the webhook PayPal Emulator forwards back. It is a separate Next.js application on its own port, with its own `package.json`, lockfile, ESLint and TypeScript configuration, and it imports nothing from PayPal Emulator.
+`examples/nextjs-checkout` is a customer storefront that buys one product through PayPal Emulator. It creates an Orders v2 order, sends the buyer to PayPal Emulator's local approval page, captures the payment, and verifies the webhook PayPal Emulator forwards back. It is a separate Next.js application on its own port, with its own `package.json`, lockfile, ESLint and TypeScript configuration, and its application code imports nothing from PayPal Emulator. Only its end-to-end suite does: it starts the real PayPal Emulator through the [test helper](/docs/guides/use-in-your-tests).
 
 That boundary is the point. PayPal Emulator's own suites can be green while the thing a reader actually does, which is to point their app at `http://127.0.0.1:2999/api/paypal` and run a checkout, is broken. This demo does exactly that, from a cold clone, with no PayPal account and no internet.
 
@@ -100,3 +100,5 @@ npm run typecheck
 npm run build
 npm run test
 ```
+
+`npm run test` ends with the end-to-end suite, which runs the storefront against the real PayPal Emulator rather than a stand-in. Its first web server builds PayPal Emulator from the repository root (`npx next build`) and starts it with the test helper's `start()` (`examples/nextjs-checkout/tests/support/paypal-emulator.mjs`): offline, on port 4999, with a fresh temporary data directory, and with webhooks forwarded to the storefront's handler. So run `npm ci` in the repository root once before it. The specs drive the real approval page, and the checkout spec ends by asking that PayPal Emulator, through `connect()` and `waitForWebhook()`, whether the storefront's handler accepted the signed `PAYMENT.CAPTURE.COMPLETED` with a `204`.

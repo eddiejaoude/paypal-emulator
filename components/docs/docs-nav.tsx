@@ -26,6 +26,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
     items: [
       ["/docs/guides/point-your-app", "Point your app at it"],
       ["/docs/guides/test-your-webhook-handler", "Test your webhook handler"],
+      ["/docs/guides/use-in-your-tests", "Use the emulator in your tests"],
       ["/docs/guides/run-in-ci", "Run in CI"],
       ["/docs/guides/troubleshooting", "Troubleshooting"],
       ["/docs/guides/vs-code", "VS Code recipe"],

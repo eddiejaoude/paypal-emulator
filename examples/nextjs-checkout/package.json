@@ -29,6 +29,7 @@
     "server-only": "0.0.1"
   },
   "devDependencies": {
+    "@paypal-emulator/test": "file:../../packages/test",
     "@playwright/test": "1.65.1",
     "@types/node": "^24",
     "@types/react": "^19",

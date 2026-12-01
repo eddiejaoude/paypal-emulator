@@ -1,0 +1,174 @@
+# Use the emulator in your tests
+
+`@paypal-emulator/test` runs PayPal Emulator from your test suite. It starts an isolated emulator on a free port with an empty data directory of its own, resets it between tests, fires webhooks and waits until your handler saw them, approves orders without a browser, and signs and verifies deliveries the way PayPal Emulator does. Every call is plain HTTP to the [control routes](/docs/control-api) on this machine: it imports none of PayPal Emulator's code and runs no command line tool, so it works from Vitest, Jest or Playwright.
+
+## Install it
+
+The package lives in `packages/test` of your PayPal Emulator checkout and is not published to npm. Build the checkout once, then install the package into your project from there:
+
+```bash
+cd ~/paypal-emulator          # your PayPal Emulator checkout
+npm ci
+npm run build
+cd ~/my-app
+npm install --save-dev ~/paypal-emulator/packages/test
+```
+
+npm links the package rather than copying it, so `start()` finds the checkout it came from and serves that checkout's build. Run `npm run build` there again after you update it. Node 24 or later.
+
+## What it does
+
+| Call                                                                | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start({ port?, dataDir?, forwardUrl?, timeoutMs?, root? })`        | Starts PayPal Emulator offline on `127.0.0.1`, waits until it is ready, and answers a handle. `forwardUrl` is your webhook handler. A fresh temporary data directory per call unless you pass one, so parallel test workers never share a store. `root` is the PayPal Emulator checkout to run: leave it out and `start()` finds the checkout the package was installed from, looking from the directory the tests run in, so pass it when that directory does not install the package. |
+| `handle.stop()`                                                     | Stops the server and removes the data directory `start()` created. Nothing is left listening. If the process exits, or gets `SIGINT` or `SIGTERM`, before you call it, `start()` stops the server and removes the directory itself.                                                                                                                                                                                                                                                     |
+| `handle.reset({ seed? })`                                           | Empties the store and reloads the sample dataset, or leaves it empty with `seed: "none"`.                                                                                                                                                                                                                                                                                                                                                                                               |
+| `handle.trigger(eventType, resource?)`                              | Fires a signed event at `forwardUrl`, as the Test Lab's **Fire event** does. `resource` is `{ id, type: "order" }` or `{ id, type: "subscription" }`. Answers what your handler said.                                                                                                                                                                                                                                                                                                   |
+| `handle.waitForWebhook({ type?, resourceId?, since?, timeoutMs? })` | Resolves with the newest matching delivery, its forward attempts included, and rejects when none arrives within `timeoutMs` (5000 by default).                                                                                                                                                                                                                                                                                                                                          |
+| `handle.approveOrder(orderId)`                                      | Approves an order as its buyer would, so a capture after it succeeds.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `handle.signWebhook(body)`                                          | The headers PayPal Emulator puts on a delivery of `body`, signed with its key.                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `handle.verifyWebhook(headers, body)`                               | `true` when a delivery was signed by this PayPal Emulator for exactly these bytes, checked as PayPal's self-verification method describes.                                                                                                                                                                                                                                                                                                                                              |
+| `connect(baseUrl)`                                                  | The same handle, without `stop()`, for a PayPal Emulator that is already running.                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+The handle from `start()` also carries `baseUrl`, `apiBase` (set your app's `PAYPAL_API_BASE` to it), `webhookId` (your app's `PAYPAL_WEBHOOK_ID`), `port` and `dataDir`. The emulator answers for the documented `paypal-emulator-mock` client id and secret.
+
+A call PayPal Emulator refuses rejects with a `PayPalEmulatorError` carrying its own sentence, plus `status` and `code` (the refusal's `name`, such as `RESOURCE_NOT_FOUND`). If the server does not become ready in time, `start()` rejects naming the port and the last lines it printed. It never answers a handle to a server it did not start: a `port` something already listens on is refused before anything starts, and a server whose readiness answer names another data directory than the one `start()` gave its own is refused too.
+
+## With Vitest
+
+```ts
+import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { start, type Emulator } from "@paypal-emulator/test";
+import { POST } from "@/app/api/webhooks/paypal/route";
+
+let paypalEmulator: Emulator;
+
+beforeAll(async () => {
+  paypalEmulator = await start();
+  process.env.PAYPAL_API_BASE = paypalEmulator.apiBase;
+  process.env.PAYPAL_WEBHOOK_ID = paypalEmulator.webhookId;
+}, 60_000);
+afterAll(() => paypalEmulator.stop());
+beforeEach(() => paypalEmulator.reset());
+
+test("the handler accepts a signed capture", async () => {
+  const body = JSON.stringify({
+    id: "WH-TEST-1",
+    event_type: "PAYMENT.CAPTURE.COMPLETED",
+    resource: { id: "CAP-1", amount: { currency_code: "USD", value: "48.00" } },
+  });
+  const headers = await paypalEmulator.signWebhook(body);
+  const response = await POST(
+    new Request("http://localhost/api/webhooks/paypal", {
+      method: "POST",
+      headers,
+      body,
+    }),
+  );
+  expect(response.status).toBeLessThan(300);
+});
+```
+
+`start()` can take several seconds while `next start` boots, longer than Vitest's 10 second hook default on a slow machine, hence the timeout on `beforeAll`. Pass the exact string you send to `signWebhook`: the signature covers those bytes.
+
+**Copy as test** on a delivery in the dashboard's webhook payload drawer copies a test like this one, with that delivery's payload and your handler's address filled in.
+
+## With Jest
+
+The package is an ES module only, so Jest has to run in its ESM mode: a default CommonJS Jest setup cannot load it. Three settings do it, checked with Jest 30 on Node 24. In `package.json`:
+
+```json
+{
+  "type": "module",
+  "scripts": {
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
+  },
+  "jest": { "transform": {} }
+}
+```
+
+`"type": "module"` makes your `.js` test files modules (name them `.mjs` instead if the rest of the project is CommonJS), `--experimental-vm-modules` turns on Jest's ESM support, and an empty `transform` stops Babel from rewriting your imports. Then import Jest's functions rather than relying on its globals:
+
+```js
+import { afterAll, beforeAll, beforeEach, expect, test } from "@jest/globals";
+import { start } from "@paypal-emulator/test";
+
+let paypalEmulator;
+
+beforeAll(async () => {
+  paypalEmulator = await start();
+}, 60_000);
+afterAll(() => paypalEmulator.stop());
+beforeEach(() => paypalEmulator.reset());
+
+test("signs a delivery that verifies", async () => {
+  const body = JSON.stringify({
+    id: "WH-TEST-1",
+    event_type: "PAYMENT.CAPTURE.COMPLETED",
+  });
+  const headers = await paypalEmulator.signWebhook(body);
+  expect(await paypalEmulator.verifyWebhook(headers, body)).toBe(true);
+});
+```
+
+Node prints an `ExperimentalWarning` for VM modules on every run. If your Jest suite cannot run as ESM, call the [control routes](/docs/control-api#in-a-test-suite) with `fetch` instead: they need no package.
+
+## With Playwright
+
+Playwright starts its web servers before anything else, so start PayPal Emulator as one of them, ahead of your app, from a small script:
+
+```js
+// tests/paypal-emulator.mjs
+import { start } from "@paypal-emulator/test";
+
+await start({
+  port: 4999,
+  forwardUrl: "http://127.0.0.1:3000/api/webhooks/paypal",
+});
+```
+
+When Playwright stops its web servers with `SIGTERM`, `start()` stops PayPal Emulator and removes its data directory before the script ends.
+
+```ts
+// playwright.config.ts
+webServer: [
+  {
+    command: "node tests/paypal-emulator.mjs",
+    url: "http://127.0.0.1:4999/api/paypal-emulator/ready",
+    gracefulShutdown: { signal: "SIGTERM", timeout: 15_000 },
+  },
+  {
+    command: "npm run start",
+    url: "http://127.0.0.1:3000",
+    env: { PAYPAL_API_BASE: "http://127.0.0.1:4999/api/paypal" },
+  },
+],
+```
+
+Then reach the same server from a spec with `connect()`:
+
+```ts
+import { connect } from "@paypal-emulator/test";
+import { expect, test } from "@playwright/test";
+
+const paypalEmulator = connect("http://127.0.0.1:4999");
+
+test("a capture reaches the webhook handler", async ({ page }) => {
+  const since = new Date();
+  // ...drive your checkout to a capture, reading the order id as it goes.
+  const delivery = await paypalEmulator.waitForWebhook({
+    type: "PAYMENT.CAPTURE.COMPLETED",
+    resourceId: orderId,
+    since,
+  });
+  expect(delivery.attempts.at(-1)?.status).toBe(200);
+});
+```
+
+Take `since` before the action that fires the event, so a delivery from an earlier test cannot answer this one. The [Next.js checkout example](/docs/examples/nextjs-checkout) runs its end-to-end suite this way.
+
+## Signing and verifying
+
+`signWebhook` asks PayPal Emulator's `POST /api/paypal-emulator/webhooks/sign` for the headers, so your handler verifies the delivery exactly as it verifies one PayPal Emulator forwards: with `verify-webhook-signature` against its `PAYPAL_API_BASE`, or against the certificate `paypal-cert-url` names. The signature is made as `WH-MOCK-EP-EMULATOR` unless you pass `{ webhookId }`.
+
+`verifyWebhook` checks a delivery the way [PayPal's self-verification method](https://developer.paypal.com/api/rest/webhooks/rest/) does: it fetches the certificate the `paypal-cert-url` header names, only when that is this PayPal Emulator's own, and checks the signature over `transmission_id|transmission_time|webhook_id|crc32(body)`. It answers `false`, never an error, for a delivery that was not signed that way, with any byte changed, or with a signature header missing.

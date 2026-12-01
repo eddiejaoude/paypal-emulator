@@ -95,7 +95,9 @@ wizard. A test suite resets the store, waits until it is ready and reads
 webhook deliveries over HTTP routes under `/api/paypal-emulator/`, and
 `PAYPAL_EMULATOR_MCP=1` turns on the MCP endpoint for a coding agent. Start
 with [run in CI](http://localhost:2999/docs/guides/run-in-ci), one shell script
-for any runner.
+for any runner. From a JavaScript test suite, the `@paypal-emulator/test`
+package starts an isolated PayPal Emulator and drives it:
+[use the emulator in your tests](http://localhost:2999/docs/guides/use-in-your-tests).
 
 ## Documentation
 
@@ -110,6 +112,7 @@ has four groups:
   [every feature](http://localhost:2999/docs/features).
 - **Guides**: point your app at it,
   [test your webhook handler](http://localhost:2999/docs/guides/test-your-webhook-handler),
+  [use the emulator in your tests](http://localhost:2999/docs/guides/use-in-your-tests),
   run in CI, a
   [VS Code recipe](http://localhost:2999/docs/guides/vs-code) that starts both
   dev servers, [troubleshooting](http://localhost:2999/docs/guides/troubleshooting),

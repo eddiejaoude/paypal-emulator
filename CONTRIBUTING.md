@@ -142,12 +142,12 @@ when `origin/main...HEAD`, everything your branch changes since it left `main`,
 touches one of that example's triggers, because the suites build and start
 real servers and take minutes:
 
-| Example                         | Its e2e suite runs when the branch changes                                                                                                                                                                                                                                                                                                  |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `examples/nextjs-checkout`      | `examples/nextjs-checkout/` (its suite drives a stub, not the emulator)                                                                                                                                                                                                                                                                     |
-| `examples/nextjs-login`         | `examples/nextjs-login/`, `lib/emulator/`, `app/connect/`, `app/actions/login.ts`, `components/login/`, `lib/redact.ts`, `app/api/paypal/`, `proxy.ts`, and the checks those call to turn a sign-in away: `app/actions/result.ts`, `lib/request-origin.ts`, `lib/env.ts` (its suite signs in against the emulator built from your checkout) |
-| `examples/nextjs-subscriptions` | `examples/nextjs-subscriptions/` (its suite drives a stub, not the emulator)                                                                                                                                                                                                                                                                |
-| every example                   | `scripts/example-gate.mjs`, the file that decides                                                                                                                                                                                                                                                                                           |
+| Example                         | Its e2e suite runs when the branch changes                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `examples/nextjs-checkout`      | `examples/nextjs-checkout/`, `packages/test/`, `lib/emulator/`, `app/approve/`, `components/approval/`, `app/actions/approval.ts`, `app/api/paypal/`, `app/api/mock/`, `app/api/paypal-emulator/`, `lib/forward.ts`, `proxy.ts`, and the checks those call to turn a checkout away: `app/actions/result.ts`, `lib/request-origin.ts`, `lib/env.ts` (its suite checks out against the emulator built from your checkout, started through the test helper) |
+| `examples/nextjs-login`         | `examples/nextjs-login/`, `lib/emulator/`, `app/connect/`, `app/actions/login.ts`, `components/login/`, `lib/redact.ts`, `app/api/paypal/`, `proxy.ts`, and the checks those call to turn a sign-in away: `app/actions/result.ts`, `lib/request-origin.ts`, `lib/env.ts` (its suite signs in against the emulator built from your checkout)                                                                                                              |
+| `examples/nextjs-subscriptions` | `examples/nextjs-subscriptions/` (its suite drives a stub, not the emulator)                                                                                                                                                                                                                                                                                                                                                                             |
+| every example                   | `scripts/example-gate.mjs`, the file that decides                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 The list is the files whose job is the flow and the checks they call to
 refuse it, not everything they import. A change further down the import
@@ -511,7 +511,7 @@ paypal-emulator/
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── connect/                 # Log in with PayPal consent page: offline's stand-in for paypal.com/connect
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 35 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 36 pages
 │   ├── paypal-emulator-throw/            # Throws on render, to prove the boundary; see PAYPAL_EMULATOR_E2E
 │   ├── paypal-emulator-csp-probe/        # Renders a stored payload unescaped, to prove the CSP refuses it; see PAYPAL_EMULATOR_E2E
 │   └── dashboard/
@@ -602,6 +602,8 @@ paypal-emulator/
 │   ├── route-bundle.mjs         # npm run bundle:routes: First Load JS per route, read from an existing .next/
 │   ├── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
 │   └── workflows-run.mjs        # npm run workflows:run: saved workflows, headless, for local CI
+├── packages/
+│   └── test/                    # @paypal-emulator/test: start PayPal Emulator from a test suite (shares its boot with workflows:run)
 ├── tests/
 │   ├── unit/                    # Vitest project `unit` — logic, stores, policies, scripts
 │   ├── component/               # Vitest project `component` — one component or hook

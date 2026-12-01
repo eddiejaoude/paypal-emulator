@@ -94,4 +94,6 @@ npm run build
 npm run test
 ```
 
+The end-to-end suite in `npm run test` runs against the real PayPal Emulator: it builds the repository root and starts it through the test helper (`@paypal-emulator/test`, installed from `../../packages/test`) on port 4999, so run `npm ci` in the repository root once first.
+
 `npm run dev` and `npm run start` both bind to `127.0.0.1:2998`.

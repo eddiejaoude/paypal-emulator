@@ -34,6 +34,7 @@ import { useHydrated } from "@/lib/use-hydrated";
 import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { SectionLabel } from "@/components/ui/section-label";
 import { webhookEventHref } from "@/lib/webhook-event-href";
+import { webhookTestSnippet } from "@/lib/webhook-test-snippet";
 
 export type ResendState = "idle" | "pending" | "success" | "error";
 
@@ -122,6 +123,20 @@ export function EventDrawer({
   );
   const payloadTypes = useMemo(
     () => (event ? eventPayloadTypes(event.type, event.payload) : ""),
+    [event],
+  );
+  // A Vitest test that signs this payload through the test helper and sends
+  // it to the handler the newest attempt went to (#1201).
+  const testSnippet = useMemo(
+    () =>
+      event
+        ? webhookTestSnippet({
+            eventType: event.type,
+            payload: event.payload,
+            paypalEmulatorOrigin: pageOrigin(),
+            handlerUrl: event.attempts.at(-1)?.url ?? null,
+          })
+        : "",
     [event],
   );
 
@@ -507,7 +522,9 @@ export function EventDrawer({
           <section>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <SectionLabel as="h3">Payload</SectionLabel>
-              <div className="flex items-center gap-1.5">
+              {/* Wraps below the label on a narrow drawer rather than
+                  running past its edge. */}
+              <div className="flex flex-wrap items-center gap-1.5">
                 <CopyButton
                   text={payloadTypes}
                   label="Copy TS type"
@@ -536,6 +553,11 @@ export function EventDrawer({
                   Download fixture
                 </Button>
                 <CopyButton text={payloadJson} label="Copy JSON" />
+                <CopyButton
+                  text={testSnippet}
+                  label="Copy as test"
+                  ariaLabel="Copy as test: a Vitest test that sends this payload, signed, to your handler"
+                />
               </div>
             </div>
             {/* The payload is wider than the drawer, so this block scrolls —
