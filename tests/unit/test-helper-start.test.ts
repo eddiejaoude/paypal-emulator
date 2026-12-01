@@ -267,7 +267,7 @@ describe("start() and stop()", () => {
     );
   });
 
-  it("stops the server when the test process exits without calling stop()", () => {
+  it("stops the server when the test process exits without calling stop()", async () => {
     const root = fakeCheckout("serves");
     // A separate Node process, because the exit under test is a whole
     // process's. It starts PayPal Emulator and exits at once.
@@ -285,7 +285,10 @@ describe("start() and stop()", () => {
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
     const { pid, dataDir } = bootOf(root);
-    expect(isRunning(pid)).toBe(false);
+    // The exit hook sends SIGKILL and the process ends at once, without
+    // waiting: the server is gone, but the system reaps it a moment later,
+    // and until then a signal 0 still finds its pid.
+    await expect.poll(() => isRunning(pid)).toBe(false);
     expect(existsSync(dataDir)).toBe(false);
   });
 
