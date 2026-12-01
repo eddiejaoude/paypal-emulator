@@ -44,9 +44,13 @@ const LOG_LINES_KEPT = 200;
  * read (lib/env-flags.ts `assertNoLiveIntent`).
  *
  * That paragraph is `npm run workflows:run`'s case. The test helper's
- * `start()` loads no `.env` file, so its child loads the checkout's own, and
- * every variable set here still wins: `next start` never overwrites one
- * already in the environment.
+ * `start()` loads no `.env` file itself, and which files its child reads
+ * depends on the process that called it. When that process never ran
+ * @next/env, the child loads the checkout's own `.env` files. When it did
+ * (a Next.js app's Vitest setup or Playwright config often does), the
+ * marker reaches the child through the same spread, and the child loads
+ * none: it sees the caller's environment only. Either way every variable set
+ * here wins: `next start` never overwrites one already in the environment.
  *
  * @param {Record<string, string | undefined>} base
  * @param {{ port: number; dataDir: string; sandbox: boolean }} input

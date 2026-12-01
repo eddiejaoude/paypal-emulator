@@ -70,9 +70,10 @@ const answers = {
     cwd: process.cwd(),
     host: arg("-H"),
     env: Object.fromEntries(
-      ["NODE_ENV", "PAYPAL_ENVIRONMENT", "PAYPAL_EMULATOR_OFFLINE",
-       "PAYPAL_EMULATOR_DATA_DIR", "PAYPAL_EMULATOR_MOCK_URL",
-       "PAYPAL_EMULATOR_FORWARD_URL", "PAYPAL_EMULATOR_CATALOG_FILE"]
+      ["NODE_ENV", "PAYPAL_EMULATOR_E2E", "PAYPAL_ENVIRONMENT",
+       "PAYPAL_EMULATOR_OFFLINE", "PAYPAL_EMULATOR_DATA_DIR",
+       "PAYPAL_EMULATOR_MOCK_URL", "PAYPAL_EMULATOR_FORWARD_URL",
+       "PAYPAL_EMULATOR_CATALOG_FILE"]
         .map((name) => [name, process.env[name] ?? null]),
     ),
   },
@@ -222,6 +223,7 @@ describe("start() and stop()", () => {
     expect(host).toBe("127.0.0.1");
     expect(env).toEqual({
       NODE_ENV: "production",
+      PAYPAL_EMULATOR_E2E: "",
       PAYPAL_ENVIRONMENT: "",
       PAYPAL_EMULATOR_OFFLINE: "1",
       PAYPAL_EMULATOR_DATA_DIR: emulator.dataDir,
@@ -231,13 +233,15 @@ describe("start() and stop()", () => {
     });
   });
 
-  it("with no forwardUrl, blanks the forward target and the NODE_ENV=test the test runner had", async () => {
+  it("with no forwardUrl, blanks the forward target and the test-only route switches the test runner had", async () => {
     vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "http://localhost:3000/hooks");
     vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("PAYPAL_EMULATOR_E2E", "1");
     const emulator = await startTracked({ root: fakeCheckout("serves") });
     const { env } = await startedWith(emulator);
     expect(env.PAYPAL_EMULATOR_FORWARD_URL).toBe("");
     expect(env.NODE_ENV).toBe("production");
+    expect(env.PAYPAL_EMULATOR_E2E).toBe("");
   });
 
   it("serves on the port it is given, and keeps a data directory it was given", async () => {

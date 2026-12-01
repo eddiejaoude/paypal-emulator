@@ -175,10 +175,12 @@ export async function start(options = {}) {
     port,
     env: {
       ...paypalEmulatorEnv(process.env, { port, dataDir, sandbox: false }),
-      // `next start` serves a production build. A test runner's
-      // NODE_ENV=test would reach it otherwise, and PayPal Emulator answers
-      // its test-only routes outside production (lib/e2e-only.ts).
+      // `next start` serves a production build. PayPal Emulator answers its
+      // test-only routes outside production, or with PAYPAL_EMULATOR_E2E=1
+      // (lib/e2e-only.ts), and a test runner's NODE_ENV=test or its own E2E
+      // flag would reach the child otherwise.
       NODE_ENV: "production",
+      PAYPAL_EMULATOR_E2E: "",
       // Blank unless asked for, so a forward target in the checkout's own
       // .env.local never receives a test's deliveries.
       PAYPAL_EMULATOR_FORWARD_URL: options.forwardUrl ?? "",
