@@ -88,6 +88,22 @@ async function fill(
 beforeEach(() => actions.saveCredentialProfile.mockClear());
 
 describe("CredentialProfileForm", () => {
+  it("happy path, no props: the roomy form focuses Name on mount", () => {
+    render(<CredentialProfileForm />);
+    expect(document.activeElement).toBe(nameField());
+  });
+
+  it.each([
+    [
+      "autoFocus={false}",
+      <CredentialProfileForm key="off" autoFocus={false} />,
+    ],
+    ["dense", <CredentialProfileForm key="dense" dense />],
+  ])("boundary, %s: Name is not focused on mount", (_, form) => {
+    render(form);
+    expect(document.activeElement).not.toBe(nameField());
+  });
+
   it("happy path: a valid name, client ID and secret submit once, trimmed", async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();

@@ -13,6 +13,13 @@ import { settingsUrl } from "./support/settings";
 import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form";
 import { BETA_SENTENCE } from "./support/project-status-copy";
 
+declare global {
+  interface Window {
+    /** Every element focus entered on the wizard's step-3 arrival (#909). */
+    __focusins?: string[];
+  }
+}
+
 /**
  * Onboarding (#274) — the first-run gate and the four-step wizard behind it.
  *
@@ -760,11 +767,29 @@ test.describe("Setup wizard accessibility", () => {
     await expect(offline).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(cont).toBeFocused();
+    // Every element focus visits from here, so a Name field focused and
+    // then left inside the same commit still shows up (#909).
+    await page.evaluate(() => {
+      const log: string[] = [];
+      window.__focusins = log;
+      document.addEventListener("focusin", (event) => {
+        if (!(event.target instanceof HTMLElement)) return;
+        const el = event.target;
+        log.push(
+          `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 30) || el.id}"`,
+        );
+      });
+    });
     await page.keyboard.press("Enter");
     await expect(
       page.getByRole("heading", { name: "Add your sandbox", level: 1 }),
     ).toBeFocused();
     await expectStep(page, 3);
+    // Boundary: arrival focuses the heading and nothing else, not even a
+    // field focused and left within the same commit.
+    expect(await page.evaluate(() => window.__focusins)).toEqual([
+      'h1 "Add your sandbox"',
+    ]);
     await expectNoSeriousA11yViolations(page, "/setup step 3 (add sandbox)");
 
     // The heading comes first, then the form in reading order.
