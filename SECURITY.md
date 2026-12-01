@@ -164,9 +164,14 @@ machine, by mode" below. Understanding both helps you judge what matters:
   call (`assertLocalRequest`). The dashboard's data routes under
   `/api/paypal-emulator`, the control routes beside them
   (`POST /api/paypal-emulator/reset`, `GET /api/paypal-emulator/ready`,
-  `GET /api/paypal-emulator/wiring`, `GET /api/paypal-emulator/webhooks`
-  and `POST /api/paypal-emulator/webhooks/fire`; the two `POST` routes
-  also refuse a non-loopback `Origin`), the forward-target probe, the
+  `GET /api/paypal-emulator/wiring`, `GET /api/paypal-emulator/webhooks`,
+  `POST /api/paypal-emulator/webhooks/fire` and
+  `POST /api/paypal-emulator/webhooks/sign`; the three `POST` routes also
+  refuse a non-loopback `Origin`. The sign route hands out a webhook
+  signature made with this install's own key, never a PayPal key, for any
+  body and any webhook id, to whatever passes the Host and Origin checks.
+  A handler that trusts this install's certificate accepts it as a
+  delivery PayPal Emulator sent), the forward-target probe, the
   catalog endpoint, the
   emulator (`/api/mock`), the recording proxy (`/api/paypal`), the v6 SDK
   shim, MCP (while it is enabled, from the toolbar or by
