@@ -67,7 +67,7 @@
     "tailwind-merge": "^3.7.1"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.14.0",
+    "@axe-core/playwright": "^4.14.1",
     "@next/env": "^16.4.6",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4",
@@ -83,8 +83,8 @@
     "eslint-config-next": "^16.4.6",
     "jsdom": "^31.0.1",
     "jsqr": "^1.4.0",
-    "lint-staged": "^17.6.2",
-    "monocart-coverage-reports": "3.2.1",
+    "lint-staged": "^17.6.3",
+    "monocart-coverage-reports": "3.3.1",
     "prettier": "3.10.1",
     "tailwindcss": "^4",
     "typescript": "^5",
