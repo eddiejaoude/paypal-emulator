@@ -92,6 +92,9 @@ const BEHAVIOR = {
   // What start() meets when another PayPal Emulator answers on the port it
   // spawned on: ready, but for a data directory that is not this call's.
   answersForAnother: serving(JSON.stringify("/somewhere/else")),
+  // What start() meets when the checkout's build predates the readiness
+  // answer's data directory, or a server that never names one holds the port.
+  answersWithoutDataDir: serving("undefined"),
   // Booting, saying so, and never listening: the interval only keeps the
   // fake process alive.
   hangs: `
@@ -506,6 +509,25 @@ describe("start() when PayPal Emulator does not become ready", () => {
       `PayPal Emulator on port ${port} did not become ready: Another server answers on port ${port}: ` +
         `its readiness answer names the data directory /somewhere/else, not ${dataDir}, so it is not the server just started. ` +
         "It wrote no output.",
+    );
+    expect(isRunning(pid)).toBe(false);
+    expect(existsSync(dataDir)).toBe(false);
+  });
+
+  it("when the ready answer names no data directory, names both causes and the rebuild, and leaves nothing behind", async () => {
+    const root = fakeCheckout("answersWithoutDataDir");
+    const error = await start({ root }).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(error).toBeInstanceOf(Error);
+    const { pid, dataDir } = bootOf(root);
+    const message = error instanceof Error ? error.message : "";
+    const port = /on port (\d+)/.exec(message)?.[1];
+    expect(message).toBe(
+      `PayPal Emulator on port ${port} did not become ready: The server on port ${port} answered ready but names no data directory, ` +
+        "so it is not known to be the one just started: either another server holds the port, or the build in the checkout predates this check. " +
+        "Run npm run build in the checkout, then try again. It wrote no output.",
     );
     expect(isRunning(pid)).toBe(false);
     expect(existsSync(dataDir)).toBe(false);

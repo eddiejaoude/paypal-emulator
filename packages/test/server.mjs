@@ -219,9 +219,11 @@ export function spawnPayPalEmulator({ root, port, env }) {
  * Wait until the run's PayPal Emulator is ready, or say why it never will.
  * Ready is `GET /api/paypal-emulator/ready` answering 200 (the database is
  * open and the offline samples are loaded, #1258) for `dataDir`. A 200 that
- * names another data directory, or none, comes from a server that already
- * held the port: the one just spawned is about to fail with EADDRINUSE, and
- * every call made now would reach the other one.
+ * names another data directory comes from a server that already held the
+ * port: the one just spawned is about to fail with EADDRINUSE, and every
+ * call made now would reach the other one. A 200 that names none is either
+ * that, or the spawned server itself running a build older than the
+ * readiness answer's `dataDir`, so the reason names both.
  *
  * @param {number} port
  * @param {string} dataDir
@@ -249,11 +251,12 @@ async function waitForPayPalEmulator(port, dataDir, exited, timeoutMs) {
           answer = null;
         }
         if (answer?.dataDir === dataDir) return null;
-        const named =
-          typeof answer?.dataDir === "string"
-            ? `names the data directory ${answer.dataDir}`
-            : "names no data directory";
-        return `Another server answers on port ${port}: its readiness answer ${named}, not ${dataDir}, so it is not the server just started.`;
+        if (typeof answer?.dataDir !== "string") {
+          // The package is linked, so always the current source, while the
+          // checkout's `.next` is whatever was last built.
+          return `The server on port ${port} answered ready but names no data directory, so it is not known to be the one just started: either another server holds the port, or the build in the checkout predates this check. Run npm run build in the checkout, then try again.`;
+        }
+        return `Another server answers on port ${port}: its readiness answer names the data directory ${answer.dataDir}, not ${dataDir}, so it is not the server just started.`;
       }
       last = `HTTP ${res.status}`;
     } catch (err) {
