@@ -224,11 +224,13 @@ export function useServerAction(
  * A control that is only disabled is different: Chrome moves focus off it
  * to the body, but Firefox and Safari kept focus on the disabled control
  * until Firefox 151 and WebKit 26.5 (whatwg/html#8392). So a caller whose
- * pressed control stays mounted at settle passes it as `own`
- * (settings-cassette.tsx, settings-credentials.tsx, first-session-dismiss.tsx,
- * leave-snapshot-button.tsx, sync-indicator.tsx and sandbox-comparison.tsx
- * do): focus already there is not taken from anyone either. Without it,
- * those browsers would silently withhold the restoration.
+ * pressed control stays mounted at settle passes it as `own`: focus
+ * already there is not taken from anyone either. Where the settle then
+ * moves focus to a different element, `own` is what lets it happen in
+ * those browsers; without it they would silently withhold that move.
+ * Where the settle restores focus to the pressed control itself, focus is
+ * already on it, so `own` only keeps the restore call harmless: leaving it
+ * out changes nothing a user can observe.
  *
  * Call it at the moment of focusing, not when the action was sent: the
  * pending window is exactly when focus may move.
