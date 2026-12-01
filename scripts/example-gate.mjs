@@ -120,8 +120,13 @@ export const EXAMPLES = [
     // app/actions/approval.ts), the recording proxy the storefront calls
     // (app/api/paypal/), the emulator route (app/api/mock/), the control
     // routes the helper calls (app/api/paypal-emulator/), the delivery
-    // forward (lib/forward.ts), and proxy.ts in front of all of them. The
-    // same boundary rule as nextjs-login's below.
+    // forward (lib/forward.ts), and proxy.ts in front of all of them. Then
+    // the gatekeepers those files call to turn a request away: the approval
+    // Action's assertLocalRequest and requireOffline (app/actions/result.ts),
+    // the Host and Origin gates every route above checks
+    // (lib/request-origin.ts), and isOffline (lib/env.ts, read by the
+    // approval page and the emulator route). The same boundary rule as
+    // nextjs-login's below.
     e2eTriggers: [
       "examples/nextjs-checkout/",
       "packages/test/",
@@ -134,6 +139,9 @@ export const EXAMPLES = [
       "app/api/paypal-emulator/",
       "lib/forward.ts",
       "proxy.ts",
+      "app/actions/result.ts",
+      "lib/request-origin.ts",
+      "lib/env.ts",
     ],
   },
   {

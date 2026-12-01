@@ -54,9 +54,6 @@ describe("example-gate e2e triggers: which paths select which example", () => {
     ["the consent Server Action", "app/actions/login.ts"],
     ["the consent form", "components/login/consent-form.tsx"],
     ["the log redaction", "lib/redact.ts"],
-    ["the consent Action's local and offline gate", "app/actions/result.ts"],
-    ["the tunnel check /connect refuses on", "lib/request-origin.ts"],
-    ["the offline check /connect reads", "lib/env.ts"],
     ["the example's own source", "examples/nextjs-login/src/lib/auth.ts"],
     ["the example's lockfile", "examples/nextjs-login/package-lock.json"],
   ])("%s (%s) runs nextjs-login's suite and not the checkout's", (_n, path) => {
@@ -69,6 +66,12 @@ describe("example-gate e2e triggers: which paths select which example", () => {
     ["the identity handler", "lib/emulator/handlers/identity.ts"],
     ["the route the token call reaches", "app/api/paypal/[...path]/route.ts"],
     ["the proxy in front of every request", "proxy.ts"],
+    [
+      "the local and offline gate both flows' Actions call",
+      "app/actions/result.ts",
+    ],
+    ["the Host gate every route they call checks", "lib/request-origin.ts"],
+    ["the offline check both flows read", "lib/env.ts"],
   ])("%s (%s) runs both suites that run the real emulator", (_n, path) => {
     expect(selected([path])).toEqual([CHECKOUT, LOGIN]);
   });
@@ -163,7 +166,7 @@ describe("example-gate e2e reasons: a skipped suite says why", () => {
     });
 
     expect(checkout?.reason).toBe(
-      `SKIPPED: none of the 2 files ${BASE}...HEAD changes is under its triggers (examples/nextjs-checkout/, packages/test/, lib/emulator/, app/approve/, components/approval/, app/actions/approval.ts, app/api/paypal/, app/api/mock/, app/api/paypal-emulator/, lib/forward.ts, proxy.ts, scripts/example-gate.mjs).`,
+      `SKIPPED: none of the 2 files ${BASE}...HEAD changes is under its triggers (examples/nextjs-checkout/, packages/test/, lib/emulator/, app/approve/, components/approval/, app/actions/approval.ts, app/api/paypal/, app/api/mock/, app/api/paypal-emulator/, lib/forward.ts, proxy.ts, app/actions/result.ts, lib/request-origin.ts, lib/env.ts, scripts/example-gate.mjs).`,
     );
     for (const trigger of [
       "examples/nextjs-login/",
