@@ -67,6 +67,12 @@ export interface CredentialProfileFormProps {
   footer?: React.ReactNode;
   /** Compact styling for the header sheet; the wizard uses the roomy default. */
   dense?: boolean;
+  /**
+   * Focus the Name field on mount. Defaults to on for the roomy layout and
+   * off for `dense`. The wizard turns it off because it moves focus to the
+   * step heading itself, so Name is never focused on the way (#909).
+   */
+  autoFocus?: boolean;
 }
 
 /** The fields a save cannot go ahead without, in the order they are drawn. */
@@ -159,6 +165,7 @@ export function CredentialProfileForm({
   secondaryAction,
   footer,
   dense = false,
+  autoFocus,
 }: CredentialProfileFormProps) {
   const [label, setLabel] = useState("");
   const [clientId, setClientId] = useState("");
@@ -389,7 +396,7 @@ export function CredentialProfileForm({
           onChange={edit("label", setLabel)}
           placeholder="Marketplace sandbox"
           maxLength={MAX_PROFILE_LABEL}
-          autoFocus={!dense}
+          autoFocus={autoFocus ?? !dense}
         />
         {hintFor(
           "label",

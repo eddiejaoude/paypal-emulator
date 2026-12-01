@@ -403,26 +403,6 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
   },
   {
     scenario: ORDERS,
-    step: "patch the tracker's carrier, a path outside the three",
-    operation: "PATCH /v2/checkout/orders/{id}/trackers/{tracker}",
-    entries: [
-      {
-        field: "keyPaths",
-        sandbox: "only sandbox: details[].value",
-        emulator: "only emulator: (nothing extra)",
-        note:
-          "Both surfaces answer 422 UNPROCESSABLE_ENTITY `path` " +
-          "NOT_PATCHABLE, and sandbox's detail echoes the refused path as " +
-          '`value: "/carrier"` (credentialed run on 2026-10-02, #623). Not ' +
-          "deliberate: #612 echoes the refused input on the order, plan " +
-          "and product patch refusals, and the tracker's `pathRefusal` in " +
-          "lib/emulator/handlers/tracking.ts does not pass one yet. What " +
-          "would close it: #819.",
-      },
-    ],
-  },
-  {
-    scenario: ORDERS,
     step: "create an AUTHORIZE order paid with a card",
     operation: "POST /v2/checkout/orders",
     entries: CARD_AUTHORIZE_CREATE_DRIFT,

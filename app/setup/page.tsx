@@ -120,11 +120,9 @@ export default function SetupPage() {
   // flag on the first run.
   //
   // A layout effect, so it runs in the same commit as the new step's mount,
-  // before paint, and AFTER the add-sandbox form's autoFocus on its Name
-  // field: React applies autoFocus while committing that child, ahead of
-  // this parent's layout effects. The heading wins, and the developer's next
-  // Tab still reaches Name first. Turning that autofocus off in the wizard,
-  // so Name is never focused on the way, is #909.
+  // before paint. The add-sandbox step mounts its form with autoFocus off,
+  // so nothing else takes focus in that commit and Name never receives it
+  // on the way (#909); the developer's next Tab still reaches Name first.
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusedStep = useRef(step);
   useLayoutEffect(() => {

@@ -1282,11 +1282,11 @@ const orderSteps: ScenarioStep[] = [
         field: "path",
         issue: "NOT_PATCHABLE",
       });
+      // Sandbox echoes the refused path as the detail's `value` (#819).
+      const details = object(exchange).details as Array<{ value?: unknown }>;
+      expect(details[0]?.value).toBe("/carrier");
       expectDebugId(exchange);
     },
-    knownDrift: knownDriftFor(
-      "patch the tracker's carrier, a path outside the three",
-    ),
   },
   {
     name: "patch the tracker's status to SHIPPED",
