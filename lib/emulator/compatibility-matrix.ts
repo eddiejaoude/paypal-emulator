@@ -972,11 +972,12 @@ const TRACKER_PATCH_RUN_624: SandboxComparison = {
     "changed only this note) repeats the first two " +
     "as steps: both answer as above on both surfaces, and sandbox's " +
     'NOT_PATCHABLE detail also echoes `value: "/carrier"`, as the ' +
-    "emulator now does (#819), as it echoes a blank `path`. A member with no " +
+    "emulator now does (#819). A member with no " +
     "`path` was measured by hand for #717 on 2026-10-02, on captured card " +
     "orders carrying one tracker (four runs; the blank path and the " +
     "precedence cases three): an absent, empty, `null` or blank `path` is " +
-    "422 UNPROCESSABLE_ENTITY `path` PATCH_PATH_REQUIRED, one detail per " +
+    "422 UNPROCESSABLE_ENTITY `path` PATCH_PATH_REQUIRED, the blank one " +
+    'also echoing `value: "   "` as the emulator now does (#819), one detail per ' +
     "member beside any NOT_PATCHABLE one in the order sent, answered ahead " +
     "of the `/status` 400 and behind the operation's refusal, with nothing " +
     "applied, all now as the emulator answers; a member with neither " +
