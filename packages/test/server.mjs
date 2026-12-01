@@ -50,7 +50,7 @@ const LOG_LINES_KEPT = 200;
  *
  * @param {Record<string, string | undefined>} base
  * @param {{ port: number; dataDir: string; sandbox: boolean }} input
- * @returns {Record<string, string | undefined>}
+ * @returns {Record<string, string | undefined> & { PAYPAL_EMULATOR_DATA_DIR: string }}
  */
 export function paypalEmulatorEnv(base, { port, dataDir, sandbox }) {
   return {
@@ -65,13 +65,16 @@ export function paypalEmulatorEnv(base, { port, dataDir, sandbox }) {
 }
 
 /**
- * A loopback port nothing is listening on, chosen by the operating system.
+ * Listen on 127.0.0.1:`port`, close again, and answer the port that was
+ * bound: 0 lets the operating system choose. Rejects with the listen error,
+ * EADDRINUSE when something already holds the port.
  *
+ * @param {number} port
  * @returns {Promise<number>}
  */
-export async function freePort() {
+async function bindAndRelease(port) {
   const server = createServer();
-  server.listen(0, "127.0.0.1");
+  server.listen(port, "127.0.0.1");
   // `once` rejects on the server's `error` event, so a failed listen throws.
   await once(server, "listening");
   const address = server.address();
@@ -82,11 +85,43 @@ export async function freePort() {
 }
 
 /**
+ * A loopback port nothing is listening on, chosen by the operating system.
+ *
+ * @returns {Promise<number>}
+ */
+export async function freePort() {
+  return bindAndRelease(0);
+}
+
+/**
+ * Whether nothing holds 127.0.0.1:`port`, so a server can bind it now. Any
+ * listen error other than the port being in use is thrown as it is.
+ *
+ * @param {number} port
+ * @returns {Promise<boolean>}
+ */
+export async function isPortFree(port) {
+  try {
+    await bindAndRelease(port);
+    return true;
+  } catch (err) {
+    if (err instanceof Error && "code" in err && err.code === "EADDRINUSE") {
+      return false;
+    }
+    throw err;
+  }
+}
+
+/**
  * Start `next start` for the checkout at `root`, bound to 127.0.0.1:`port`,
  * with exactly `env`. Nothing is awaited here: the server may still be
  * booting, or may already have failed, when this returns.
  *
- * @param {{ root: string; port: number; env: Record<string, string | undefined> }} input
+ * `env.PAYPAL_EMULATOR_DATA_DIR` is how the ready wait knows its own server:
+ * the readiness answer names the data directory it serves, and an answer
+ * naming another one comes from a server that already held the port.
+ *
+ * @param {{ root: string; port: number; env: Record<string, string | undefined> & { PAYPAL_EMULATOR_DATA_DIR: string } }} input
  */
 export function spawnPayPalEmulator({ root, port, env }) {
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -146,7 +181,12 @@ export function spawnPayPalEmulator({ root, port, env }) {
      * @param {number} [timeoutMs]
      */
     waitUntilReady: (timeoutMs = BOOT_TIMEOUT_MS) =>
-      waitForPayPalEmulator(baseUrl, () => exited, timeoutMs),
+      waitForPayPalEmulator(
+        port,
+        env.PAYPAL_EMULATOR_DATA_DIR,
+        () => exited,
+        timeoutMs,
+      ),
     /**
      * SIGTERM, then SIGKILL if it is still running after STOP_GRACE_MS, and
      * resolve once it has exited. Calling it again returns the same stop.
@@ -173,24 +213,44 @@ export function spawnPayPalEmulator({ root, port, env }) {
 
 /**
  * Wait until the run's PayPal Emulator is ready, or say why it never will.
- * Ready is `GET /api/paypal-emulator/ready` answering 200: the database is
- * open and the offline samples are loaded (#1258).
+ * Ready is `GET /api/paypal-emulator/ready` answering 200 (the database is
+ * open and the offline samples are loaded, #1258) for `dataDir`. A 200 that
+ * names another data directory, or none, comes from a server that already
+ * held the port: the one just spawned is about to fail with EADDRINUSE, and
+ * every call made now would reach the other one.
  *
- * @param {string} base
+ * @param {number} port
+ * @param {string} dataDir
  * @param {() => boolean} exited
  * @param {number} timeoutMs
  * @returns {Promise<string | null>} null when ready, else the reason
  */
-async function waitForPayPalEmulator(base, exited, timeoutMs) {
+async function waitForPayPalEmulator(port, dataDir, exited, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   let last = "no answer yet";
   while (Date.now() < deadline) {
     if (exited()) return "PayPal Emulator exited before it answered.";
     try {
-      const res = await fetch(`${base}/api/paypal-emulator/ready`, {
-        signal: AbortSignal.timeout(2_000),
-      });
-      if (res.ok) return null;
+      const res = await fetch(
+        `http://127.0.0.1:${port}/api/paypal-emulator/ready`,
+        { signal: AbortSignal.timeout(2_000) },
+      );
+      if (res.ok) {
+        const raw = await res.text();
+        let answer;
+        try {
+          answer = JSON.parse(raw);
+        } catch {
+          // A 200 that is not JSON is not PayPal Emulator's readiness answer.
+          answer = null;
+        }
+        if (answer?.dataDir === dataDir) return null;
+        const named =
+          typeof answer?.dataDir === "string"
+            ? `names the data directory ${answer.dataDir}`
+            : "names no data directory";
+        return `Another server answers on port ${port}: its readiness answer ${named}, not ${dataDir}, so it is not the server just started.`;
+      }
       last = `HTTP ${res.status}`;
     } catch (err) {
       // Not listening yet, most likely; the deadline decides when to stop,

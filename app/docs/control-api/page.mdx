@@ -63,8 +63,14 @@ curl http://127.0.0.1:2999/api/paypal-emulator/ready
 ```
 
 ```json
-{ "ready": true, "mode": "offline" }
+{
+  "ready": true,
+  "mode": "offline",
+  "dataDir": "/home/you/paypal-emulator/.paypal-emulator"
+}
 ```
+
+`dataDir` is the absolute data directory this server keeps its store in. A harness that starts PayPal Emulator with a data directory of its own compares it, so another server already answering on the same port is never mistaken for the one it started. The [test helper](/docs/guides/use-in-your-tests) does.
 
 A database that cannot open answers `503 PAYPAL_EMULATOR_NOT_READY` with the cause. Before the server is listening there is no answer at all, so a wait loop treats a refused connection as "not yet".
 

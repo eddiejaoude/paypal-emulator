@@ -21,6 +21,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,11 +51,15 @@ function scratch(): string {
  * first writes `boot.json` (its pid and the data directory it was given)
  * into the checkout, so a test can look for both after the server is gone.
  */
-const BEHAVIOR = {
-  serves: `
+/**
+ * The fake server's body for a checkout that serves: the two routes
+ * `start()` reads, with `dataDir` (a JavaScript expression) as the data
+ * directory its readiness answer names, plus `/started-with`.
+ */
+const serving = (dataDir: string) => `
 const origin = new URL(process.env.PAYPAL_EMULATOR_MOCK_URL).origin;
 const answers = {
-  "/api/paypal-emulator/ready": { ready: true, mode: "offline" },
+  "/api/paypal-emulator/ready": { ready: true, mode: "offline", dataDir: ${dataDir} },
   "/api/paypal-emulator/wiring": {
     proxyBaseUrl: origin + "/api/paypal",
     emulatorBaseUrl: origin + "/api/mock",
@@ -79,7 +84,13 @@ require("node:http")
     res.end(JSON.stringify(answer ?? { name: "NOT_FOUND" }));
   })
   .listen(Number(arg("-p")), arg("-H"));
-`,
+`;
+
+const BEHAVIOR = {
+  serves: serving("process.env.PAYPAL_EMULATOR_DATA_DIR"),
+  // What start() meets when another PayPal Emulator answers on the port it
+  // spawned on: ready, but for a data directory that is not this call's.
+  answersForAnother: serving(JSON.stringify("/somewhere/else")),
   // Booting, saying so, and never listening: the interval only keeps the
   // fake process alive.
   hangs: `
@@ -307,6 +318,66 @@ describe("start() when PayPal Emulator does not become ready", () => {
         `Last lines of its output:\n  Error: listen EADDRINUSE: address already in use 127.0.0.1:${port}`,
     );
     expect(existsSync(bootOf(root).dataDir)).toBe(false);
+  });
+
+  it("refuses a port another server already holds, before spawning, and sends that server nothing", async () => {
+    // Another PayPal Emulator (a developer's npm run dev, say) answering
+    // ready and wiring on the port the caller names.
+    const received: string[] = [];
+    const other = createHttpServer((req, res) => {
+      received.push(`${req.method} ${req.url}`);
+      const origin = `http://${req.headers.host}`;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          ready: true,
+          mode: "offline",
+          dataDir: "/developer/.paypal-emulator",
+          proxyBaseUrl: `${origin}/api/paypal`,
+          emulatorBaseUrl: `${origin}/api/mock`,
+          webhookId: "WH-OTHER",
+          certUrl: `${origin}/api/mock/v1/notifications/certs/CERT-OTHER`,
+        }),
+      );
+    });
+    other.listen(0, "127.0.0.1");
+    await once(other, "listening");
+    try {
+      const address = other.address();
+      const port = address && typeof address === "object" ? address.port : 0;
+      // The checkout's server fails to listen, as `next start` does on a
+      // taken port, but only after the other server has answered.
+      const root = fakeCheckout("exits");
+      await expect(start({ root, port })).rejects.toThrow(
+        `Port ${port} on 127.0.0.1 is already in use, so start() did not start PayPal Emulator there. Stop what is listening on it, or leave port out to get a free one.`,
+      );
+      expect(received).toEqual([]);
+      expect(existsSync(join(root, "boot.json"))).toBe(false);
+    } finally {
+      other.close();
+      await once(other, "close");
+    }
+  });
+
+  it("rejects when the server ready on its port is not the one it spawned, and leaves nothing behind", async () => {
+    // The port start() chose is free when chosen and closed again before
+    // the server binds it: whoever binds it first answers ready.
+    const root = fakeCheckout("answersForAnother");
+    const error = await start({ root }).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(error).toBeInstanceOf(Error);
+    const { pid, dataDir } = bootOf(root);
+    const message = error instanceof Error ? error.message : "";
+    const port = /on port (\d+)/.exec(message)?.[1];
+    expect(message).toBe(
+      `PayPal Emulator on port ${port} did not become ready: Another server answers on port ${port}: ` +
+        `its readiness answer names the data directory /somewhere/else, not ${dataDir}, so it is not the server just started. ` +
+        "It wrote no output.",
+    );
+    expect(isRunning(pid)).toBe(false);
+    expect(existsSync(dataDir)).toBe(false);
   });
 
   it("refuses a checkout with no build before starting anything", async () => {

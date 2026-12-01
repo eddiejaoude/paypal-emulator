@@ -32,7 +32,7 @@ npm links the package rather than copying it, so `start()` finds the checkout it
 
 The handle from `start()` also carries `baseUrl`, `apiBase` (set your app's `PAYPAL_API_BASE` to it), `webhookId` (your app's `PAYPAL_WEBHOOK_ID`), `port` and `dataDir`. The emulator answers for the documented `paypal-emulator-mock` client id and secret.
 
-A call PayPal Emulator refuses rejects with a `PayPalEmulatorError` carrying its own sentence, plus `status` and `code` (the refusal's `name`, such as `RESOURCE_NOT_FOUND`). If the server does not become ready in time, `start()` rejects naming the port and the last lines it printed.
+A call PayPal Emulator refuses rejects with a `PayPalEmulatorError` carrying its own sentence, plus `status` and `code` (the refusal's `name`, such as `RESOURCE_NOT_FOUND`). If the server does not become ready in time, `start()` rejects naming the port and the last lines it printed. It never answers a handle to a server it did not start: a `port` something already listens on is refused before anything starts, and a server whose readiness answer names another data directory than the one `start()` gave its own is refused too.
 
 ## With Vitest
 

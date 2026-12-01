@@ -22,6 +22,7 @@ import { crc32 } from "node:zlib";
 import {
   BOOT_TIMEOUT_MS,
   freePort,
+  isPortFree,
   paypalEmulatorEnv,
   spawnPayPalEmulator,
 } from "./server.mjs";
@@ -89,6 +90,12 @@ export async function start(options = {}) {
   if (!existsSync(join(root, ".next", "BUILD_ID"))) {
     throw new Error(
       `No PayPal Emulator build found in ${root}. Run npm run build there, then call start() again.`,
+    );
+  }
+
+  if (options.port !== undefined && !(await isPortFree(options.port))) {
+    throw new PayPalEmulatorError(
+      `Port ${options.port} on 127.0.0.1 is already in use, so start() did not start PayPal Emulator there. Stop what is listening on it, or leave port out to get a free one.`,
     );
   }
 
