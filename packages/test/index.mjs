@@ -64,6 +64,66 @@ export class PayPalEmulatorError extends Error {
   }
 }
 
+/** @typedef {{ kill: () => void; stop: () => Promise<void> }} RunningServer */
+
+/** The signals a test runner or a terminal ends a run with. */
+const STOP_SIGNALS = /** @type {const} */ (["SIGINT", "SIGTERM"]);
+
+/**
+ * Every server `start()` booted that has not stopped yet. One `exit`
+ * listener and one listener per signal serve them all, added with the first
+ * and removed with the last: a listener per server would pass Node's limit
+ * of ten at the eleventh live one, and print a warning.
+ *
+ * @type {Set<RunningServer>}
+ */
+const running = new Set();
+
+/** @param {RunningServer} server */
+function track(server) {
+  if (running.size === 0) {
+    process.on("exit", killRunning);
+    for (const signal of STOP_SIGNALS) process.on(signal, stopRunning);
+  }
+  running.add(server);
+}
+
+/** @param {RunningServer} server */
+function untrack(server) {
+  running.delete(server);
+  if (running.size > 0) return;
+  process.removeListener("exit", killRunning);
+  for (const signal of STOP_SIGNALS) {
+    process.removeListener(signal, stopRunning);
+  }
+}
+
+/**
+ * A test process that ends without calling stop() must not leave a server
+ * listening or a data directory on disk. `exit` listeners run
+ * synchronously, so this kills rather than waits.
+ */
+function killRunning() {
+  for (const server of running) server.kill();
+}
+
+/**
+ * A signal ends a process without `exit`, so it gets its own listener: stop
+ * every server and remove its data directory, then raise the signal again so
+ * the process ends the way it would have. Not when something else listens
+ * for the signal too: that code has said how this process ends, and does it.
+ *
+ * @param {NodeJS.Signals} signal
+ */
+function stopRunning(signal) {
+  const handledElsewhere = process.listenerCount(signal) > 1;
+  void Promise.all([...running].map((server) => server.stop())).then(() => {
+    // The last stop removed this listener, so the signal now does what it
+    // does by default.
+    if (!handledElsewhere) process.kill(process.pid, signal);
+  });
+}
+
 /**
  * Start an isolated PayPal Emulator and wait until it is ready.
  *
@@ -127,22 +187,23 @@ export async function start(options = {}) {
   const removeDataDir = () => {
     if (ownsDataDir) rmSync(dataDir, { recursive: true, force: true });
   };
-  // A test process that ends without calling stop() must not leave the
-  // server listening: `exit` handlers run synchronously, so this kills
-  // rather than waits.
-  const onExit = () => {
-    server.kill();
-    removeDataDir();
-  };
-  process.once("exit", onExit);
   /** @type {Promise<void> | undefined} */
   let stopping;
-  const stop = () =>
-    (stopping ??= (async () => {
-      process.removeListener("exit", onExit);
-      await server.stop();
+  /** @type {RunningServer} */
+  const tracked = {
+    kill: () => {
+      server.kill();
       removeDataDir();
-    })());
+    },
+    stop: () =>
+      (stopping ??= (async () => {
+        await server.stop();
+        removeDataDir();
+        untrack(tracked);
+      })()),
+  };
+  track(tracked);
+  const { stop } = tracked;
 
   const problem = await server.waitUntilReady(timeoutMs);
   if (problem) {

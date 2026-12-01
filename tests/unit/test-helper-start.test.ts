@@ -288,6 +288,84 @@ describe("start() and stop()", () => {
     expect(isRunning(pid)).toBe(false);
     expect(existsSync(dataDir)).toBe(false);
   });
+
+  it.each(["SIGINT", "SIGTERM"] as const)(
+    "on %s, stops every server and removes its data directory, then ends by that signal",
+    (signal) => {
+      const roots = [fakeCheckout("serves"), fakeCheckout("serves")];
+      const child = spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `import { start } from "@paypal-emulator/test";
+           await Promise.all(${JSON.stringify(roots)}.map((root) => start({ root })));
+           process.kill(process.pid, ${JSON.stringify(signal)});
+           setInterval(() => {}, 1000);`,
+        ],
+        { cwd: process.cwd(), encoding: "utf8", timeout: 20_000 },
+      );
+      expect(child.stderr).toBe("");
+      expect(child.signal).toBe(signal);
+      for (const root of roots) {
+        const { pid, dataDir } = bootOf(root);
+        expect(isRunning(pid)).toBe(false);
+        expect(existsSync(dataDir)).toBe(false);
+      }
+    },
+  );
+
+  it("on a signal the caller handles too, cleans up and leaves ending the process to that handler", () => {
+    const root = fakeCheckout("serves");
+    // The caller's handler waits for the helper's clean-up, then ends the
+    // process its own way. Raised again, the signal would end it first.
+    const child = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { existsSync } from "node:fs";
+         import { setTimeout as delay } from "node:timers/promises";
+         import { start } from "@paypal-emulator/test";
+         const emulator = await start({ root: ${JSON.stringify(root)} });
+         process.once("SIGTERM", async () => {
+           while (existsSync(emulator.dataDir)) await delay(20);
+           console.log("cleaned up");
+           process.exit(0);
+         });
+         process.kill(process.pid, "SIGTERM");
+         setInterval(() => {}, 1000);`,
+      ],
+      { cwd: process.cwd(), encoding: "utf8", timeout: 20_000 },
+    );
+    expect(child.stderr).toBe("");
+    expect(child.stdout).toBe("cleaned up\n");
+    expect(child.status).toBe(0);
+    expect(isRunning(bootOf(root).pid)).toBe(false);
+  });
+
+  it("keeps one exit listener for eleven live servers, so Node prints no listener warning", () => {
+    const root = fakeCheckout("serves");
+    const child = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { start } from "@paypal-emulator/test";
+         const started = await Promise.all(
+           Array.from({ length: 11 }, () => start({ root: ${JSON.stringify(root)} })),
+         );
+         console.log(JSON.stringify(started.map((emulator) => emulator.dataDir)));
+         process.exit(0);`,
+      ],
+      { cwd: process.cwd(), encoding: "utf8", timeout: 30_000 },
+    );
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    const dataDirs = JSON.parse(child.stdout) as string[];
+    expect(dataDirs).toHaveLength(11);
+    for (const dataDir of dataDirs) expect(existsSync(dataDir)).toBe(false);
+  });
 });
 
 describe("start() when PayPal Emulator does not become ready", () => {

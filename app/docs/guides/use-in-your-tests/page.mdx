@@ -81,16 +81,13 @@ Playwright starts its web servers before anything else, so start PayPal Emulator
 // tests/paypal-emulator.mjs
 import { start } from "@paypal-emulator/test";
 
-const paypalEmulator = await start({
+await start({
   port: 4999,
   forwardUrl: "http://127.0.0.1:3000/api/webhooks/paypal",
 });
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, () => {
-    void paypalEmulator.stop().then(() => process.exit(0));
-  });
-}
 ```
+
+When Playwright stops its web servers with `SIGTERM`, `start()` stops PayPal Emulator and removes its data directory before the script ends.
 
 ```ts
 // playwright.config.ts

@@ -149,7 +149,11 @@ export interface Emulator extends EmulatorClient {
   readonly webhookId: string;
   readonly port: number;
   readonly dataDir: string;
-  /** Stop the server and remove the data directory it created. */
+  /**
+   * Stop the server and remove the data directory it created. Call it in
+   * `afterAll`. If the process exits, or gets SIGINT or SIGTERM, first,
+   * `start()` stops the server and removes the directory itself.
+   */
   stop(): Promise<void>;
 }
 
