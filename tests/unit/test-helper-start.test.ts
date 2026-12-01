@@ -360,21 +360,28 @@ describe("start() and stop()", () => {
     ["SIGTERM", "before start()"],
     ["SIGTERM", "after start()"],
   ] as const)(
-    "on %s with a signal-exit hook registered %s, still ends by that signal, with the hook run and nothing left",
+    "on %s with a signal-exit style hook registered %s, still ends by that signal, with the hook run and nothing left",
     async (signal, order) => {
       const root = fakeCheckout("serves");
-      // signal-exit (in this repository's tree, and loaded by execa,
-      // write-file-atomic and others) raises the signal again only when its
-      // listener is the last one left. The helper's listener has to be gone
-      // by then, or each waits for the other and the process never ends.
-      const hook = `onExit((code, sig) => { writeSync(1, "hook ran: " + sig + "\\n"); });`;
+      // A listener that behaves as signal-exit's does (loaded by execa,
+      // write-file-atomic and others): appended with process.on, it raises
+      // the signal again only when it is the last listener left. The
+      // helper's listener has to be gone by then, or each waits for the
+      // other and the process never ends. The test owns these lines rather
+      // than importing signal-exit, which the repository does not declare.
+      const hook = `process.on(${JSON.stringify(signal)}, defer);`;
       const child = spawnSync(
         process.execPath,
         [
           "--input-type=module",
           "-e",
           `import { writeSync } from "node:fs";
-           import { onExit } from "signal-exit";
+           const defer = (sig) => {
+             if (process.listenerCount(sig) > 1) return;
+             writeSync(1, "hook ran: " + sig + "\\n");
+             process.removeListener(sig, defer);
+             process.kill(process.pid, sig);
+           };
            import { start } from "@paypal-emulator/test";
            ${order === "before start()" ? hook : ""}
            await start({ root: ${JSON.stringify(root)} });
