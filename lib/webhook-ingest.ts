@@ -114,7 +114,7 @@ import { nowIso } from "@/lib/now";
  * untrusted. Real PayPal webhook payloads are a few KB; 1MB is far above any
  * legitimate delivery and stops a flood of large bodies filling the local DB.
  */
-const MAX_BODY_BYTES = 1_000_000;
+export const MAX_BODY_BYTES = 1_000_000;
 
 /**
  * Read the request body with the size limit enforced BEFORE buffering:

@@ -32,17 +32,13 @@ import { buildWebhookHeaders } from "@/lib/emulator/events";
 import { nowIso } from "@/lib/now";
 import { forbiddenLocalControl } from "@/lib/request-origin";
 import { isRecord } from "@/lib/type-guards";
+// The largest body this signs is the most PayPal Emulator's own webhook
+// route accepts, so anything signed here can also be delivered there.
+import { MAX_BODY_BYTES } from "@/lib/webhook-ingest";
 
 export const runtime = "nodejs";
 
 const SURFACE = "webhook signing endpoint";
-
-/**
- * The largest body this signs, in UTF-8 bytes: the most PayPal Emulator's
- * own webhook route accepts (lib/webhook-ingest.ts). A real PayPal delivery
- * is a few kilobytes.
- */
-const MAX_BODY_BYTES = 1_000_000;
 
 const REQUEST_KEYS: readonly string[] = ["body", "webhookId"];
 
