@@ -12,13 +12,15 @@
  * Cloudflare-edge refusals are route-handler-local-gate.test.ts's, which
  * discovers every route.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type * as SignRoute from "@/app/api/paypal-emulator/webhooks/sign/route";
 import type * as WebhookHandlers from "@/lib/emulator/handlers/webhooks";
 import { loopbackRequest } from "../support/loopback-request";
 import { tempDataDir } from "../support/temp-data-dir";
 
-tempDataDir("webhook-sign-route", {
+const dir = tempDataDir("webhook-sign-route", {
   environment: "offline",
   noForwardUrl: true,
 });
@@ -181,5 +183,31 @@ describe("POST /api/paypal-emulator/webhooks/sign", () => {
     expect(await res.json()).toMatchObject({
       name: "PAYPAL_EMULATOR_FORBIDDEN_ORIGIN",
     });
+  });
+
+  it("answers 500 with the cause when the signing key cannot be written", async () => {
+    // The key is made on first use, in the data directory. A file where the
+    // directory's parent should be makes that fail with ENOTDIR, the way an
+    // unwritable or mistyped data directory does.
+    const blocker = join(dir, "not-a-directory");
+    writeFileSync(blocker, "");
+    vi.stubEnv("PAYPAL_EMULATOR_DATA_DIR", join(blocker, "data"));
+    const { resetSigningMaterialCache } = await import("@/lib/emulator/cert");
+    resetSigningMaterialCache();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await post({ body });
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({
+        name: "PAYPAL_EMULATOR_SIGN_FAILED",
+        message: expect.stringMatching(
+          /^Signing failed: ENOTDIR: .+\. Check that the data directory is writable, then try again\.$/,
+        ),
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+      resetSigningMaterialCache();
+    }
   });
 });
