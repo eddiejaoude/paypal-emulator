@@ -4,7 +4,10 @@
  * The answer shapes below are the JSON the control routes document on
  * /docs/control-api, written out here because the package imports nothing
  * from PayPal Emulator: it is a client of those routes, and a consumer's
- * compiler must not have to load the app to type a test.
+ * compiler must not have to load the app to type a test. The repository's
+ * own tests hold each one to the app type the route answers with
+ * (tests/unit/test-helper-client.test.ts, "the answer types"), so the two
+ * cannot drift.
  */
 
 /** What `start()` takes. Every field is optional. */
@@ -26,16 +29,20 @@ export interface StartOptions {
 }
 
 /** What `reset()` answers: POST /api/paypal-emulator/reset. */
-export interface ResetReport {
-  environment: "offline" | "sandbox";
+export type ResetReport = (
+  | { environment: "offline" }
+  | {
+      environment: "sandbox";
+      /** The sandbox profile a sandbox reset emptied. */
+      profileId: string;
+    }
+) & {
   /** Whether the offline sample dataset was loaded again. */
   seeded: boolean;
   /** The backup copy the reset wrote first, or null when the store held nothing. */
   backup: string | null;
   removedFiles: string[];
-  /** The sandbox profile a sandbox reset emptied. */
-  profileId?: string;
-}
+};
 
 /** A stored order or subscription a fired event is about. */
 export interface FireResource {
@@ -68,7 +75,8 @@ export interface DeliveryAttempt {
   /** Why there was no answer, when there was none. */
   error?: string;
   transmissionId?: string;
-  trigger?: string;
+  /** What sent it: the delivery itself, or a retry from the dashboard. */
+  trigger?: "delivery" | "retry";
 }
 
 /** One stored delivery, as GET /api/paypal-emulator/webhooks lists it: no body, no headers. */

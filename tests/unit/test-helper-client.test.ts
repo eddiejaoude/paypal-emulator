@@ -25,17 +25,25 @@ import {
   beforeEach,
   describe,
   expect,
+  expectTypeOf,
   it,
   vi,
 } from "vitest";
 import {
   connect,
   PayPalEmulatorError,
+  type DeliveryAttempt,
   type EmulatorClient,
+  type FireAnswer as PackageFireAnswer,
+  type ResetReport,
+  type WebhookDelivery,
 } from "@paypal-emulator/test";
 import { freePort } from "../../packages/test/server.mjs";
 import { tempDataDir } from "../support/temp-data-dir";
+import type { ResetData } from "@/lib/data-reset";
 import { isRecord } from "@/lib/type-guards";
+import type { FireAnswer } from "@/lib/webhook-fire";
+import type { ForwardAttempt, ReceivedEventSummary } from "@/lib/webhook-store";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({
@@ -500,5 +508,31 @@ describe("connect()", () => {
       status: null,
       message: `PayPal Emulator did not answer at http://127.0.0.1:${port} (ECONNREFUSED). Check that it is running there.`,
     });
+  });
+});
+
+describe("the answer types", () => {
+  // Checked by `npm run typecheck`, which compiles this file; at run time
+  // expectTypeOf does nothing. The package cannot import the app, so its
+  // answer types are written out by hand, and this is what fails when a
+  // control route's answer changes and the package's copy does not.
+  it("types reset() and trigger() exactly as the routes answer", () => {
+    expectTypeOf<ResetReport>().toEqualTypeOf<ResetData>();
+    expectTypeOf<PackageFireAnswer>().toEqualTypeOf<FireAnswer>();
+  });
+
+  it("types every delivery field it names exactly as the list answers it", () => {
+    // The list row also carries the dashboard's verification, forwarding
+    // and processing state (ReceivedEventSummary), which the package
+    // leaves out on purpose, so the row is held field by field: a renamed
+    // or retyped field fails here, and a stored row is still a
+    // WebhookDelivery.
+    expectTypeOf<Omit<WebhookDelivery, "attempts">>().toEqualTypeOf<
+      Pick<ReceivedEventSummary, Exclude<keyof WebhookDelivery, "attempts">>
+    >();
+    expectTypeOf<DeliveryAttempt>().toEqualTypeOf<
+      Pick<ForwardAttempt, keyof DeliveryAttempt>
+    >();
+    expectTypeOf<ReceivedEventSummary>().toExtend<WebhookDelivery>();
   });
 });
