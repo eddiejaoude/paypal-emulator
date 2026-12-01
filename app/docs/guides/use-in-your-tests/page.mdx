@@ -18,17 +18,17 @@ npm links the package rather than copying it, so `start()` finds the checkout it
 
 ## What it does
 
-| Call                                                                | What it does                                                                                                                                                                                                                                     |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `start({ port?, dataDir?, forwardUrl?, timeoutMs? })`               | Starts PayPal Emulator offline on `127.0.0.1`, waits until it is ready, and answers a handle. `forwardUrl` is your webhook handler. A fresh temporary data directory per call unless you pass one, so parallel test workers never share a store. |
-| `handle.stop()`                                                     | Stops the server and removes the data directory `start()` created. Nothing is left listening.                                                                                                                                                    |
-| `handle.reset({ seed? })`                                           | Empties the store and reloads the sample dataset, or leaves it empty with `seed: "none"`.                                                                                                                                                        |
-| `handle.trigger(eventType, resource?)`                              | Fires a signed event at `forwardUrl`, as the Test Lab's **Fire event** does. `resource` is `{ id, type: "order" }` or `{ id, type: "subscription" }`. Answers what your handler said.                                                            |
-| `handle.waitForWebhook({ type?, resourceId?, since?, timeoutMs? })` | Resolves with the newest matching delivery, its forward attempts included, and rejects when none arrives within `timeoutMs` (5000 by default).                                                                                                   |
-| `handle.approveOrder(orderId)`                                      | Approves an order as its buyer would, so a capture after it succeeds.                                                                                                                                                                            |
-| `handle.signWebhook(body)`                                          | The headers PayPal Emulator puts on a delivery of `body`, signed with its key.                                                                                                                                                                   |
-| `handle.verifyWebhook(headers, body)`                               | `true` when a delivery was signed by this PayPal Emulator for exactly these bytes, checked as PayPal's self-verification method describes.                                                                                                       |
-| `connect(baseUrl)`                                                  | The same handle, without `stop()`, for a PayPal Emulator that is already running.                                                                                                                                                                |
+| Call                                                                | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start({ port?, dataDir?, forwardUrl?, timeoutMs?, root? })`        | Starts PayPal Emulator offline on `127.0.0.1`, waits until it is ready, and answers a handle. `forwardUrl` is your webhook handler. A fresh temporary data directory per call unless you pass one, so parallel test workers never share a store. `root` is the PayPal Emulator checkout to run: leave it out and `start()` finds the checkout the package was installed from, looking from the directory the tests run in, so pass it when that directory does not install the package. |
+| `handle.stop()`                                                     | Stops the server and removes the data directory `start()` created. Nothing is left listening. If the process exits, or gets `SIGINT` or `SIGTERM`, before you call it, `start()` stops the server and removes the directory itself.                                                                                                                                                                                                                                                     |
+| `handle.reset({ seed? })`                                           | Empties the store and reloads the sample dataset, or leaves it empty with `seed: "none"`.                                                                                                                                                                                                                                                                                                                                                                                               |
+| `handle.trigger(eventType, resource?)`                              | Fires a signed event at `forwardUrl`, as the Test Lab's **Fire event** does. `resource` is `{ id, type: "order" }` or `{ id, type: "subscription" }`. Answers what your handler said.                                                                                                                                                                                                                                                                                                   |
+| `handle.waitForWebhook({ type?, resourceId?, since?, timeoutMs? })` | Resolves with the newest matching delivery, its forward attempts included, and rejects when none arrives within `timeoutMs` (5000 by default).                                                                                                                                                                                                                                                                                                                                          |
+| `handle.approveOrder(orderId)`                                      | Approves an order as its buyer would, so a capture after it succeeds.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `handle.signWebhook(body)`                                          | The headers PayPal Emulator puts on a delivery of `body`, signed with its key.                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `handle.verifyWebhook(headers, body)`                               | `true` when a delivery was signed by this PayPal Emulator for exactly these bytes, checked as PayPal's self-verification method describes.                                                                                                                                                                                                                                                                                                                                              |
+| `connect(baseUrl)`                                                  | The same handle, without `stop()`, for a PayPal Emulator that is already running.                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 The handle from `start()` also carries `baseUrl`, `apiBase` (set your app's `PAYPAL_API_BASE` to it), `webhookId` (your app's `PAYPAL_WEBHOOK_ID`), `port` and `dataDir`. The emulator answers for the documented `paypal-emulator-mock` client id and secret.
 
@@ -72,6 +72,46 @@ test("the handler accepts a signed capture", async () => {
 `start()` can take several seconds while `next start` boots, longer than Vitest's 10 second hook default on a slow machine, hence the timeout on `beforeAll`. Pass the exact string you send to `signWebhook`: the signature covers those bytes.
 
 **Copy as test** on a delivery in the dashboard's webhook payload drawer copies a test like this one, with that delivery's payload and your handler's address filled in.
+
+## With Jest
+
+The package is an ES module only, so Jest has to run in its ESM mode: a default CommonJS Jest setup cannot load it. Three settings do it, checked with Jest 30 on Node 24. In `package.json`:
+
+```json
+{
+  "type": "module",
+  "scripts": {
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
+  },
+  "jest": { "transform": {} }
+}
+```
+
+`"type": "module"` makes your `.js` test files modules (name them `.mjs` instead if the rest of the project is CommonJS), `--experimental-vm-modules` turns on Jest's ESM support, and an empty `transform` stops Babel from rewriting your imports. Then import Jest's functions rather than relying on its globals:
+
+```js
+import { afterAll, beforeAll, beforeEach, expect, test } from "@jest/globals";
+import { start } from "@paypal-emulator/test";
+
+let paypalEmulator;
+
+beforeAll(async () => {
+  paypalEmulator = await start();
+}, 60_000);
+afterAll(() => paypalEmulator.stop());
+beforeEach(() => paypalEmulator.reset());
+
+test("signs a delivery that verifies", async () => {
+  const body = JSON.stringify({
+    id: "WH-TEST-1",
+    event_type: "PAYMENT.CAPTURE.COMPLETED",
+  });
+  const headers = await paypalEmulator.signWebhook(body);
+  expect(await paypalEmulator.verifyWebhook(headers, body)).toBe(true);
+});
+```
+
+Node prints an `ExperimentalWarning` for VM modules on every run. If your Jest suite cannot run as ESM, call the [control routes](/docs/control-api#in-a-test-suite) with `fetch` instead: they need no package.
 
 ## With Playwright
 

@@ -24,7 +24,11 @@ export interface StartOptions {
   forwardUrl?: string;
   /** How long to wait for the server to become ready, in milliseconds. Default: 60000. */
   timeoutMs?: number;
-  /** The PayPal Emulator checkout to run. Default: the one this package belongs to. */
+  /**
+   * The PayPal Emulator checkout to run. Default: the checkout this package
+   * was installed from, found from the working directory. Pass it when the
+   * tests run from a directory that does not install the package.
+   */
   root?: string;
 }
 
@@ -79,7 +83,12 @@ export interface DeliveryAttempt {
   trigger?: "delivery" | "retry";
 }
 
-/** One stored delivery, as GET /api/paypal-emulator/webhooks lists it: no body, no headers. */
+/**
+ * One stored delivery, as GET /api/paypal-emulator/webhooks lists it: no
+ * body, no headers. These are the fields a test reads; the answer also
+ * carries the dashboard's own verification, forwarding and processing state
+ * for the delivery, which this package does not type.
+ */
 export interface WebhookDelivery {
   id: string;
   type: string;
