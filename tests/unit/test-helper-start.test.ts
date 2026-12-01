@@ -298,7 +298,7 @@ describe("start() and stop()", () => {
 
   it.each(["SIGINT", "SIGTERM"] as const)(
     "on %s, stops every server and removes its data directory, then ends by that signal",
-    (signal) => {
+    async (signal) => {
       const roots = [fakeCheckout("serves"), fakeCheckout("serves")];
       const child = spawnSync(
         process.execPath,
@@ -316,28 +316,28 @@ describe("start() and stop()", () => {
       expect(child.signal).toBe(signal);
       for (const root of roots) {
         const { pid, dataDir } = bootOf(root);
-        expect(isRunning(pid)).toBe(false);
+        // Killed without waiting, as on exit: see the exit case above.
+        await expect.poll(() => isRunning(pid)).toBe(false);
         expect(existsSync(dataDir)).toBe(false);
       }
     },
   );
 
-  it("on a signal the caller handles too, cleans up and leaves ending the process to that handler", () => {
+  it("on a signal the caller handles too, cleans up before that handler runs and leaves ending the process to it", async () => {
     const root = fakeCheckout("serves");
-    // The caller's handler waits for the helper's clean-up, then ends the
-    // process its own way. Raised again, the signal would end it first.
+    // The caller's handler, added after start(), still runs after the
+    // helper's clean-up, then ends the process its own way. Raised again,
+    // the signal would end it first.
     const child = spawnSync(
       process.execPath,
       [
         "--input-type=module",
         "-e",
         `import { existsSync } from "node:fs";
-         import { setTimeout as delay } from "node:timers/promises";
          import { start } from "@paypal-emulator/test";
          const emulator = await start({ root: ${JSON.stringify(root)} });
-         process.once("SIGTERM", async () => {
-           while (existsSync(emulator.dataDir)) await delay(20);
-           console.log("cleaned up");
+         process.once("SIGTERM", () => {
+           console.log(existsSync(emulator.dataDir) ? "left behind" : "cleaned up");
            process.exit(0);
          });
          process.kill(process.pid, "SIGTERM");
@@ -348,8 +348,54 @@ describe("start() and stop()", () => {
     expect(child.stderr).toBe("");
     expect(child.stdout).toBe("cleaned up\n");
     expect(child.status).toBe(0);
-    expect(isRunning(bootOf(root).pid)).toBe(false);
+    await expect.poll(() => isRunning(bootOf(root).pid)).toBe(false);
   });
+
+  it.each([
+    ["SIGINT", "before start()"],
+    ["SIGINT", "after start()"],
+    ["SIGTERM", "before start()"],
+    ["SIGTERM", "after start()"],
+  ] as const)(
+    "on %s with a signal-exit hook registered %s, still ends by that signal, with the hook run and nothing left",
+    async (signal, order) => {
+      const root = fakeCheckout("serves");
+      // signal-exit (in this repository's tree, and loaded by execa,
+      // write-file-atomic and others) raises the signal again only when its
+      // listener is the last one left. The helper's listener has to be gone
+      // by then, or each waits for the other and the process never ends.
+      const hook = `onExit((code, sig) => { writeSync(1, "hook ran: " + sig + "\\n"); });`;
+      const child = spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `import { writeSync } from "node:fs";
+           import { onExit } from "signal-exit";
+           import { start } from "@paypal-emulator/test";
+           ${order === "before start()" ? hook : ""}
+           await start({ root: ${JSON.stringify(root)} });
+           ${order === "after start()" ? hook : ""}
+           process.kill(process.pid, ${JSON.stringify(signal)});
+           setInterval(() => {}, 1000);`,
+        ],
+        {
+          cwd: process.cwd(),
+          encoding: "utf8",
+          timeout: 10_000,
+          // A process that ignores the signal under test must not outlive
+          // the test: this one it cannot ignore.
+          killSignal: "SIGKILL",
+        },
+      );
+      expect(child.stderr).toBe("");
+      expect(child.signal).toBe(signal);
+      expect(child.stdout).toBe(`hook ran: ${signal}\n`);
+      const { pid, dataDir } = bootOf(root);
+      await expect.poll(() => isRunning(pid)).toBe(false);
+      expect(existsSync(dataDir)).toBe(false);
+    },
+  );
 
   it("keeps one exit listener for eleven live servers, so Node prints no listener warning", () => {
     const root = fakeCheckout("serves");

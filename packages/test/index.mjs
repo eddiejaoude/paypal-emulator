@@ -83,7 +83,10 @@ const running = new Set();
 function track(server) {
   if (running.size === 0) {
     process.on("exit", killRunning);
-    for (const signal of STOP_SIGNALS) process.on(signal, stopRunning);
+    // First in line, so the clean-up below has removed this listener before
+    // any other listener for the signal counts how many are left.
+    for (const signal of STOP_SIGNALS)
+      process.prependListener(signal, stopRunning);
   }
   running.add(server);
 }
@@ -91,7 +94,10 @@ function track(server) {
 /** @param {RunningServer} server */
 function untrack(server) {
   running.delete(server);
-  if (running.size > 0) return;
+  if (running.size === 0) unlisten();
+}
+
+function unlisten() {
   process.removeListener("exit", killRunning);
   for (const signal of STOP_SIGNALS) {
     process.removeListener(signal, stopRunning);
@@ -108,20 +114,22 @@ function killRunning() {
 }
 
 /**
- * A signal ends a process without `exit`, so it gets its own listener: stop
- * every server and remove its data directory, then raise the signal again so
- * the process ends the way it would have. Not when something else listens
- * for the signal too: that code has said how this process ends, and does it.
+ * A signal ends a process without `exit`, so it gets its own listener. It
+ * cleans up synchronously, as on `exit`: every server killed, its data
+ * directory removed, and this module's listeners gone before it returns.
+ * Then it raises the signal again only if no listener is left, so the
+ * process ends the way it would have. Otherwise the listeners still to run
+ * see a process without this one and decide as they would have. A listener
+ * that waited, or that stayed while deciding, would leave one that defers
+ * to "any other listener" (signal-exit's) waiting on this one forever.
  *
  * @param {NodeJS.Signals} signal
  */
 function stopRunning(signal) {
-  const handledElsewhere = process.listenerCount(signal) > 1;
-  void Promise.all([...running].map((server) => server.stop())).then(() => {
-    // The last stop removed this listener, so the signal now does what it
-    // does by default.
-    if (!handledElsewhere) process.kill(process.pid, signal);
-  });
+  killRunning();
+  running.clear();
+  unlisten();
+  if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
 }
 
 /**
