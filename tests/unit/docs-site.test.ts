@@ -16,6 +16,7 @@ import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import {
   docsSite,
+  docsSiteForBuild,
   docsSiteFromUrl,
   isLocalOnlyRoute,
   isPublishedPath,
@@ -89,6 +90,25 @@ describe("docsSite", () => {
     expect(docsSite()?.basePath).toBe("/one");
     vi.stubEnv("PAYPAL_EMULATOR_DOCS_SITE_URL", "https://a.example/two/");
     expect(docsSite()?.basePath).toBe("/two");
+  });
+});
+
+describe("docsSiteForBuild", () => {
+  it("builds the docs site from the export's copy, which has no proxy.ts", () => {
+    vi.stubEnv("PAYPAL_EMULATOR_DOCS_SITE_URL", "https://a.example/docs/");
+    expect(docsSiteForBuild(false)?.basePath).toBe("/docs");
+  });
+
+  it("refuses the variable beside proxy.ts, where it would export the app itself", () => {
+    vi.stubEnv("PAYPAL_EMULATOR_DOCS_SITE_URL", "https://a.example/docs/");
+    expect(() => docsSiteForBuild(true)).toThrow(
+      "only `npm run docs:export` may set it",
+    );
+  });
+
+  it("leaves the app alone when the variable is unset", () => {
+    vi.stubEnv("PAYPAL_EMULATOR_DOCS_SITE_URL", "");
+    expect(docsSiteForBuild(true)).toBeNull();
   });
 });
 

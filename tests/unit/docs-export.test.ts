@@ -170,6 +170,8 @@ describe("isExportedFile", () => {
     ["components/docs/docs-nav.tsx", true],
     ["next.config.ts", true],
     ["app/dashboard/page.tsx", false],
+    ["app/error.tsx", false],
+    ["app/global-error.tsx", false],
     ["app/api/mock/[...path]/route.ts", false],
     ["app/actions/sync.ts", false],
     ["app/docs-old/page.mdx", false],

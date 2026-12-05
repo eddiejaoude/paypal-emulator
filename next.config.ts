@@ -1,10 +1,13 @@
 import type { NextConfig } from "next";
 import createMDX from "@next/mdx";
-import { docsSite } from "./lib/docs-site.mjs";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { docsSiteForBuild } from "./lib/docs-site.mjs";
 
 // Set only by scripts/docs-export.mjs, which builds the public docs site from
-// a copy of the tree holding just the landing page and /docs (#1434).
-const docs = docsSite();
+// a copy of the tree holding just the landing page and /docs (#1434). Set
+// beside proxy.ts, which is to say for the app itself, it throws.
+const docs = docsSiteForBuild(existsSync(join(process.cwd(), "proxy.ts")));
 
 // Security headers and the Content Security Policy are set per request in
 // proxy.ts, because the policy carries a per-request nonce (#870).
