@@ -137,7 +137,7 @@ const eslintConfig = defineConfig([
     // Generated coverage reports (monocart HTML app bundles) — not our source.
     "coverage/**",
     ".coverage/**",
-    // Playwright's own output. Step 10 of the pre-push gate writes it and
+    // Playwright's own output. Step 12 of the pre-push gate writes it and
     // step 3 of the NEXT run linted it: the HTML reporter ships a bundled
     // trace viewer, which is 257 eslint errors of somebody else's minified
     // JavaScript and a gate that fails on its second consecutive run (#245).
