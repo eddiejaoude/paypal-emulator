@@ -10,11 +10,15 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Rules for this repository
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before doing any work in this repository. It holds the
-rules every change follows, whoever or whatever writes it: setup, the pre-push gate, tests, the
-documentation checks, and, under "Commits, pull requests and copy", the commit format, pull
-request rules, copy and voice, accessibility, and how to sign text an agent writes on GitHub.
-[SECURITY.md](SECURITY.md) holds the threat model.
+Before any work in this repository, read
+[Commits, pull requests and copy](CONTRIBUTING.md#commits-pull-requests-and-copy):
+the commit format, pull request rules, copy and voice, accessibility, and how to
+sign text an agent writes on GitHub. Before you push, read
+[Before you open a PR](CONTRIBUTING.md#before-you-open-a-pr) for the gate the
+pre-push hook runs. Read the rest of [CONTRIBUTING.md](CONTRIBUTING.md) by task:
+[Tests](CONTRIBUTING.md#tests) before writing a test,
+[Documentation checks](CONTRIBUTING.md#documentation-checks) before editing a
+doc. [SECURITY.md](SECURITY.md) holds the threat model.
 
 Issues and pull requests live on `eddiejaoude/paypal-emulator`, so pass
 `-R eddiejaoude/paypal-emulator` to every `gh issue` and `gh pr` command.

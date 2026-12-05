@@ -1892,7 +1892,9 @@ on purpose: the point is to catch the copy, not the code.
 ## Commits, pull requests and copy
 
 The rules every change follows, whoever or whatever writes it. A coding agent
-reaches this section through `AGENTS.md`, so it is written for both.
+reaches this section through `AGENTS.md`, so it is written for both. Code
+comments in the tree sometimes call these the house rules, and the copy rules
+the house voice or the Voice rule: this section is what those names mean.
 
 **Before you start.** Find or open an issue for anything bigger than a typo,
 and say on it that you are working on it. A bug you find along the way gets an
@@ -1900,13 +1902,19 @@ issue of its own rather than joining the one you hold.
 
 **Branches and commits.**
 
+- Without write access to this repository, fork it on GitHub, clone the fork,
+  and sync the fork's `main` with this one before you branch. The pre-push
+  gate compares your branch against `origin/main`, and in a clone of a fork
+  `origin` is the fork, so a stale fork `main` gives the coverage patch gate
+  and the example triggers the wrong base.
 - Branch from an up-to-date `main` and name the branch after the issue:
   `<issue>-<slug>`.
 - Every commit subject is `type(scope): imperative summary`. The type is one of
   `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci` or `chore`;
-  the scope is the issue's `area: *` label without the prefix (`emulator`,
-  `web`, `tooling`). Lowercase after the colon, no full stop at the end, 72
-  characters or fewer, present tense: "add", not "added".
+  the scope is the issue's `area: *` label without the prefix: `emulator`,
+  `observability`, `testing`, `tooling`, `web` or `webhooks`. When the issue
+  has no area label yet, pick the closest. Lowercase after the colon, no full
+  stop at the end, 72 characters or fewer, present tense: "add", not "added".
 - The body says why, not what, wrapped at 72 columns, and ends with
   `Closes #NN` on its own line.
 - One concern per commit. Formatting, renames and dependency bumps are their
@@ -1933,9 +1941,11 @@ issue of its own rather than joining the one you hold.
 issue and pull request text. Code comments are exempt.
 
 - No em dash and no en dash. Use a colon, a full stop or a word.
-  `tests/unit/docs-references.test.ts` enforces it on the docs.
+  `tests/unit/copy-dashes.test.ts` enforces it on source strings and
+  `tests/unit/docs-references.test.ts` on the docs.
 - US English (`color`, `behavior`, `license`), ISO dates (`YYYY-MM-DD`), and
   sentence case for headings, buttons, labels and table columns.
+  `tests/unit/copy-spelling.test.ts` enforces the spelling.
 - No exclamation marks, no "Oops", and no marketing adjectives.
 - An error says what happened, what it affected and what to do next. A button
   or link names its outcome ("Save changes"), never "Submit" or "Click here".
@@ -1956,7 +1966,11 @@ a blank line, so a reader can tell whose work they are weighing:
 Model: <model> | Reasoning effort: <effort>
 ```
 
-Never in a title or a commit message: a title becomes the commit subject on
+Write both exactly as the agent's harness reports them, such as
+`anthropic/claude-opus-5-5`, never a family name such as "Claude", which tells
+one agent's work from another's no better than no line at all. When the
+harness reports no effort, write `not reported by the harness`. Never put the
+line in a title or a commit message: a title becomes the commit subject on
 `main`.
 
 ## Tech stack

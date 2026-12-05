@@ -97,5 +97,10 @@ recommendations/
 !/.claude/settings.json
 # A maintainer's own agent instructions (#1423): pointers to rules, boards and
 # paths on one machine. AGENTS.md is what every contributor's agent reads, so
-# it must work from a cold clone; anything personal goes here instead.
+# it must work from a cold clone; anything personal goes in one of these
+# instead. Claude Code loads CLAUDE.local.md by itself; AGENTS.local.md is read
+# only by a harness configured to load it (omp's contextFiles.extra). Ignored
+# is not invisible: `npm run check:docs` walks the working tree, so a link or
+# anchor written in either file is still held to the docs gate.
 /AGENTS.local.md
+/CLAUDE.local.md
