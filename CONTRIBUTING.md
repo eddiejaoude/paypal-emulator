@@ -1893,8 +1893,11 @@ on purpose: the point is to catch the copy, not the code.
 
 The rules every change follows, whoever or whatever writes it. A coding agent
 reaches this section through `AGENTS.md`, so it is written for both. Code
-comments in the tree sometimes call these the house rules, and the copy rules
-the house voice or the Voice rule: this section is what those names mean.
+comments in the tree sometimes cite a house rule, the house voice or the Voice
+rule. Those names belong to the maintainers' wider working rules. This section
+is the part of them every change follows, and **Copy** below is the house
+voice. A comment that cites a house rule not listed here states the rule
+itself.
 
 **Before you start.** Find or open an issue for anything bigger than a typo,
 and say on it that you are working on it. A bug you find along the way gets an
@@ -1902,11 +1905,14 @@ issue of its own rather than joining the one you hold.
 
 **Branches and commits.**
 
-- Without write access to this repository, fork it on GitHub, clone the fork,
-  and sync the fork's `main` with this one before you branch. The pre-push
-  gate compares your branch against `origin/main`, and in a clone of a fork
-  `origin` is the fork, so a stale fork `main` gives the coverage patch gate
-  and the example triggers the wrong base.
+- Without write access to this repository, push your branch to a fork. The
+  simplest way: in the clone of this repository from
+  [Getting started](#getting-started), add your fork as a second remote and
+  push there, so `origin/main` stays this repository's `main` and there is
+  nothing to sync. If you clone the fork instead, sync its `main` with this one
+  before you branch: the pre-push gate compares your branch against
+  `origin/main`, and in a clone of a fork `origin` is the fork, so a stale fork
+  `main` gives the coverage patch gate and the example triggers the wrong base.
 - Branch from an up-to-date `main` and name the branch after the issue:
   `<issue>-<slug>`.
 - Every commit subject is `type(scope): imperative summary`. The type is one of
