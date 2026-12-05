@@ -1,11 +1,24 @@
 import { SnippetCard } from "@/components/ui/snippet-card";
 import { POINT_YOUR_APP_SNIPPETS as SNIPPETS } from "@/components/docs/point-your-app-snippets";
+import { DemoVideo } from "@/components/ui/demo-video";
 
 # Point your app at it
 
 Your app talks to PayPal Emulator the way it talks to PayPal: it exchanges a client id and secret for a token at `POST /v1/oauth2/token`, then sends that token as a bearer on every call ([PayPal's authentication guide](https://developer.paypal.com/api/rest/authentication/)). Only two things change: the base URL, and offline, the credentials. This page shows that change for each stack, and how to check it took.
 
+<DemoVideo
+  className="mt-6"
+  src="/videos/offline-oauth-token.mp4"
+  poster="/videos/offline-oauth-token-poster.png"
+  width={960}
+  height={560}
+  label="The client credentials exchange, offline"
+  description="Your app posts its client id and secret to PayPal Emulator's /v1/oauth2/token and gets an access token back; offline any non-empty pair is accepted. It then creates an order with that token as its bearer and gets 201 CREATED. Nothing reaches PayPal."
+/>
+
 Every snippet here is the one the [Connect](/dashboard/connect) page shows, read from the same source, with PayPal Emulator on its default port 2999. Connect fills in the port PayPal Emulator is actually on.
+
+![The Connect page, with the .env snippet holding the base URL and offline credentials highlighted, above one tab per kind of client](/images/docs/connect-your-app.png)
 
 ## The one rule
 

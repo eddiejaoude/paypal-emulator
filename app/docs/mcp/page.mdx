@@ -21,6 +21,8 @@ The variable changes only whether the endpoint is on. Every check under [Safety]
 
 There's no separate process to launch: the endpoint is a route handler inside PayPal Emulator's own server, so it's live at `http://127.0.0.1:2999/api/mcp` the moment you enable it.
 
+![The header's MCP chip turned on, with its panel open showing the endpoint and the command that connects Claude Code](/images/docs/mcp-connect-command.png)
+
 ## Connect your agent
 
 PayPal Emulator speaks the **Streamable HTTP** transport, so clients connect to a URL (no stdio process to spawn).

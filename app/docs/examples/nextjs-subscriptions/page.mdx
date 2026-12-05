@@ -58,6 +58,8 @@ A sale id is recorded once. PayPal retries a delivery it believes failed, so the
 
 ## Renewals and failed payments
 
+![A subscriber's Simulate menu on PayPal Emulator's Subscriptions page, each time-travel entry naming the webhook it delivers to the app](/images/docs/subscriptions-simulate-menu.png)
+
 Real PayPal bills on the calendar. Offline, the subscriber's row on PayPal Emulator's [Subscriptions page](http://localhost:2999/dashboard/subscriptions) has a **Simulate** menu that stands in for time passing, and every entry delivers to the app like a real cycle would:
 
 - **End trial** while the 14-day trial runs, then **Renew now**: one `PAYMENT.SALE.COMPLETED` each, a new sale id each time.

@@ -10,6 +10,8 @@ PayPal Emulator makes **two separate choices**, and one action that changes both
 
 Choosing or adding a sandbox app does **not** change the API target. That is deliberate: a demo running on sample data must not start making real calls because someone added an app to a list. The one exception is the **first run**: the setup wizard's "Add a sandbox" both stores the app and switches PayPal Emulator to PayPal's sandbox, because at that moment you have said what you came for. Every later add, from the header **+** or from **Settings → Sandbox**, stores and selects and leaves the target alone.
 
+![The dashboard with its two controls highlighted: the API target at the foot of the sidebar, pinned to the local emulator, and the Sandbox app chip in the header](/images/docs/modes-api-target-and-sandbox-app.png)
+
 In a window narrower than 1280px, the sync chip, the forward target chip, the tunnel chip and the MCP chip sit behind one **Status** button at the right of the header, so the header stays one row. Open it to reach them. When one of them is red, the button shows a red dot and how many need attention.
 
 ## The two API targets
