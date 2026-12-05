@@ -1,13 +1,19 @@
 /**
- * The public docs site's address and which links it keeps (#1434).
+ * The public docs site's address, which links it keeps, and what it tells
+ * search engines (#1434).
  *
  * The base path decides every URL the export writes, and isLocalOnlyRoute
  * decides which docs links survive on a site that has no dashboard. A wrong
  * answer in either is a site full of 404s, so the boundaries are pinned here:
  * the address forms a maintainer can type, and the hrefs that only look like
- * a docs route.
+ * a docs route. The sitemap and robots routes answer differently in the
+ * local app and on the site, and both halves are held.
  */
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import robots from "@/app/robots";
+import sitemap from "@/app/sitemap";
 import {
   docsSite,
   docsSiteFromUrl,
@@ -121,5 +127,65 @@ describe("isLocalOnlyRoute", () => {
     expect(isLocalOnlyRoute("/setup")).toBe(true);
     expect(isLocalOnlyRoute("/docs/modes#offline")).toBe(false);
     expect(isLocalOnlyRoute("/")).toBe(false);
+  });
+});
+
+describe("sitemap.xml", () => {
+  it("is empty in the local app, which has nothing to crawl", () => {
+    vi.stubEnv("PAYPAL_EMULATOR_DOCS_SITE_URL", "");
+    expect(sitemap()).toEqual([]);
+  });
+
+  it("lists the landing page and every docs page once, under the site's path", () => {
+    vi.stubEnv(
+      "PAYPAL_EMULATOR_DOCS_SITE_URL",
+      "https://eddiejaoude.github.io/paypal-emulator",
+    );
+    const urls = sitemap().map((entry) => entry.url);
+    const pages = readdirSync(join(process.cwd(), "app", "docs"), {
+      recursive: true,
+      encoding: "utf8",
+    }).filter((file) => file.endsWith("page.mdx"));
+
+    expect(urls[0]).toBe("https://eddiejaoude.github.io/paypal-emulator/");
+    expect(urls).toContain(
+      "https://eddiejaoude.github.io/paypal-emulator/docs/",
+    );
+    expect(urls).toContain(
+      "https://eddiejaoude.github.io/paypal-emulator/docs/guides/run-in-ci/",
+    );
+    expect(urls).toHaveLength(pages.length + 1);
+    expect(new Set(urls).size).toBe(urls.length);
+    for (const url of urls) {
+      expect(url).toMatch(
+        /^https:\/\/eddiejaoude\.github\.io\/paypal-emulator\/(docs\/([a-z0-9-]+\/)*)?$/,
+      );
+    }
+  });
+
+  it("starts at the domain root when the site has no base path", () => {
+    vi.stubEnv("PAYPAL_EMULATOR_DOCS_SITE_URL", "https://docs.example.com");
+    const urls = sitemap().map((entry) => entry.url);
+
+    expect(urls[0]).toBe("https://docs.example.com/");
+    expect(urls).toContain("https://docs.example.com/docs/modes/");
+  });
+});
+
+describe("robots.txt", () => {
+  it("asks crawlers to stay out of the local app", () => {
+    vi.stubEnv("PAYPAL_EMULATOR_DOCS_SITE_URL", "");
+    expect(robots()).toEqual({ rules: { userAgent: "*", disallow: "/" } });
+  });
+
+  it("lets crawlers into the docs site and names its sitemap", () => {
+    vi.stubEnv(
+      "PAYPAL_EMULATOR_DOCS_SITE_URL",
+      "https://eddiejaoude.github.io/paypal-emulator/",
+    );
+    expect(robots()).toEqual({
+      rules: { userAgent: "*", allow: "/" },
+      sitemap: "https://eddiejaoude.github.io/paypal-emulator/sitemap.xml",
+    });
   });
 });
