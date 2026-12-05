@@ -18,7 +18,10 @@ import { useEffect, useId, useRef } from "react";
  * on its own and never loops: a voice that talks over the page uninvited, or
  * starts again when it ends, is worse than a poster. It plays with sound when
  * pressed, and its WebVTT captions are on by default (WCAG 1.2.2), so the
- * narration reaches a reader who cannot or will not turn the sound on.
+ * narration reaches a reader who cannot or will not turn the sound on. It
+ * fetches nothing but its poster until it is pressed: an explainer is a few
+ * megabytes that most visitors never play, and `preload="metadata"` let the
+ * browser buffer a varying share of it on every page view.
  *
  * `width` and `height` are the file's own, so the box is reserved before the
  * poster loads.
@@ -76,7 +79,7 @@ export function DemoVideo({
         muted={!narrated}
         loop={!narrated}
         playsInline
-        preload="metadata"
+        preload={narrated ? "none" : "metadata"}
         aria-label={label}
         aria-describedby={descriptionId}
         className="h-auto w-full rounded-xl border border-zinc-800 bg-zinc-950"

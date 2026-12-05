@@ -75,6 +75,7 @@ describe("DemoVideo", () => {
     expect(video.muted).toBe(false);
     expect(video.loop).toBe(false);
     expect(video.controls).toBe(true);
+    expect(video.preload).toBe("none");
     const track = video.querySelector("track")!;
     expect(track.kind).toBe("captions");
     expect(track.getAttribute("src")).toBe("/videos/demo.vtt");
