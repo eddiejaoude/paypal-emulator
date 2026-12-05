@@ -8,6 +8,7 @@ import { BetaPill } from "@/components/ui/beta-pill";
 import { BETA_NOTICE } from "@/lib/project-status-copy";
 import { LANDING_CARDS } from "@/lib/features";
 import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
+import { docsSite } from "@/lib/docs-site.mjs";
 
 export const metadata: Metadata = {
   title:
@@ -165,6 +166,9 @@ function GitHubLink({ className }: { className: string }) {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function Home() {
+  // On the public docs site there is no dashboard to open: its links go, and
+  // the docs take the primary button (#1434).
+  const onDocsSite = docsSite() !== null;
   return (
     <div className="min-h-screen bg-zinc-950">
       {/* Nav */}
@@ -177,12 +181,14 @@ export default function Home() {
           >
             Docs
           </Link>
-          <Link
-            href="/dashboard"
-            className="rounded-md px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-100"
-          >
-            Dashboard
-          </Link>
+          {!onDocsSite && (
+            <Link
+              href="/dashboard"
+              className="rounded-md px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-100"
+            >
+              Dashboard
+            </Link>
+          )}
           <GitHubLink className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-100" />
         </div>
       </nav>
@@ -213,17 +219,20 @@ export default function Home() {
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link
-              href="/dashboard"
+              href={onDocsSite ? "/docs" : "/dashboard"}
               className="rounded-lg bg-zinc-50 px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200"
             >
-              Open the dashboard <span aria-hidden="true">→</span>
+              {onDocsSite ? "Read the docs" : "Open the dashboard"}{" "}
+              <span aria-hidden="true">→</span>
             </Link>
-            <Link
-              href="/docs"
-              className="rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
-            >
-              Read the docs
-            </Link>
+            {!onDocsSite && (
+              <Link
+                href="/docs"
+                className="rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+              >
+                Read the docs
+              </Link>
+            )}
             <GitHubLink className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100" />
           </div>
 
@@ -422,12 +431,14 @@ export default function Home() {
               >
                 Docs
               </Link>
-              <Link
-                href="/dashboard"
-                className="transition-colors hover:text-zinc-300"
-              >
-                Dashboard
-              </Link>
+              {!onDocsSite && (
+                <Link
+                  href="/dashboard"
+                  className="transition-colors hover:text-zinc-300"
+                >
+                  Dashboard
+                </Link>
+              )}
               <GitHubLink className="flex items-center gap-1.5 transition-colors hover:text-zinc-300" />
               <span>MIT license</span>
             </div>

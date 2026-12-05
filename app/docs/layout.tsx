@@ -1,6 +1,20 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsNav, DocsNavDisclosure } from "@/components/docs/docs-nav";
 import { IconPayPalEmulatorMark } from "@/components/ui/icons";
+import { docsSite } from "@/lib/docs-site.mjs";
+
+/**
+ * Each docs page names itself in its own `metadata`, and check:docs fails a
+ * page that does not (#1434). The template does not reach app/docs/page.mdx,
+ * which shares this layout's segment, so the index names itself in full.
+ */
+export const metadata: Metadata = {
+  title: {
+    template: "%s · PayPal Emulator",
+    default: "PayPal Emulator documentation",
+  },
+};
 
 /**
  * Documentation shell — its own minimal chrome, separate from the
@@ -12,6 +26,15 @@ export default function DocsLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // The public docs site has no dashboard; its way out is the landing page
+  // (#1434).
+  const back = docsSite()
+    ? { href: "/", label: "PayPal Emulator home", short: "Home" }
+    : {
+        href: "/dashboard",
+        label: "Back to the dashboard",
+        short: "Dashboard",
+      };
   return (
     <div className="flex min-h-screen bg-zinc-950">
       <a
@@ -28,10 +51,10 @@ export default function DocsLayout({
         <DocsNav />
         <div className="border-t border-zinc-800 px-4 py-3">
           <Link
-            href="/dashboard"
+            href={back.href}
             className="text-xs text-zinc-400 transition-colors hover:text-zinc-300"
           >
-            <span aria-hidden="true">←</span> Back to the dashboard
+            <span aria-hidden="true">←</span> {back.label}
           </Link>
         </div>
       </aside>
@@ -44,10 +67,10 @@ export default function DocsLayout({
       >
         <DocsBrand className="px-5 md:hidden">
           <Link
-            href="/dashboard"
+            href={back.href}
             className="ml-auto text-xs text-zinc-400 transition-colors hover:text-zinc-300"
           >
-            <span aria-hidden="true">←</span> Dashboard
+            <span aria-hidden="true">←</span> {back.short}
           </Link>
         </DocsBrand>
         <DocsNavDisclosure />

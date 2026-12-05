@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 import createMDX from "@next/mdx";
+import { docsSite } from "./lib/docs-site.mjs";
+
+// Set only by scripts/docs-export.mjs, which builds the public docs site from
+// a copy of the tree holding just the landing page and /docs (#1434).
+const docs = docsSite();
 
 // Security headers and the Content Security Policy are set per request in
 // proxy.ts, because the policy carries a per-request nonce (#870).
@@ -21,16 +26,30 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["cloudflared"],
   // The docs section (/docs) is written in MDX.
   pageExtensions: ["ts", "tsx", "md", "mdx"],
-  async redirects() {
-    return [
-      {
-        // The page was renamed Orders → Payments; keep old links working.
-        source: "/dashboard/orders/:path*",
-        destination: "/dashboard/payments/:path*",
-        permanent: true,
-      },
-    ];
-  },
+  ...(docs
+    ? {
+        // Static files for GitHub Pages, served under the site's path. Every
+        // page is written as <route>/index.html, because Pages answers
+        // /docs/modes with a redirect to /docs/modes/ whenever a directory of
+        // that name exists, and only then looks for an index.html in it. A
+        // static export cannot redirect, and the renamed dashboard route
+        // below is not on the docs site anyway.
+        output: "export",
+        basePath: docs.basePath,
+        trailingSlash: true,
+      }
+    : {
+        async redirects() {
+          return [
+            {
+              // The page was renamed Orders → Payments; keep old links working.
+              source: "/dashboard/orders/:path*",
+              destination: "/dashboard/payments/:path*",
+              permanent: true,
+            },
+          ];
+        },
+      }),
 };
 
 const withMDX = createMDX({

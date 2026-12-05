@@ -32,6 +32,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:docs": "node scripts/check-docs.mjs",
+    "docs:export": "node scripts/docs-export.mjs",
     "clean": "node scripts/clean.mjs",
     "bundle:routes": "node scripts/route-bundle.mjs",
     "audit:prod": "node scripts/audit-gate.mjs",

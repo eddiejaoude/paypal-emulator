@@ -53,6 +53,7 @@ describe("npm run clean", () => {
     const root = seed({
       dirs: [
         ".next",
+        "out",
         "coverage",
         ".coverage",
         "playwright-report",
@@ -73,6 +74,7 @@ describe("npm run clean", () => {
       ".tmp-catalog-unit",
       ".tmp-lockfile-unit",
       "coverage",
+      "out",
       "playwright-report",
       "test-results",
     ]);

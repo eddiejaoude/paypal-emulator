@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { FEATURES_BY_AREA } from "@/lib/features";
 import { headingSlug } from "@/lib/heading-slug.mjs";
+import { isLocalOnlyRoute } from "@/lib/docs-site.mjs";
 
 /**
  * The full feature matrix, rendered from `lib/features.ts` — the same list the
@@ -51,12 +52,20 @@ export function FeatureMatrix() {
                       {f.summary}
                     </td>
                     <td className="border-b border-zinc-800/60 px-4 py-2.5 align-top text-xs">
-                      <Link
-                        href={f.href}
-                        className="whitespace-nowrap text-blue-400 underline underline-offset-2 hover:text-blue-300"
-                      >
-                        {f.href}
-                      </Link>
+                      {/* On the public docs site, where the dashboard is not
+                          (#1434), the route still says where to look. */}
+                      {isLocalOnlyRoute(f.href) ? (
+                        <span className="whitespace-nowrap text-zinc-300">
+                          {f.href}
+                        </span>
+                      ) : (
+                        <Link
+                          href={f.href}
+                          className="whitespace-nowrap text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                        >
+                          {f.href}
+                        </Link>
+                      )}
                     </td>
                   </tr>
                 ))}

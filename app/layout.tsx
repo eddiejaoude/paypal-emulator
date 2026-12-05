@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { docsSite } from "@/lib/docs-site.mjs";
 // Self-hosted via the geist npm package (defines --font-geist-sans/-mono) —
 // next/font/google downloads fonts at build time, which breaks offline builds.
 import { GeistSans } from "geist/font/sans";
@@ -15,12 +16,20 @@ import "./globals.css";
  */
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "PayPal Emulator",
-  description: "Local developer dashboard for PayPal integrations, in beta.",
-  // icon.tsx generates the >_ favicon — suppress the static favicon.ico
-  icons: { icon: "/icon" },
-};
+export function generateMetadata(): Metadata {
+  const docs = docsSite();
+  return {
+    title: "PayPal Emulator",
+    description: "Local developer dashboard for PayPal integrations, in beta.",
+    // The public docs site's absolute URLs (the sitemap's) start here (#1434).
+    // The local app has no public address to give.
+    metadataBase: docs ? new URL(docs.url) : null,
+    // icon.tsx generates the >_ favicon — suppress the static favicon.ico.
+    // Spelled with the base path: Next leaves this URL as written, and on the
+    // docs site (#1434) a bare /icon is the owner's root, not this site.
+    icons: { icon: `${docs?.basePath ?? ""}/icon` },
+  };
+}
 
 export default function RootLayout({
   children,
