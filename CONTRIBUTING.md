@@ -1044,6 +1044,7 @@ npm run test:unit         # vitest unit + component projects (status mappings, c
 npm run test:unit:populated # the unit suite in a throwaway worktree whose .paypal-emulator/ has data: the case #285 broke
 npm run test:e2e:coverage # the e2e suite under coverage — what the coverage gate merges
 npm run check:docs        # documentation drift: the Configuration page + .env.example, the known PAYPAL_EMULATOR_* names, module-load env reads, the project tree, links, routes, anchors, placeholders, architecture citations, contents lists, line length
+npm run docs:screenshots  # rebuild every docs screenshot in public/images/docs (builds, then serves offline on port 2999)
 npm run examples:check    # every example app under examples/: format:check, lint, typecheck, test:unit (npm ci first when needed)
 npm run examples:e2e -- origin/main # each example app's Playwright suite, when origin/main...HEAD changes one of its triggers; no base runs all
 npm run test:contract     # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
@@ -1674,21 +1675,21 @@ gate: no network, no crawler, no deployment, just the working tree. It is the
 `checks` job's second command, straight after prettier, and prints every
 problem as `file:line: message`:
 
-| Check          | What it enforces                                                                                                                                                                                                                                                                                                                |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/` or a root config has a row in the Configuration table of `app/docs/configuration/page.mdx` (served at `/docs/configuration`), and every row is still read. A variable named in a comment is prose about it, not a read                                 |
-| `env-known`    | Every `PAYPAL_EMULATOR_*` name read on that same surface is listed in `lib/env-names.mjs`, the list the boot checks the environment against to warn about an unknown variable, and every name listed there is still read                                                                                                        |
-| `env-lazy`     | No module under `lib/`, `app/` or `components/` captures an environment answer as it loads: neither a module-scope `process.env` read nor a module-scope call to a module that answers from one. `ALLOWLIST.envAtLoad` holds the exceptions with the reason each value cannot change within the process                         |
-| `env-example`  | Every row in that table is offered in `.env.example` (commented out counts), and every variable `.env.example` offers has a row                                                                                                                                                                                                 |
-| `tree`         | Every path a fenced project tree draws exists, and is a file or a directory as drawn                                                                                                                                                                                                                                            |
-| `counts`       | Every number a doc states about the tree (the project tree's "N Server Action modules", above) is the number the tree holds; the entries live in `COUNTED_CLAIMS`                                                                                                                                                               |
-| `links`        | Relative Markdown/MDX links point at files that exist                                                                                                                                                                                                                                                                           |
-| `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler or metadata route (this is what covers the landing page's feature cards, wherever their inventory lives) |
-| `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                           |
-| `anchors`      | Every `#heading-anchor` referenced in the repo exists in the file (or MDX page) it points at                                                                                                                                                                                                                                    |
-| `architecture` | Every source range an architecture diagram cites (any `**/*.architecture.json` in the repository) is inside a file that exists, and still contains the match string its sibling `*.citations.json` names for it. See [Architecture diagram citations](#architecture-diagram-citations)                                          |
-| `toc`          | `README.md` and `CONTRIBUTING.md` each open with a `## Contents` list that links every `##` section after it, in order, and nothing else                                                                                                                                                                                        |
-| `line-length`  | No line of `README.md` or `CONTRIBUTING.md` is longer than 1000 characters                                                                                                                                                                                                                                                      |
+| Check          | What it enforces                                                                                                                                                                                                                                                                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/` or a root config has a row in the Configuration table of `app/docs/configuration/page.mdx` (served at `/docs/configuration`), and every row is still read. A variable named in a comment is prose about it, not a read                                                       |
+| `env-known`    | Every `PAYPAL_EMULATOR_*` name read on that same surface is listed in `lib/env-names.mjs`, the list the boot checks the environment against to warn about an unknown variable, and every name listed there is still read                                                                                                                              |
+| `env-lazy`     | No module under `lib/`, `app/` or `components/` captures an environment answer as it loads: neither a module-scope `process.env` read nor a module-scope call to a module that answers from one. `ALLOWLIST.envAtLoad` holds the exceptions with the reason each value cannot change within the process                                               |
+| `env-example`  | Every row in that table is offered in `.env.example` (commented out counts), and every variable `.env.example` offers has a row                                                                                                                                                                                                                       |
+| `tree`         | Every path a fenced project tree draws exists, and is a file or a directory as drawn                                                                                                                                                                                                                                                                  |
+| `counts`       | Every number a doc states about the tree (the project tree's "N Server Action modules", above) is the number the tree holds; the entries live in `COUNTED_CLAIMS`                                                                                                                                                                                     |
+| `links`        | Relative Markdown/MDX links point at files that exist                                                                                                                                                                                                                                                                                                 |
+| `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler, metadata route or file under `public/` (this is what covers the landing page's feature cards, wherever their inventory lives) |
+| `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                                                 |
+| `anchors`      | Every `#heading-anchor` referenced in the repo exists in the file (or MDX page) it points at                                                                                                                                                                                                                                                          |
+| `architecture` | Every source range an architecture diagram cites (any `**/*.architecture.json` in the repository) is inside a file that exists, and still contains the match string its sibling `*.citations.json` names for it. See [Architecture diagram citations](#architecture-diagram-citations)                                                                |
+| `toc`          | `README.md` and `CONTRIBUTING.md` each open with a `## Contents` list that links every `##` section after it, in order, and nothing else                                                                                                                                                                                                              |
+| `line-length`  | No line of `README.md` or `CONTRIBUTING.md` is longer than 1000 characters                                                                                                                                                                                                                                                                            |
 
 So: add an environment variable, document it in the same PR. Rename a
 heading, and every link to it is found for you. `http://localhost:2999/…`
@@ -1817,6 +1818,33 @@ surface:
 
 It runs in `npm run test:unit`, needs no server, and reads the docs as text
 on purpose: the point is to catch the copy, not the code.
+
+### Docs screenshots
+
+Every image in the docs is generated. `npm run docs:screenshots` builds the
+app, serves it offline on port 2999 against its own throwaway data directory
+(`.paypal-emulator-e2e/docs-screenshots/`, wiped first, never your
+`.paypal-emulator/`), opens each surface with the built-in sample data, a
+frozen clock and UTC, and writes the full window inside the PayPal Emulator
+frame, with its highlights, to `public/images/docs/`. Stop your own
+`npm run dev` first: the images print the app's own URLs, so the generator
+needs the port the docs quote.
+
+The shots are listed in the files under `scripts/docs-screenshots/shots/`,
+one entry per image, captured in the order the index lists them: the route, the
+steps that reach the state worth showing, and what to highlight. Add an
+entry, then embed the image in its page as
+`![What the image shows](/images/docs/name.png)`, and rebuild one image with
+`npm run docs:screenshots -- -g name`. The images are committed, so rebuild
+the ones a UI change moves in the same pull request.
+`tests/unit/docs-screenshots.test.ts` fails when a docs page shows an image
+no shot makes, a shot's image is missing or the wrong size, or a file in
+`public/images/docs/` belongs to no shot.
+
+The demo videos are not generated: `public/videos/` holds the recordings and
+their poster frames, and the docs and the landing page play them through
+`components/ui/demo-video.tsx`, which starts a video on its own only when the
+reader has not asked for reduced motion.
 
 ## Guidelines
 
