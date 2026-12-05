@@ -443,19 +443,20 @@ they only decide who is asked.
 
 ## Secret scanning
 
-**GitHub secret scanning and push protection are not enabled on this
-repository.** Checked on 2026-10-08: `gh api repos/eddiejaoude/paypal-emulator`
-reports a private repository with `"security_and_analysis": null`, and the
-secret scanning alerts endpoint answers `404 Secret scanning is disabled on
-this repository.` GitHub documents secret scanning for a private repository as
-available only when it is organization-owned with GitHub Secret Protection, or
-user-owned under Enterprise Managed Users or GitHub Enterprise Server
+**GitHub secret scanning and push protection are enabled on this
+repository.** Both are free on a public repository
 ([About secret scanning](https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning)).
-This repository is user-owned, so moving it or buying that plan would be the
-way to turn them on, and that is the maintainer's decision.
+GitHub turns them on by default only for a repository created public, so they
+were turned on by hand when this one went public;
+`gh api repos/eddiejaoude/paypal-emulator --jq .security_and_analysis` shows
+`secret_scanning` and `secret_scanning_push_protection` as `enabled`. Secret
+scanning raises an alert for a credential it recognizes anywhere in the
+history, and push protection refuses a push that adds one. Both run on
+GitHub's side, once the commit has already left your machine, and both match
+only the credential formats GitHub knows.
 
-GitHub Actions is off for this repository as well, so no CI job scans either.
-The control is the two git hooks, which run
+GitHub Actions is off for this repository, so no CI job scans. The first
+control is the two git hooks, which run
 [gitleaks](https://github.com/gitleaks/gitleaks) with `.gitleaks.toml` (#834):
 
 - `.husky/pre-commit` scans the staged changes, so a secret never enters a
@@ -469,9 +470,9 @@ The control is the two git hooks, which run
 Both refuse, with the install instruction, when gitleaks is not installed.
 What they cannot stop is a contributor who passes `--no-verify` to both
 `git commit` and `git push`, or who never ran `npm install` and so has no
-hooks wired: that gap is the cost
-of a local control, and it is why enabling the GitHub features stays worth
-doing. A secret that reaches a commit is treated as compromised and rotated,
+hooks wired: that gap is the cost of a local control, and push protection is
+what stands behind it on GitHub's side. A secret that reaches a commit is
+treated as compromised and rotated,
 not just deleted, because the history keeps it. How to handle a hit is in
 [CONTRIBUTING.md](./CONTRIBUTING.md#secret-scanning).
 

@@ -37,7 +37,7 @@ You need Node.js 24 and npm 11. `.nvmrc` pins the exact version, so
 `nvm use` (or `fnm use`) selects it.
 
 ```bash
-git clone https://github.com/eddiejaoude/paypal-emulator.git paypal-emulator   # private: needs a GitHub account with access
+git clone https://github.com/eddiejaoude/paypal-emulator.git paypal-emulator
 cd paypal-emulator
 npm install
 npm run dev

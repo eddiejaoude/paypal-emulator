@@ -35,9 +35,8 @@ on Node 26.8.2, `.nvmrc` pins 24.20.0."). `engines` requires `node >=24` and
 stops with `EBADENGINE` instead of warning: Node 20 went end-of-life in March
 2026 and 22 is in maintenance.
 
-The repository is private, so cloning needs a GitHub account the maintainer
-has given access to; without access the clone fails at authentication. Over
-SSH, `git@github.com:eddiejaoude/paypal-emulator.git` works the same way.
+Clone over HTTPS as below, or over SSH from
+`git@github.com:eddiejaoude/paypal-emulator.git`.
 
 ```bash
 git clone https://github.com/eddiejaoude/paypal-emulator.git paypal-emulator && cd paypal-emulator
@@ -370,9 +369,10 @@ machine, which is the push.
 PayPal Emulator handles sandbox client secrets, and request and response bodies get
 pasted into fixtures, tests and docs, so both hooks run
 [gitleaks](https://github.com/gitleaks/gitleaks) with the repository's
-`.gitleaks.toml` (#834). GitHub secret scanning and push protection are not
-enabled on this repository and Actions is off, so these two hooks are the
-only control; [SECURITY.md](./SECURITY.md#secret-scanning) records that.
+`.gitleaks.toml` (#834). Actions is off, so these two hooks are the only
+control before a commit leaves your machine; GitHub secret scanning and push
+protection stand behind them once it does, and
+[SECURITY.md](./SECURITY.md#secret-scanning) records both.
 
 - **pre-commit** runs `gitleaks git --staged` before anything else, so a
   secret never enters a commit.
