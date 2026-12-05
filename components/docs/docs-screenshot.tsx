@@ -136,14 +136,17 @@ function FullSize({
         >
           <IconX size={16} />
         </Button>
-        {/* alt="" because the dialog already carries the alt text as its name. */}
+        {/* alt="" because the dialog already carries the alt text as its
+            name. mt-14 leaves ✕ (m-4 + h-10) an empty band above the image,
+            so in a window wide enough for the whole image it never covers
+            the frame's right-aligned title. */}
         <Image
           src={src}
           alt=""
           width={DOCS_SCREENSHOT_SIZE.width}
           height={DOCS_SCREENSHOT_SIZE.height}
           unoptimized
-          className="col-start-1 row-start-1 block max-w-none"
+          className="col-start-1 row-start-1 mt-14 block max-w-none"
         />
       </div>
     </div>
