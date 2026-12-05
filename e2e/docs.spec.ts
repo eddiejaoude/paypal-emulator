@@ -335,6 +335,21 @@ test.describe("Docs", () => {
     // Tab stays inside: the close button is the dialog's only control.
     await page.keyboard.press("Tab");
     await expect(close).toBeFocused();
+    // The keyboard reaches the image's far edges: with focus on ✕, the arrow
+    // keys scroll the overlay, and ✕ stays in the window while they do.
+    const overlay = dialog.locator("xpath=..");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowRight");
+    await expect
+      .poll(() =>
+        overlay.evaluate((el) => ({
+          down: el.scrollTop > 0,
+          right: el.scrollLeft > 0,
+        })),
+      )
+      .toEqual({ down: true, right: true });
+    await expect(close).toBeInViewport();
+    await expect(close).toBeFocused();
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();

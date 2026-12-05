@@ -22,8 +22,9 @@ import { lockScroll, trapTabTarget } from "@/lib/focus-trap";
  * inside, the page behind stops scrolling, and Escape, the backdrop or ✕
  * close it and hand focus back to the button.
  *
- * Unoptimized for the reason given in mdx-components.tsx: on this server the
- * image optimizer's own fetch of the file is answered 404.
+ * Unoptimized: on this server the image optimizer's own fetch of the file
+ * is answered 404 ("internal response is invalid", measured for #1428), so
+ * an optimized image renders broken.
  */
 export function DocsScreenshot({ src, alt }: { src: string; alt: string }) {
   const [open, setOpen] = useState(false);
@@ -104,9 +105,14 @@ function FullSize({
 
   return (
     // The overlay scrolls, both ways, so an image wider or taller than the
-    // window can be read to its edges; the arrow keys scroll it while focus
-    // sits on ✕ inside it. A press on the overlay itself, outside the image,
-    // closes.
+    // window can be read to its edges, and a press on the overlay itself,
+    // outside the image, closes.
+    //
+    // ✕ shares the image's grid cell and is `sticky`, not `fixed`: sticky
+    // keeps it in the top right corner of the window as the image scrolls,
+    // and keeps it inside the overlay's scroll chain, so the arrow keys
+    // scroll the overlay while focus sits on it. A `fixed` button leaves
+    // that chain, and the arrow keys then scroll nothing.
     <div
       className="fixed inset-0 z-50 overflow-auto bg-zinc-950/90 p-4 sm:p-8"
       onClick={(e) => {
@@ -118,7 +124,7 @@ function FullSize({
         role="dialog"
         aria-modal="true"
         aria-label={alt}
-        className="mx-auto w-max"
+        className="mx-auto grid w-max"
       >
         <Button
           ref={closeRef}
@@ -126,7 +132,7 @@ function FullSize({
           size="none"
           onClick={onClose}
           aria-label="Close the full-size screenshot"
-          className="fixed right-4 top-4 z-10 h-10 w-10 rounded-md"
+          className="sticky right-4 top-4 z-10 col-start-1 row-start-1 m-4 h-10 w-10 self-start justify-self-end rounded-md"
         >
           <IconX size={16} />
         </Button>
@@ -137,7 +143,7 @@ function FullSize({
           width={DOCS_SCREENSHOT_SIZE.width}
           height={DOCS_SCREENSHOT_SIZE.height}
           unoptimized
-          className="block max-w-none"
+          className="col-start-1 row-start-1 block max-w-none"
         />
       </div>
     </div>
