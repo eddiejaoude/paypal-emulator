@@ -26,8 +26,8 @@ name: OpenAPI drift
 # ─── What this is NOT ───────────────────────────────────────────────────────
 #
 # Not the freshness claim on its own. `.husky/pre-push` runs the same script on
-# every push, because a schedule that cannot run — Actions disabled, allowance
-# spent, or GitHub's own 60-day inactivity cutoff for scheduled workflows —
+# every push, because a schedule that cannot run — Actions disabled, or
+# GitHub's own 60-day inactivity cutoff for scheduled workflows —
 # says nothing about being off, and that silence is the failure #338 is about.
 # This workflow is the redundant checker that catches drift during a week when
 # nobody pushes.

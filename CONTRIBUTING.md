@@ -37,8 +37,8 @@ stops with `EBADENGINE` instead of warning: Node 20 went end-of-life in March
 
 Clone over HTTPS as below, or over SSH from
 `git@github.com:eddiejaoude/paypal-emulator.git`. Without write access, fork
-the repository on GitHub and clone your fork instead: a pull request comes
-from a branch on the fork.
+the repository on GitHub too: a pull request comes from a branch you push to
+your fork.
 
 ```bash
 git clone https://github.com/eddiejaoude/paypal-emulator.git paypal-emulator && cd paypal-emulator
