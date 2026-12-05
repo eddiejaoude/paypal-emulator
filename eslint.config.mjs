@@ -148,8 +148,9 @@ const eslintConfig = defineConfig([
     "examples/nextjs-checkout/**",
     "examples/nextjs-login/**",
     "examples/nextjs-subscriptions/**",
-    // PayPal's v6 sample pages, copied verbatim for e2e/sdk-shim.spec.ts
-    // (#620): PayPal's code, held to PayPal's own lint, not ours.
+    // PayPal's v6 sample pages, copied for e2e/sdk-shim.spec.ts with only the
+    // SDK script src changed and a comment saying so (#620, #1424): PayPal's
+    // code, held to PayPal's own lint, not ours.
     "e2e/fixtures/paypal-v6-sample/**",
   ]),
 ]);

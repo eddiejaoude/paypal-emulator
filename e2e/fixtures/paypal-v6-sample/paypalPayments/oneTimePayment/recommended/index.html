@@ -1,4 +1,12 @@
 <!doctype html>
+<!--
+  Changed by the PayPal Emulator project (github.com/eddiejaoude/paypal-emulator),
+  which is not a PayPal project: the SDK <script src> below was the v6 web SDK
+  URL in paypal-examples/v6-web-sdk-sample-integration at a318bcf (Apache-2.0,
+  LICENSE at the root of this sample). The e2e suite fills in the URL of the
+  emulator's SDK shim (e2e/support/v6-sample.ts). Nothing else in this file
+  differs.
+-->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -39,13 +47,6 @@
 
     <script src="app.js"></script>
 
-    <!--
-      Changed by PayPal Emulator: this src was the v6 web SDK URL in
-      paypal-examples/v6-web-sdk-sample-integration at a318bcf (Apache-2.0,
-      LICENSE at the root of this sample). The e2e suite fills in the URL of
-      PayPal Emulator's SDK shim (e2e/support/v6-sample.ts). Nothing else in
-      this file differs.
-    -->
     <script
       async
       src="PAYPAL_EMULATOR_SDK_SHIM_URL"
