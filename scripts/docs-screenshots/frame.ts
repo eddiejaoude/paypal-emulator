@@ -18,7 +18,9 @@ import {
  */
 
 export type Box = { x: number; y: number; width: number; height: number };
-export type PlacedHighlight = { box: Box; label: string };
+/** Which side of its outline a label goes on. */
+export type LabelPlace = "below" | "above" | "left" | "right";
+export type PlacedHighlight = { box: Box; label: string; place?: LabelPlace };
 
 const FONTS = resolve(__dirname, "../../node_modules/geist/dist/fonts");
 const font = (file: string) =>
@@ -71,26 +73,60 @@ const overlaps = (a: Box, b: Box) =>
   b.y < a.y + a.height;
 
 /**
- * Where each label goes, as CSS: below its outline when that is clear,
- * otherwise above it, and inside its top edge only when neither fits. Clear
- * means inside the capture and touching no other outline and no label
- * already placed, so two highlights side by side never stack their labels on
- * each other. A label hangs from its outline's left edge, or its right edge
- * when the outline sits in the right half, so it never runs off the capture.
+ * Where each label goes, as CSS. The candidates are below the outline, above
+ * it, to its right, to its left, and inside its top edge last; a highlight's
+ * `place` moves its own side to the front, for a shot whose first clear
+ * candidate would cover what the label is about. Clear means inside the
+ * capture and touching no other outline and no label already placed, so two
+ * highlights side by side never stack their labels. Above or below, a label
+ * hangs from its outline's left edge, or from its right edge when it would
+ * otherwise run off the capture.
  */
-function labelPositions(rings: Box[], widths: number[]): string[] {
+function labelPositions(
+  rings: Box[],
+  widths: number[],
+  places: (LabelPlace | undefined)[],
+): string[] {
   const placed: Box[] = [];
   return rings.map((r, i) => {
     const width = widths[i]!;
-    const fromRight = r.x + r.width / 2 > VIEW.width / 2;
-    const x = fromRight ? r.x + r.width - width : r.x;
-    const candidates = [
-      r.y + r.height + LABEL_GAP,
-      r.y - LABEL_GAP - LABEL_HEIGHT,
-      r.y + LABEL_GAP,
-    ]
-      .map((y) => ({ x, y, width, height: LABEL_HEIGHT }))
-      .filter((c) => c.y >= 8 && c.y + c.height <= VIEW.height - 8);
+    const x =
+      r.x + width <= VIEW.width - 8 ? r.x : Math.max(8, r.x + r.width - width);
+    const sideY = r.y + r.height / 2 - LABEL_HEIGHT / 2;
+    const sides: Record<LabelPlace, Box> = {
+      below: { x, y: r.y + r.height + LABEL_GAP, width, height: LABEL_HEIGHT },
+      above: {
+        x,
+        y: r.y - LABEL_GAP - LABEL_HEIGHT,
+        width,
+        height: LABEL_HEIGHT,
+      },
+      right: {
+        x: r.x + r.width + LABEL_GAP,
+        y: sideY,
+        width,
+        height: LABEL_HEIGHT,
+      },
+      left: {
+        x: r.x - LABEL_GAP - width,
+        y: sideY,
+        width,
+        height: LABEL_HEIGHT,
+      },
+    };
+    const order: LabelPlace[] = ["below", "above", "right", "left"];
+    const preferred = places[i];
+    const candidates = (
+      preferred ? [preferred, ...order.filter((p) => p !== preferred)] : order
+    )
+      .map((p) => sides[p])
+      .filter(
+        (c) =>
+          c.x >= 8 &&
+          c.x + c.width <= VIEW.width - 8 &&
+          c.y >= 8 &&
+          c.y + c.height <= VIEW.height - 8,
+      );
     const chosen = candidates.find(
       (c) =>
         !rings.some((other, j) => j !== i && overlaps(c, other)) &&
@@ -98,10 +134,7 @@ function labelPositions(rings: Box[], widths: number[]): string[] {
     ) ??
       candidates[0] ?? { x, y: r.y + LABEL_GAP, width, height: LABEL_HEIGHT };
     placed.push(chosen);
-    const horizontal = fromRight
-      ? `right:${VIEW.width - (r.x + r.width)}px`
-      : `left:${r.x}px`;
-    return `top:${chosen.y}px;${horizontal}`;
+    return `top:${chosen.y}px;left:${chosen.x}px`;
   });
 }
 
@@ -130,6 +163,7 @@ export function frameHtml(options: {
     rings,
     options.labelWidths ??
       options.highlights.map((h) => estimatedLabelWidth(h.label)),
+    options.highlights.map((h) => h.place),
   );
   const labels = options.highlights
     .map(

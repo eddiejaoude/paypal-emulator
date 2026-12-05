@@ -50,6 +50,13 @@ for (const shot of SHOTS) {
     await page.evaluate(() =>
       (document.activeElement as HTMLElement | null)?.blur(),
     );
+    // The dashboard scrolls inside its own shell. A scrolled WINDOW (an
+    // `#anchor` route does it) slides the header off the top and leaves an
+    // empty band at the bottom, a layout no reader sees.
+    expect(
+      await page.evaluate(() => window.scrollY),
+      "the window itself is scrolled: drop the #anchor, or scroll the shell",
+    ).toBe(0);
 
     const highlights = await Promise.all(
       shot.highlights.map(async (h) => {
@@ -67,7 +74,7 @@ for (const shot of SHOTS) {
             `"${h.label}": the target is not wholly inside the window (${JSON.stringify(box)})`,
           );
         }
-        return { box, label: h.label };
+        return { box, label: h.label, place: h.place };
       }),
     );
     const capture = await page.screenshot({
@@ -79,12 +86,16 @@ for (const shot of SHOTS) {
       viewport: DOCS_SCREENSHOT_SIZE,
       deviceScaleFactor: 1,
     });
+    // The address the page is actually at, as a browser's bar shows it: the
+    // host the docs quote and the path and query the shot landed on.
+    const url = new URL(page.url());
+    const address = `${url.host}${url.pathname}${url.search}${url.hash}`;
     try {
       const html = (labelWidths?: number[]) =>
         frameHtml({
           capture,
           title: shot.title,
-          address: `localhost:2999${shot.route}`,
+          address,
           highlights,
           labelWidths,
         });

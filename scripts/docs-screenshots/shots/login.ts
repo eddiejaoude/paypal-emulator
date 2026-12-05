@@ -42,11 +42,13 @@ export const read: Shot[] = [
         target: (page) =>
           page.getByRole("group", { name: "Synthetic identity" }),
         label: "Three synthetic identities, no password",
+        place: "right",
       },
       {
         target: (page) =>
           page.getByRole("button", { name: "Share identity and continue" }),
         label: "Sends a code for the chosen identity to your app",
+        place: "right",
       },
     ],
   },
@@ -64,6 +66,7 @@ export const read: Shot[] = [
             .getByRole("main")
             .getByText("nextjs-login-demo", { exact: true }),
         label: "The example's registered client id",
+        place: "left",
       },
       {
         target: (page) =>
@@ -73,6 +76,7 @@ export const read: Shot[] = [
               exact: true,
             }),
         label: "Returns only to the exact registered callback",
+        place: "right",
       },
     ],
   },

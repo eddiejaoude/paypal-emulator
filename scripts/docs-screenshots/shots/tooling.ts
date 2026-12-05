@@ -18,7 +18,8 @@ export const read: Shot[] = [
             .getByRole("tabpanel", { name: "Form", exact: true })
             .getByRole("group", { name: /^amount\b/ })
             .first(),
-        label: "Required fields first, from PayPal's own document",
+        label: "Required fields first",
+        place: "left",
       },
       {
         target: (page) =>
@@ -132,6 +133,7 @@ export const mutating: Shot[] = [
         target: (page) =>
           page.getByRole("button", { name: "MCP on", pressed: true }),
         label: "MCP off flips to MCP on",
+        place: "left",
       },
       {
         target: (page) => page.getByText(/^claude mcp add --transport http /),

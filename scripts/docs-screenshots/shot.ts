@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import type { LabelPlace } from "./frame";
 
 /**
  * One docs screenshot: which surface to open, how to reach the state worth
@@ -29,4 +30,9 @@ export type Highlight = {
   target: (page: Page) => Locator;
   /** Sentence case, no full stop, short enough for one line (about 50 characters). */
   label: string;
+  /**
+   * The side of the outline the label goes on, when the first clear side
+   * would cover what the label is about (frame.ts, labelPositions).
+   */
+  place?: LabelPlace;
 };

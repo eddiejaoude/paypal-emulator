@@ -599,6 +599,7 @@ paypal-emulator/
 │   ├── set-repo-url.mjs         # npm run set-repo-url — stamps a fork's own URL
 │   ├── clean.mjs                # npm run clean: removes build, test and coverage output, never .paypal-emulator
 │   ├── demo.mjs                 # npm run demo: PayPal Emulator and the checkout demo together, offline
+│   ├── docs-screenshots/        # npm run docs:screenshots: every image in public/images/docs, rebuilt from the app
 │   ├── route-bundle.mjs         # npm run bundle:routes: First Load JS per route, read from an existing .next/
 │   ├── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
 │   └── workflows-run.mjs        # npm run workflows:run: saved workflows, headless, for local CI

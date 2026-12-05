@@ -152,7 +152,7 @@ export const read: Shot[] = [
   {
     name: "failure-simulation-chaos-settings",
     docs: "/docs/failure-simulation",
-    route: "/dashboard/settings?tab=testing#chaos",
+    route: "/dashboard/settings?tab=testing",
     title: "Settings: chaos",
     ready: (page) => page.getByLabel("Added latency"),
     highlights: [
