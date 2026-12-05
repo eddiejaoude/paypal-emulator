@@ -116,23 +116,28 @@ function labelPositions(
     };
     const order: LabelPlace[] = ["below", "above", "right", "left"];
     const preferred = places[i];
-    const candidates = (
-      preferred ? [preferred, ...order.filter((p) => p !== preferred)] : order
-    )
-      .map((p) => sides[p])
-      .filter(
-        (c) =>
-          c.x >= 8 &&
-          c.x + c.width <= VIEW.width - 8 &&
-          c.y >= 8 &&
-          c.y + c.height <= VIEW.height - 8,
-      );
-    const chosen = candidates.find(
+    const inside: Box = { x, y: r.y + LABEL_GAP, width, height: LABEL_HEIGHT };
+    const candidates = [
+      ...(preferred
+        ? [preferred, ...order.filter((p) => p !== preferred)]
+        : order
+      ).map((p) => sides[p]),
+      inside,
+    ].filter(
       (c) =>
-        !rings.some((other, j) => j !== i && overlaps(c, other)) &&
-        !placed.some((p) => overlaps(c, p)),
-    ) ??
-      candidates[0] ?? { x, y: r.y + LABEL_GAP, width, height: LABEL_HEIGHT };
+        c.x >= 8 &&
+        c.x + c.width <= VIEW.width - 8 &&
+        c.y >= 8 &&
+        c.y + c.height <= VIEW.height - 8,
+    );
+    const chosen =
+      candidates.find(
+        (c) =>
+          !rings.some((other, j) => j !== i && overlaps(c, other)) &&
+          !placed.some((p) => overlaps(c, p)),
+      ) ??
+      candidates[0] ??
+      inside;
     placed.push(chosen);
     return `top:${chosen.y}px;left:${chosen.x}px`;
   });

@@ -25,6 +25,8 @@ export const read: Shot[] = [
         target: (page) =>
           page.getByRole("region", { name: "Request", exact: true }),
         label: "The exact request, on screen before you send it",
+        // Above, over the dimmed banner: below sits the Response heading.
+        place: "above",
       },
     ],
   },
@@ -138,6 +140,8 @@ export const mutating: Shot[] = [
       {
         target: (page) => page.getByText(/^claude mcp add --transport http /),
         label: "The command that connects your agent",
+        // Left, over the dimmed page: below sits the panel's next line.
+        place: "left",
       },
     ],
   },
