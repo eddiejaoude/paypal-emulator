@@ -1,3 +1,9 @@
+export const metadata = {
+  title: "Workflows",
+  description:
+    "Save a PayPal lifecycle as a workflow of ordered requests, carried values, assertions and a buyer approval pause, then rerun it against either API target.",
+};
+
 # Workflows
 
 A PayPal lifecycle is a sequence, not one request: create an order, send the buyer to approve it, capture it, refund the capture, and check the webhook that followed. A **workflow** is that sequence saved once and run again: ordered requests, values carried from one answer into the next request, assertions on every answer, and a pause where a buyer has to approve. It is at **/dashboard/workflows**, under Build & test, and `g` `f` gets you there.

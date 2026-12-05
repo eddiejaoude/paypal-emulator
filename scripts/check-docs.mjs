@@ -4,7 +4,7 @@
  *
  *   npm run check:docs
  *
- * Thirteen deterministic, repository-local checks. No network, no crawler, no
+ * Fourteen deterministic, repository-local checks. No network, no crawler, no
  * deployment: everything is answered from the files in the working tree, so it
  * runs in CI and in a pre-push loop identically.
  *
@@ -45,6 +45,9 @@
  *                nothing else (#871).
  *   line-length  No line of README.md or CONTRIBUTING.md is longer than
  *                1000 characters (#871).
+ *   metadata     Every app/docs page exports a `metadata` title and
+ *                description: the docs are a public website, where those are
+ *                what a search result shows (#1434).
  *
  * Failures print as `file:line: message` so the fix is one jump away.
  *
@@ -66,7 +69,15 @@
  * came to be missing a page in the first place. Both exports are contracts —
  * changing their shape means changing those callers, not only this script.
  */
-import { join, resolve, dirname, relative, extname, basename } from "node:path";
+import {
+  join,
+  resolve,
+  dirname,
+  relative,
+  extname,
+  basename,
+  sep,
+} from "node:path";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -79,6 +90,7 @@ const SKIP_DIRS = new Set([
   "node_modules",
   ".git",
   ".next",
+  "out",
   ".husky",
   "coverage",
   ".coverage",
@@ -1537,6 +1549,40 @@ export function checkDocs({ root = process.cwd() } = {}) {
             `this line is ${length} characters; the limit is ${LINE_LIMIT}. Wrap it, or split it into shorter paragraphs.`,
           );
       });
+  }
+
+  // ── metadata: every docs page names and describes itself ─────────────────
+  // The docs are published as a website (#1434), and a page's title and
+  // description are what a search result shows. A page without them is
+  // listed under the root layout's one generic title.
+  const docsDir = join(root, "app", "docs") + sep;
+  for (const abs of docFiles) {
+    if (!abs.startsWith(docsDir) || basename(abs) !== "page.mdx") continue;
+    const lines = readFileSync(abs, "utf8").split("\n");
+    const start = lines.findIndex((line) =>
+      line.startsWith("export const metadata = {"),
+    );
+    if (start === -1) {
+      fail(
+        "metadata",
+        abs,
+        1,
+        "exports no `metadata`. Add `export const metadata = { title, description }` above the page's heading.",
+      );
+      continue;
+    }
+    const end = lines.findIndex((line, i) => i > start && line === "};");
+    const block = lines
+      .slice(start, end === -1 ? undefined : end + 1)
+      .join("\n");
+    for (const key of ["title", "description"])
+      if (!new RegExp(`\\b${key}:\\s*"[^"\\n]+"`).test(block))
+        fail(
+          "metadata",
+          abs,
+          start + 1,
+          `\`metadata\` has no ${key}. Give it a non-empty string ${key}: the page's own, not the site's.`,
+        );
   }
 
   // ── stale exceptions ─────────────────────────────────────────────────────

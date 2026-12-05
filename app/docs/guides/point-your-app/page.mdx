@@ -1,6 +1,12 @@
 import { SnippetCard } from "@/components/ui/snippet-card";
 import { POINT_YOUR_APP_SNIPPETS as SNIPPETS } from "@/components/docs/point-your-app-snippets";
 
+export const metadata = {
+  title: "Point your app at it",
+  description:
+    "Point your app at PayPal Emulator: the base URL and credentials to change for Node, Next.js, Python, PHP, Java, .NET and curl, and how to check it worked.",
+};
+
 # Point your app at it
 
 Your app talks to PayPal Emulator the way it talks to PayPal: it exchanges a client id and secret for a token at `POST /v1/oauth2/token`, then sends that token as a bearer on every call ([PayPal's authentication guide](https://developer.paypal.com/api/rest/authentication/)). Only two things change: the base URL, and offline, the credentials. This page shows that change for each stack, and how to check it took.

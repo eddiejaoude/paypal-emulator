@@ -1,3 +1,9 @@
+export const metadata = {
+  title: "Cassettes: record & replay",
+  description:
+    "Record a PayPal sandbox session to a cassette file, then replay it offline so your tests run against real response shapes with no sandbox in the loop.",
+};
+
 # Cassettes: record & replay
 
 The [recording proxy](/docs/api-proxy) already sees every request your app makes. Cassette mode adds the other half: **record** a sandbox session to a file, then **replay** it offline. Your tests then run against your own account's real response shapes, with no sandbox in the loop, so they stop failing because PayPal was slow, rate-limited, or returned a field the emulator does not model.

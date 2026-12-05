@@ -5,6 +5,12 @@ import {
 } from "@/components/dashboard/connect-snippets";
 import { SDK_SHIM_CORE_PATH } from "@/lib/sdk-shim/protocol";
 
+export const metadata = {
+  title: "PayPal's v6 web SDK sample, offline",
+  description:
+    "Run PayPal's v6 web SDK sample integration offline against PayPal Emulator: its Node server unchanged, and its PayPal button through a stand-in SDK.",
+};
+
 # PayPal's v6 web SDK sample, offline
 
 PayPal publishes a sample integration for its v6 web SDK, [paypal-examples/v6-web-sdk-sample-integration](https://github.com/paypal-examples/v6-web-sdk-sample-integration). Its Node server runs against the local emulator with no PayPal account, no internet and no edit to PayPal's code: two dummy credentials and one preload file. Its PayPal button runs too once you change one line in the page, the SDK's script tag, to load PayPal Emulator's stand-in for PayPal's browser SDK. This page covers both halves, and what the stand-in does not do.

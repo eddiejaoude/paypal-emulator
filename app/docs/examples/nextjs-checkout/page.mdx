@@ -1,3 +1,9 @@
+export const metadata = {
+  title: "Next.js checkout example",
+  description:
+    "A separate Next.js storefront that creates, approves and captures a PayPal order against PayPal Emulator offline, with webhook verification and failure paths.",
+};
+
 # Next.js checkout example
 
 `examples/nextjs-checkout` is a customer storefront that buys one product through PayPal Emulator. It creates an Orders v2 order, sends the buyer to PayPal Emulator's local approval page, captures the payment, and verifies the webhook PayPal Emulator forwards back. It is a separate Next.js application on its own port, with its own `package.json`, lockfile, ESLint and TypeScript configuration, and its application code imports nothing from PayPal Emulator. Only its end-to-end suite does: it starts the real PayPal Emulator through the [test helper](/docs/guides/use-in-your-tests).

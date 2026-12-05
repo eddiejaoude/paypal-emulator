@@ -1,3 +1,9 @@
+export const metadata = {
+  title: "Use the emulator in your tests",
+  description:
+    "Use @paypal-emulator/test to start an isolated PayPal Emulator from Vitest, Jest or Playwright, reset it between tests, fire webhooks and approve orders.",
+};
+
 # Use the emulator in your tests
 
 `@paypal-emulator/test` runs PayPal Emulator from your test suite. It starts an isolated emulator on a free port with an empty data directory of its own, resets it between tests, fires webhooks and waits until your handler saw them, approves orders without a browser, and signs and verifies deliveries the way PayPal Emulator does. Every call is plain HTTP to the [control routes](/docs/control-api) on this machine: it imports none of PayPal Emulator's code and runs no command line tool, so it works from Vitest, Jest or Playwright.

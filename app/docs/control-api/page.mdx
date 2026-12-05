@@ -1,3 +1,9 @@
+export const metadata = {
+  title: "Control API",
+  description:
+    "HTTP control routes for tests and coding agents: reset PayPal Emulator's store, wait until it is ready, fire and sign webhooks, and read webhook deliveries.",
+};
+
 # Control API
 
 A test suite or a coding agent that drives PayPal Emulator needs things the dashboard does with clicks: reset the store between tests, wait until PayPal Emulator is ready, read how to wire an app to it, fire a webhook at the app, and check which webhooks the app was sent and what it answered. The control routes do those over plain HTTP, so a suite in any language can call them. They live under `/api/paypal-emulator/`, never under `/v1` or `/v2`, so nothing mistakes them for a PayPal API, and none of them calls PayPal.

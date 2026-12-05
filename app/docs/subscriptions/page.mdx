@@ -1,3 +1,9 @@
+export const metadata = {
+  title: "Subscriptions",
+  description:
+    "PayPal Subscriptions v1 emulated offline: every status, plan revisions, trials, renewals, dunning and time-travel, with a subscriber table built from webhooks.",
+};
+
 # Subscriptions
 
 PayPal Emulator models the Subscriptions v1 API (there is no v2, a real-API quirk the emulator preserves) and the webhook-driven reality around it: PayPal has **no list-subscribers endpoint**, so PayPal Emulator's subscriber table is built the way production systems build theirs: from `BILLING.SUBSCRIPTION.*` webhook events as they arrive.

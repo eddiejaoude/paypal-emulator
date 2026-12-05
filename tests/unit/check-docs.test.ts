@@ -36,6 +36,15 @@ function repo(files: Record<string, string>): string {
 const CONFIG_PAGE = "app/docs/configuration/page.mdx";
 
 /**
+ * A docs page as check:docs (metadata) accepts it: `source` with a title and
+ * description exported AFTER it, so every line a case asserts on keeps its
+ * number.
+ */
+function docsPage(source: string): string {
+  return `${source}\nexport const metadata = {\n  title: "Fixture",\n  description: "A fixture page.",\n};\n`;
+}
+
+/**
  * A Markdown file the toc check is satisfied with: a title, a contents list
  * of its one `##` section, then that section holding `extra` from line 11.
  */
@@ -62,14 +71,14 @@ function readme(extra = ""): string {
 /** A Configuration page whose table documents exactly `names`, from line 7. */
 function configPage(names: string[]): string {
   const rows = names.map((n) => `| \`${n}\` | No | Something. |`).join("\n");
-  return `# Configuration
+  return docsPage(`# Configuration
 
 ## Variables
 
 | Variable | Required | Description |
 | -------- | -------- | ----------- |
 ${rows}
-`;
+`);
 }
 
 /** The README and the Configuration page, as `repo()` entries. */
@@ -495,7 +504,7 @@ describe("check:docs — links, routes and anchors", () => {
   it("reports a landing-page feature card pointing at a missing route", () => {
     const root = repo({
       "README.md": readme(),
-      "app/docs/emulator/page.mdx": "# Emulator\n",
+      "app/docs/emulator/page.mdx": docsPage("# Emulator\n"),
       "app/page.tsx": [
         "const FEATURES = [",
         '  { title: "Emulator", href: "/docs/emulator" },',
@@ -518,7 +527,7 @@ describe("check:docs — links, routes and anchors", () => {
   it("follows the card inventory into lib/, not just the page that renders it", () => {
     const root = repo({
       "README.md": readme(),
-      "app/docs/emulator/page.mdx": "# Emulator\n",
+      "app/docs/emulator/page.mdx": docsPage("# Emulator\n"),
       "lib/features.ts": [
         "export const FEATURES = [",
         '  { title: "Emulator", href: "/docs/emulator" },',
@@ -592,14 +601,14 @@ describe("check:docs — links, routes and anchors", () => {
           "Read [the spec](https://developer.paypal.com/does-not-exist).",
         ].join("\n\n"),
       ),
-      "app/docs/webhooks/page.mdx": "# Webhooks\n",
+      "app/docs/webhooks/page.mdx": docsPage("# Webhooks\n"),
     });
 
     expect(problemsOf(root)).toEqual([]);
 
     const broken = repo({
       "README.md": readme("See [the docs](http://localhost:2999/docs/gone)."),
-      "app/docs/webhooks/page.mdx": "# Webhooks\n",
+      "app/docs/webhooks/page.mdx": docsPage("# Webhooks\n"),
     });
 
     expect(problemsOf(broken)).toHaveLength(1);
@@ -647,8 +656,9 @@ describe("check:docs — links, routes and anchors", () => {
       "README.md": readme(
         "See [chaos](/docs/failure-simulation?from=readme#no-such-heading).",
       ),
-      "app/docs/failure-simulation/page.mdx":
+      "app/docs/failure-simulation/page.mdx": docsPage(
         "# Failure simulation\n\n## Chaos\n",
+      ),
     });
 
     expect(problemsOf(badAnchor)).toHaveLength(1);
@@ -668,7 +678,7 @@ describe("the app's own route list", () => {
       "README.md": readme(),
       "app/page.tsx": "export default function P() {}",
       "app/setup/page.tsx": "export default function P() {}",
-      "app/docs/emulator/page.mdx": "# Emulator\n",
+      "app/docs/emulator/page.mdx": docsPage("# Emulator\n"),
       "app/(marketing)/pricing/page.tsx": "export default function P() {}",
       // A page nothing links to is exactly the case that used to vanish.
       "app/dashboard/settings/page.tsx": "export default function P() {}",
@@ -955,9 +965,9 @@ describe("check:docs — counted claims", () => {
   it("counts the pages under app/docs, and not a metadata route beside them", () => {
     const root = repo({
       "README.md": readme("The docs are an index plus 2 pages."),
-      "app/docs/page.mdx": "# Docs\n",
-      "app/docs/webhooks/page.mdx": "# Webhooks\n",
-      "app/docs/modes/page.mdx": "# Modes\n",
+      "app/docs/page.mdx": docsPage("# Docs\n"),
+      "app/docs/webhooks/page.mdx": docsPage("# Webhooks\n"),
+      "app/docs/modes/page.mdx": docsPage("# Modes\n"),
       // Answers /docs/icon, so the route table holds it — but nobody reads
       // it as a page.
       "app/docs/icon.tsx": "export default function Icon() {}\n",
@@ -973,8 +983,8 @@ describe("check:docs — counted claims", () => {
         "Contributing",
         "The docs are an index plus 3 pages.",
       ),
-      "app/docs/page.mdx": "# Docs\n",
-      "app/docs/modes/page.mdx": "# Modes\n",
+      "app/docs/page.mdx": docsPage("# Docs\n"),
+      "app/docs/modes/page.mdx": docsPage("# Modes\n"),
     });
 
     const problems = problemsOf(root);
@@ -1115,6 +1125,83 @@ describe("check:docs — line length", () => {
       lengthProblems({
         "README.md": readme(),
         "app/docs/modes/page.mdx": `# Modes\n\n${"x".repeat(1500)}\n`,
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("check:docs — docs page metadata (#1434)", () => {
+  const metadataProblems = (files: Record<string, string>) =>
+    problemsOf(repo({ "README.md": readme(), ...files })).filter(
+      (p: { check: string }) => p.check === "metadata",
+    );
+
+  it("accepts a page with its own title and description", () => {
+    expect(
+      metadataProblems({ "app/docs/modes/page.mdx": docsPage("# Modes\n") }),
+    ).toEqual([]);
+  });
+
+  it("reports a page with no metadata, the index and a nested page alike", () => {
+    const problems = metadataProblems({
+      "app/docs/page.mdx": "# Docs\n",
+      "app/docs/guides/run-in-ci/page.mdx": "# Run in CI\n",
+    });
+
+    expect(problems.map((p: { file: string }) => p.file).sort()).toEqual([
+      "app/docs/guides/run-in-ci/page.mdx",
+      "app/docs/page.mdx",
+    ]);
+    expect(problems[0]).toMatchObject({ line: 1 });
+    expect(problems[0].message).toContain("exports no `metadata`");
+  });
+
+  it("reports a missing or empty field at the metadata's line, one finding each", () => {
+    const problems = metadataProblems({
+      "app/docs/modes/page.mdx": [
+        'import { X } from "./x";',
+        "",
+        "export const metadata = {",
+        '  title: "",',
+        "};",
+        "",
+        "# Modes",
+      ].join("\n"),
+    });
+
+    expect(
+      problems.map((p: { line: number; message: string }) => [
+        p.line,
+        p.message.split(".")[0],
+      ]),
+    ).toEqual([
+      [3, "`metadata` has no title"],
+      [3, "`metadata` has no description"],
+    ]);
+  });
+
+  it("does not take a description from the page body for the metadata's", () => {
+    const problems = metadataProblems({
+      "app/docs/modes/page.mdx": [
+        "export const metadata = {",
+        '  title: "Modes",',
+        "};",
+        "",
+        "# Modes",
+        "",
+        'Set `description: "x"` in your config.',
+      ].join("\n"),
+    });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0].message).toContain("no description");
+  });
+
+  it("leaves Markdown outside app/docs, and non-page MDX inside it, alone", () => {
+    expect(
+      metadataProblems({
+        "docs/contributing/coverage.md": "# Coverage\n",
+        "app/docs/snippets/intro.mdx": "Shared text.\n",
       }),
     ).toEqual([]);
   });

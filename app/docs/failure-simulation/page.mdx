@@ -1,3 +1,9 @@
+export const metadata = {
+  title: "Failure simulation",
+  description:
+    "Test PayPal failures offline with magic amounts, the PayPal-Mock-Response negative testing header, idempotent replays, chaos settings and webhook faults.",
+};
+
 # Failure simulation
 
 The unhappy path is the hardest part of a PayPal integration, and the part you can least afford to ship untested. PayPal Emulator makes it deterministic three ways: **magic amounts** pick a failure from an order's cents, **PayPal's own `PayPal-Mock-Response` header** names a failure explicitly, and **chaos settings** break everything at once. All three work offline, with no PayPal account.
