@@ -95,3 +95,7 @@ recommendations/
 # same directory); a deliberately shared .claude/settings.json still commits.
 /.claude/*
 !/.claude/settings.json
+# A maintainer's own agent instructions (#1423): pointers to rules, boards and
+# paths on one machine. AGENTS.md is what every contributor's agent reads, so
+# it must work from a cold clone; anything personal goes here instead.
+/AGENTS.local.md
