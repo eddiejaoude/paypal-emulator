@@ -3,7 +3,7 @@
  * vendor-paypal-sdk — refresh the operation model PayPal Emulator generates PayPal
  * Server SDK code from.
  *
- *   npm run paypal:vendor-sdk          # rewrite lib/sdk-code/paypal-server-sdk.json
+ *   npm run paypal:vendor-sdk          # rewrite lib/sdk-code/paypal-server-sdk.json and .LICENSE
  *   npm run paypal:vendor-sdk -- --check  # fail if it drifted from the pin
  *
  * The API Explorer and the API Requests page turn one request into
@@ -500,7 +500,8 @@ async function download() {
 }
 
 /**
- * Refresh (or, with `--check`, compare) the generated model, and answer the
+ * Refresh (or, with `--check`, compare) the generated model and the SDK's
+ * license beside it, and answer the
  * exit code. A function rather than top-level statements so the parsers
  * above can be imported without downloading anything, the split
  * scripts/vendor-openapi.mjs uses.

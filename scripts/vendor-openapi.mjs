@@ -1887,8 +1887,9 @@ export async function main(argv = process.argv) {
 
   // Apache-2.0 section 4(a): whoever receives the slices and the catalog
   // receives a copy of the license with them. Upstream's own file at the pin,
-  // decoded as UTF-8 (it is ASCII today), so a bump that changes it shows up as drift here rather
-  // than leaving a stale copy beside documents it no longer describes (#1424).
+  // written as decoded UTF-8 (it is ASCII today) by the same pass, so a bump
+  // that changes it shows up as drift here rather than leaving a stale copy
+  // beside documents it no longer describes (#1424).
   const licenseText = (await download("LICENSE", RAW_ROOT)).toString("utf8");
   emit(join(OUT_DIR, "LICENSE"), licenseText, "LICENSE");
   console.log(

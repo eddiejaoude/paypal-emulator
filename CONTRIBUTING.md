@@ -696,7 +696,8 @@ when the committed model, or the SDK's license beside it
 (`lib/sdk-code/paypal-server-sdk.LICENSE`), is not what it generates. It never
 writes. The SDK's `package.json` says MIT, but the package ships PayPal's own
 SDK license, whose grant asks for the copyright notice in the source and the
-license alongside, so the script writes both (#1424).
+license alongside, so the script writes both and this repository follows the
+shipped license (#1424).
 
 A bump is a reviewed change, because a renamed property, a removed enum
 member or a newly required field changes what every snippet says:
@@ -705,7 +706,12 @@ member or a newly required field changes what every snippet says:
    together. `npm view @paypal/paypal-server-sdk@<version> dist.integrity`
    prints the integrity; a version bumped alone fails the integrity check.
 2. `npm run paypal:vendor-sdk`, then read the diff of
-   `lib/sdk-code/paypal-server-sdk.json`.
+   `lib/sdk-code/paypal-server-sdk.json` and
+   `lib/sdk-code/paypal-server-sdk.LICENSE`. When the license changed, the
+   hand-written statements about it change in the same pull request: the
+   `$comment` wording in `scripts/vendor-paypal-sdk.mjs`, the license table in
+   `README.md` and the paragraph above. `--check` cannot catch those, because
+   the script writes whatever the new release ships.
 3. Type-check the generated code against the new release before the bump
    lands. In a scratch project outside the repository, install that release
    and TypeScript with `strict` on, write the `lib/paypal.ts` setup snippet
