@@ -1432,6 +1432,26 @@ test.describe("Accessibility", () => {
     await expectNoSeriousA11yViolations(page, "the ⌘K command palette");
   });
 
+  test("a docs screenshot opened at full size has no serious violations", async ({
+    page,
+  }) => {
+    // A state a route scan cannot see (#1428): the full-size view is only in
+    // the page once its button is pressed.
+    await page.goto("/docs/webhooks");
+    const enlarge = page.getByRole("button", {
+      name: /^The webhook event drawer .* Enlarge$/,
+    });
+    const dialog = page.getByRole("dialog", {
+      name: /^The webhook event drawer/,
+    });
+    // A press before hydration is lost, so press until the dialog answers.
+    await expect(async () => {
+      await enlarge.click();
+      await expect(dialog).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+    await expectNoSeriousA11yViolations(page, "the full-size docs screenshot");
+  });
+
   test("the sandbox switcher and its add-a-sandbox sheet have no serious violations", async ({
     page,
   }) => {

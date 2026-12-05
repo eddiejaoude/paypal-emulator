@@ -1839,7 +1839,9 @@ entry, then embed the image in its page as
 the ones a UI change moves in the same pull request.
 `tests/unit/docs-screenshots.test.ts` fails when a docs page shows an image
 no shot makes, a shot's image is missing or the wrong size, or a file in
-`public/images/docs/` belongs to no shot.
+`public/images/docs/` belongs to no shot. On the page each image is a button
+that opens it at full size (`components/docs/docs-screenshot.tsx`), because
+at the docs' column width its text is too small to read.
 
 The demo videos are not generated: `public/videos/` holds the recordings and
 their poster frames, and the docs and the landing page play them through

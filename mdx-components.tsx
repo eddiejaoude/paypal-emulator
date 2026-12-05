@@ -1,6 +1,5 @@
 import type { MDXComponents } from "mdx/types";
 import Link from "next/link";
-import Image from "next/image";
 import {
   isValidElement,
   type ComponentPropsWithoutRef,
@@ -10,7 +9,7 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { tokenizeFence } from "@/lib/highlight";
 import { headingSlug } from "@/lib/heading-slug.mjs";
 import { Highlighted } from "@/components/ui/code-block";
-import { DOCS_SCREENSHOT_SIZE } from "@/lib/docs-screenshots";
+import { DocsScreenshot } from "@/components/docs/docs-screenshot";
 
 /**
  * Global MDX component mapping — styles the /docs pages to match PayPal Emulator's
@@ -165,22 +164,9 @@ const components: MDXComponents = {
   // Every Markdown image in the docs is a generated screenshot (#1428,
   // scripts/docs-screenshots), and tests/unit/docs-screenshots.test.ts holds
   // every `![...](...)` to that. So each one has the one known size, which
-  // reserves its space before it loads. A video is a <DemoVideo>, not an
-  // image.
-  //
-  // `unoptimized`: the PNG is served as it is. On this server the image
-  // optimizer's own fetch of the file is answered 404 ("internal response is
-  // invalid", measured for #1428), so an optimized image renders broken.
-  img: ({ src, alt }) => (
-    <Image
-      src={String(src)}
-      alt={alt ?? ""}
-      width={DOCS_SCREENSHOT_SIZE.width}
-      height={DOCS_SCREENSHOT_SIZE.height}
-      unoptimized
-      className="mt-6 h-auto w-full"
-    />
-  ),
+  // reserves its space before it loads, and each opens at full size, where
+  // its text is readable. A video is a <DemoVideo>, not an image.
+  img: ({ src, alt }) => <DocsScreenshot src={String(src)} alt={alt ?? ""} />,
 };
 
 type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";

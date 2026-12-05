@@ -8,6 +8,7 @@ import {
   waitForSoftNavigation,
 } from "./support/navigation";
 import { BETA_SENTENCE } from "./support/project-status-copy";
+import { DOCS_SCREENSHOT_SIZE } from "@/lib/docs-screenshots";
 
 /**
  * The built-in MDX docs: every page renders with its own chrome, the nav
@@ -301,6 +302,49 @@ test.describe("Docs", () => {
     await expect(
       page.getByRole("cell", { name: "Covered", exact: true }),
     ).toBeVisible();
+  });
+
+  // The screenshots are the whole 1440px window shown in a 704px column, so
+  // their text is only readable at full size (#1428).
+  test("a docs screenshot opens at full size and hands focus back on close", async ({
+    page,
+  }) => {
+    await page.goto("/docs/webhooks");
+    const enlarge = page.getByRole("button", {
+      name: /^The webhook event drawer .* Enlarge$/,
+    });
+    const dialog = page.getByRole("dialog", {
+      name: /^The webhook event drawer/,
+    });
+    // A press before hydration is lost, so press until the dialog answers.
+    await expect(async () => {
+      await enlarge.click();
+      await expect(dialog).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+
+    // Its own pixels: as wide as the generated image, not the column.
+    expect(
+      await dialog
+        .locator("img")
+        .evaluate((img) => img.getBoundingClientRect().width),
+    ).toBe(DOCS_SCREENSHOT_SIZE.width);
+    const close = page.getByRole("button", {
+      name: "Close the full-size screenshot",
+    });
+    await expect(close).toBeFocused();
+    // Tab stays inside: the close button is the dialog's only control.
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(enlarge).toBeFocused();
+
+    await enlarge.press("Enter");
+    await expect(dialog).toBeVisible();
+    await close.click();
+    await expect(dialog).toBeHidden();
+    await expect(enlarge).toBeFocused();
   });
 
   // A docs heading's id is slugged by the rule check:docs uses to accept a
