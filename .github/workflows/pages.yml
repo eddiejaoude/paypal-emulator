@@ -29,7 +29,9 @@ concurrency:
 jobs:
   build:
     name: Export the docs site
-    if: ${{ !github.event.repository.private }}
+    # main only: `workflow_dispatch` can name any branch, and a deploy from
+    # one would publish docs main does not have.
+    if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -43,8 +45,8 @@ jobs:
       - run: npm ci
       - run: npm run docs:export
         env:
-          # node_modules is hard-linked into the export's copy of the tree,
-          # which needs the copy on the checkout's filesystem.
+          # node_modules is hard-linked into the export's copy of the tree
+          # when both sit on one filesystem, and copied in full otherwise.
           TMPDIR: ${{ runner.temp }}
           # Where the site is served. Its path is the base path every link
           # carries, so a custom domain is this line and the Pages setting.
