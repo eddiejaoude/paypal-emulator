@@ -32,14 +32,16 @@
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
-  cpSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -209,19 +211,26 @@ export function auditExport({ outDir, siteUrl }) {
 }
 
 /**
- * The cheapest full copy of node_modules the platform offers that Turbopack
- * accepts: hard links on Linux, a copy-on-write clone on macOS (APFS).
+ * The cheapest full copy of node_modules that Turbopack accepts: hard links
+ * on Linux, a copy-on-write clone on macOS (APFS). Both need the copy on the
+ * same filesystem as the original (link(2) refuses another device, and so
+ * does a clone), so anything else, a TMPDIR on another disk included, gets a
+ * plain copy: slower, never a failure. A symlinked node_modules is followed
+ * to the directory it names.
  *
  * @param {string} from
  * @param {string} to
  */
 function borrowNodeModules(from, to) {
-  if (process.platform === "linux") {
-    execFileSync("cp", ["-al", from, to]);
-  } else if (process.platform === "darwin") {
-    execFileSync("cp", ["-cR", from, to]);
+  const source = realpathSync(from);
+  const sameDevice = statSync(source).dev === statSync(dirname(to)).dev;
+  if (sameDevice && process.platform === "linux") {
+    execFileSync("cp", ["-al", source, to]);
+  } else if (sameDevice && process.platform === "darwin") {
+    execFileSync("cp", ["-cR", source, to]);
   } else {
-    cpSync(from, to, { recursive: true });
+    // Verbatim, so node_modules/.bin's relative links stay inside the copy.
+    cpSync(source, to, { recursive: true, verbatimSymlinks: true });
   }
 }
 

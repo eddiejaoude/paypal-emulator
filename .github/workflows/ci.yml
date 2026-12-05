@@ -83,8 +83,8 @@ jobs:
       # path. pages.yml publishes the same build from main.
       - run: npm run docs:export
         env:
-          # node_modules is hard-linked into the export's copy of the tree,
-          # which needs the copy on the checkout's filesystem.
+          # node_modules is hard-linked into the export's copy of the tree
+          # when both sit on one filesystem, and copied in full otherwise.
           TMPDIR: ${{ runner.temp }}
       # Advisories with no published fix cannot be acted on in a PR, so they
       # warn instead of blocking merges; anything fixable at high/critical
