@@ -1,0 +1,85 @@
+WEBVTT
+
+1
+00:00:00.550 --> 00:00:02.407
+This is PayPal Emulator.
+
+2
+00:00:02.457 --> 00:00:07.309
+A local dashboard that runs right next to your app while you build your PayPal integration.
+
+3
+00:00:07.667 --> 00:00:11.626
+Clone it, run npm run dev, and click Start offline.
+
+4
+00:00:11.676 --> 00:00:15.278
+No PayPal account, no internet and no credentials.
+
+5
+00:00:15.498 --> 00:00:20.204
+Point your app at one base URL and the built-in emulator answers like PayPal does.
+
+6
+00:00:20.454 --> 00:00:23.854
+Create an order, approve it as the buyer, then capture it.
+
+7
+00:00:23.904 --> 00:00:28.315
+Capture before approval and you get the same 422 PayPal sends.
+
+8
+00:00:28.580 --> 00:00:30.899
+Every call lands in API Requests.
+
+9
+00:00:30.949 --> 00:00:34.518
+Method, status, latency and both bodies.
+
+10
+00:00:34.791 --> 00:00:35.991
+Need the unhappy path?
+
+11
+00:00:36.041 --> 00:00:40.728
+End the amount in 19 cents for a decline, or 29 for a rate limit.
+
+12
+00:00:40.942 --> 00:00:41.838
+Subscriptions?
+
+13
+00:00:41.888 --> 00:00:46.598
+Renew three cycles or fail a payment in one click, instead of waiting a month.
+
+14
+00:00:46.911 --> 00:00:52.489
+Webhooks are signed the way PayPal signs them, so your verification code runs for real, offline.
+
+15
+00:00:52.855 --> 00:00:56.291
+When you're ready, flip the API target to the PayPal sandbox.
+
+16
+00:00:56.341 --> 00:00:58.548
+Same base URL, same code.
+
+17
+00:00:58.598 --> 00:01:00.757
+Just your real sandbox credentials.
+
+18
+00:01:00.996 --> 00:01:04.645
+Turn on the tunnel and real sandbox webhooks reach your local handler.
+
+19
+00:01:04.695 --> 00:01:06.159
+No deploy needed.
+
+20
+00:01:06.545 --> 00:01:07.814
+PayPal Emulator.
+
+21
+00:01:07.864 --> 00:01:13.568
+Build your whole PayPal integration offline, then take it to sandbox without changing your code.

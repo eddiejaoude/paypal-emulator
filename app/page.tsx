@@ -249,15 +249,28 @@ export default function Home() {
             </code>
           </pre>
 
-          <DemoVideo
-            className="mt-12"
-            src="/videos/offline-checkout-demo.mp4"
-            poster="/videos/offline-checkout-demo-poster.jpg"
-            width={1280}
-            height={800}
-            label="Offline checkout demo"
-            description="A separate Next.js store, pointed at PayPal Emulator, sells a $48.00 item. The buyer approves on the emulator's local page, the store captures the payment, and PayPal Emulator's API Requests and Payments pages show every call. No PayPal account and no network."
-          />
+          {/* Side by side from `sm` up, stacked on a phone. The checkout
+              demo is silent and loops; the feature tour is narrated, so it
+              waits to be pressed and carries captions (#1436). */}
+          <div className="mt-12 grid gap-8 sm:grid-cols-2">
+            <DemoVideo
+              src="/videos/offline-checkout-demo.mp4"
+              poster="/videos/offline-checkout-demo-poster.jpg"
+              width={1280}
+              height={800}
+              label="Offline checkout demo"
+              description="A separate Next.js store, pointed at PayPal Emulator, sells a $48.00 item. The buyer approves on the emulator's local page, the store captures the payment, and PayPal Emulator's API Requests and Payments pages show every call. No PayPal account and no network."
+            />
+            <DemoVideo
+              src="/videos/explainer-feature-tour.mp4"
+              poster="/videos/explainer-feature-tour-poster.jpg"
+              width={1920}
+              height={1080}
+              label="PayPal Emulator feature tour"
+              description="A narrated 77-second tour of eight features: the stateful emulator, failure simulation, subscription time-travel, webhooks without a deploy, the recording proxy, recorded journeys, catalog as code and the MCP server. Captions are on."
+              captions="/videos/explainer-feature-tour.vtt"
+            />
+          </div>
         </section>
 
         {/* Stats */}

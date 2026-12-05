@@ -226,8 +226,8 @@
         },
         {
           "path": "app/docs/page.mdx",
-          "line": 11,
-          "end_line": 33,
+          "line": 24,
+          "end_line": 46,
           "label": "Emulator runtime"
         }
       ]

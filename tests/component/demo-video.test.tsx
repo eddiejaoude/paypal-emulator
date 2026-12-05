@@ -21,7 +21,7 @@ function prefersReducedMotion(reduce: boolean) {
   );
 }
 
-function renderVideo() {
+function renderVideo(captions?: string) {
   const play = vi
     .spyOn(HTMLMediaElement.prototype, "play")
     .mockResolvedValue(undefined);
@@ -33,6 +33,7 @@ function renderVideo() {
       height={800}
       label="Offline checkout demo"
       description="A store checks out against PayPal Emulator."
+      captions={captions}
     />,
   );
   return play;
@@ -63,5 +64,29 @@ describe("DemoVideo", () => {
     expect(
       screen.getByText("A store checks out against PayPal Emulator.").id,
     ).toBe(video.getAttribute("aria-describedby"));
+  });
+
+  // A narrated explainer (#1436) talks: it waits to be pressed, plays with
+  // sound, ends instead of looping, and shows its captions by default.
+  it("never starts or loops a narrated video, and shows its captions", () => {
+    prefersReducedMotion(false);
+    expect(renderVideo("/videos/demo.vtt")).not.toHaveBeenCalled();
+    const video = document.querySelector("video")!;
+    expect(video.muted).toBe(false);
+    expect(video.loop).toBe(false);
+    expect(video.controls).toBe(true);
+    const track = video.querySelector("track")!;
+    expect(track.kind).toBe("captions");
+    expect(track.getAttribute("src")).toBe("/videos/demo.vtt");
+    expect(track.default).toBe(true);
+  });
+
+  it("keeps a silent demo muted and looping", () => {
+    prefersReducedMotion(true);
+    renderVideo();
+    const video = document.querySelector("video")!;
+    expect(video.muted).toBe(true);
+    expect(video.loop).toBe(true);
+    expect(video.querySelector("track")).toBeNull();
   });
 });
