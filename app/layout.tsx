@@ -21,9 +21,11 @@ export function generateMetadata(): Metadata {
   return {
     title: "PayPal Emulator",
     description: "Local developer dashboard for PayPal integrations, in beta.",
-    // The public docs site's absolute URLs (the sitemap's) start here (#1434).
-    // The local app has no public address to give.
+    // The public docs site's absolute URLs start here (#1434), and every page
+    // names its own address as canonical: Next resolves "./" against the
+    // page's path. The local app has no public address to give.
     metadataBase: docs ? new URL(docs.url) : null,
+    ...(docs && { alternates: { canonical: "./" } }),
     // icon.tsx generates the >_ favicon — suppress the static favicon.ico.
     // Spelled with the base path: Next leaves this URL as written, and on the
     // docs site (#1434) a bare /icon is the owner's root, not this site.
