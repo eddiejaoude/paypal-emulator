@@ -552,6 +552,28 @@ describe("check:docs — links, routes and anchors", () => {
     expect(problemsOf(root)).toEqual([]);
   });
 
+  it("accepts a link to a file under public/, and only a file", () => {
+    const root = repo({
+      "README.md": readme(
+        [
+          "![A shot](/images/docs/shot.png)",
+          "[The folder](/images/docs)",
+          "![A missing shot](/images/docs/gone.png)",
+        ].join("\n\n"),
+      ),
+      "public/images/docs/shot.png": "png",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems.map((p) => ({ check: p.check, line: p.line }))).toEqual([
+      { check: "routes", line: 13 },
+      { check: "routes", line: 15 },
+    ]);
+    expect(problems[0].message).toContain("/images/docs is not a route");
+    expect(problems[1].message).toContain("/images/docs/gone.png");
+  });
+
   it("checks a route named in prose, not just linked ones", () => {
     const root = repo({
       "README.md": readme("Sync failures are recorded on /dashboard/logs."),

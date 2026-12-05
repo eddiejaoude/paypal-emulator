@@ -19,11 +19,11 @@ const ROOT = resolve(__dirname, "../..");
 const DOCS = join(ROOT, "app/docs");
 const IMAGES = join(ROOT, "public", DOCS_SCREENSHOT_PATH);
 
-function mdxFiles(dir: string): string[] {
+function filesUnder(dir: string, extensions: string[]): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory()
-      ? mdxFiles(join(dir, entry.name))
-      : entry.name.endsWith(".mdx")
+      ? filesUnder(join(dir, entry.name), extensions)
+      : extensions.some((ext) => entry.name.endsWith(ext))
         ? [join(dir, entry.name)]
         : [],
   );
@@ -64,7 +64,7 @@ describe("docs screenshots", () => {
   );
 
   it("shows no image in the docs that the generator does not make", () => {
-    const strays = mdxFiles(DOCS).flatMap((file) =>
+    const strays = filesUnder(DOCS, [".mdx"]).flatMap((file) =>
       [...readFileSync(file, "utf8").matchAll(MARKDOWN_IMAGE)]
         .map((m) => m[1]!)
         .filter((src) => {
@@ -83,5 +83,54 @@ describe("docs screenshots", () => {
       (file) => !names.has(file.replace(/\.png$/, "")),
     );
     expect(orphans).toEqual([]);
+  });
+});
+
+/**
+ * The demo recordings are not generated, so nothing else notices a renamed
+ * or dropped file: a player with a missing src, or a file kept in public/
+ * that no page plays anymore.
+ */
+describe("demo media", () => {
+  const MEDIA_REF = /["'(](\/videos\/[\w.-]+)["')]/g;
+  const refs = filesUnder(join(ROOT, "app"), [".mdx", ".tsx"]).flatMap((file) =>
+    [...readFileSync(file, "utf8").matchAll(MEDIA_REF)].map((m) => ({
+      file: relative(ROOT, file),
+      src: m[1]!,
+    })),
+  );
+  const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+  const README_IMAGE = /(?:src|srcset)="(public\/images\/[\w./-]+)"/g;
+  const readmeImages = [...readme.matchAll(README_IMAGE)].map((m) => m[1]!);
+
+  it("plays only recordings and posters that exist", () => {
+    expect(refs.length).toBeGreaterThan(0);
+    expect(
+      refs
+        .filter((r) => !existsSync(join(ROOT, "public", r.src)))
+        .map((r) => `${r.file}: ${r.src}`),
+    ).toEqual([]);
+  });
+
+  it("keeps no recording or poster in public/videos/ that nothing plays", () => {
+    const played = new Set(refs.map((r) => r.src));
+    expect(
+      readdirSync(join(ROOT, "public/videos")).filter(
+        (file) => !played.has(`/videos/${file}`),
+      ),
+    ).toEqual([]);
+  });
+
+  it("shows only README diagrams that exist, and keeps none it does not show", () => {
+    expect(readmeImages.filter((src) => !existsSync(join(ROOT, src)))).toEqual(
+      [],
+    );
+    const shown = new Set(readmeImages);
+    expect(
+      readdirSync(join(ROOT, "public/images"), { withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => `public/images/${entry.name}`)
+        .filter((src) => !shown.has(src)),
+    ).toEqual([]);
   });
 });
