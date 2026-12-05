@@ -12,8 +12,8 @@
  * and each is its own npm project with its own lockfile, lint, typecheck,
  * unit tests and Playwright suite. Their workflows
  * (.github/workflows/nextjs-checkout.yml, nextjs-login.yml,
- * nextjs-subscriptions.yml) are `if: false` while the repository has no
- * Actions allowance, and `.husky/pre-push` ran nothing of theirs but
+ * nextjs-subscriptions.yml) are `if: false` while Actions is off for the
+ * repository, and `.husky/pre-push` ran nothing of theirs but
  * `audit:prod`. So a change to the Log in with PayPal provider
  * (lib/emulator/login.ts, app/connect/page.tsx, the oauth and identity
  * handlers) could pass the gate and still break the sign-in flow

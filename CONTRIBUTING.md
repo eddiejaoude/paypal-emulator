@@ -36,7 +36,9 @@ stops with `EBADENGINE` instead of warning: Node 20 went end-of-life in March
 2026 and 22 is in maintenance.
 
 Clone over HTTPS as below, or over SSH from
-`git@github.com:eddiejaoude/paypal-emulator.git`.
+`git@github.com:eddiejaoude/paypal-emulator.git`. Without write access, fork
+the repository on GitHub and clone your fork instead: a pull request comes
+from a branch on the fork.
 
 ```bash
 git clone https://github.com/eddiejaoude/paypal-emulator.git paypal-emulator && cd paypal-emulator
@@ -86,11 +88,10 @@ example on a CI runner). Everything except the tunnel works without it.
 
 ## Before you open a PR
 
-GitHub Actions is **off for this repository** (the monthly allowance is spent,
-which is a decision rather than an outage), so nothing runs on your pull
-request and no green check guards `main`. The
-workflows under `.github/workflows/` are kept for the month the allowance
-comes back; until then this list is the gate, it runs on your machine, and
+GitHub Actions is **off for this repository**, by the maintainer's choice, so
+nothing runs on your pull request and no green check guards `main`. The
+workflows under `.github/workflows/` are kept for the day Actions is turned
+back on; until then this list is the gate, it runs on your machine, and
 `.husky/pre-push` runs it for you:
 
 ```bash
@@ -369,9 +370,10 @@ machine, which is the push.
 PayPal Emulator handles sandbox client secrets, and request and response bodies get
 pasted into fixtures, tests and docs, so both hooks run
 [gitleaks](https://github.com/gitleaks/gitleaks) with the repository's
-`.gitleaks.toml` (#834). Actions is off, so these two hooks are the only
-control before a commit leaves your machine; GitHub secret scanning and push
-protection stand behind them once it does, and
+`.gitleaks.toml` (#834). These two hooks are the only control before a commit
+leaves your machine. Actions is off, so no CI job scans after that. GitHub
+secret scanning and push protection do, for the provider formats GitHub
+recognizes, which include no PayPal credential, and
 [SECURITY.md](./SECURITY.md#secret-scanning) records both.
 
 - **pre-commit** runs `gitleaks git --staged` before anything else, so a
@@ -659,8 +661,8 @@ quiet.
 `.github/workflows/openapi-drift.yml` is the same check on a weekly schedule,
 where failing hurts nobody's work, and it is **disabled**: the job runs on
 manual dispatch, and on schedule only once the repository variable
-`OPENAPI_DRIFT_SCHEDULE` is set to `enabled`. Turn it on when the allowance is
-back:
+`OPENAPI_DRIFT_SCHEDULE` is set to `enabled`. Turn it on if Actions is turned
+back on:
 
 ```bash
 gh variable set OPENAPI_DRIFT_SCHEDULE --body enabled -R eddiejaoude/paypal-emulator

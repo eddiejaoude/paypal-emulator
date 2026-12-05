@@ -1,7 +1,8 @@
 name: Next.js subscriptions example
 
-# Disabled while the repository has no GitHub Actions allowance. Remove the
-# job-level false condition when usage is available; manual dispatch alone
+# Disabled while GitHub Actions is off for this repository, by the
+# maintainer's choice. Remove the job-level false condition if Actions is
+# turned back on; manual dispatch alone
 # cannot consume a runner while that condition remains.
 #
 # Until then .husky/pre-push runs the same scripts for this example, through

@@ -6,8 +6,8 @@ name: OpenAPI drift
 # ─── This workflow is DISABLED, deliberately ────────────────────────────────
 #
 # The schedule below does nothing until the repository variable
-# OPENAPI_DRIFT_SCHEDULE is set to `enabled`. Turn it on when the Actions
-# allowance resets, with no code change and no pull request:
+# OPENAPI_DRIFT_SCHEDULE is set to `enabled`. Turn it on if Actions is turned
+# back on for the repository, with no code change and no pull request:
 #
 #   gh variable set OPENAPI_DRIFT_SCHEDULE --body enabled \
 #     -R eddiejaoude/paypal-emulator

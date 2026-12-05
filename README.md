@@ -9,10 +9,10 @@ be resent, and cannot be verified through PayPal's verify-webhook-signature
 endpoint. PayPal Emulator delivers signed events to your app on localhost,
 verifies them on its own copy of that endpoint, and resends them.
 
-> **Not affiliated with PayPal.** This is an independent, MIT-licensed
-> developer tool. PayPal and the PayPal logo are trademarks of PayPal, Inc.
-> This project is not endorsed by, sponsored by, or associated with PayPal,
-> Inc.; it merely integrates with PayPal's public APIs.
+> **Not affiliated with PayPal.** This is an independent, open-source,
+> MIT-licensed developer tool. PayPal and the PayPal logo are trademarks of
+> PayPal, Inc. This project is not endorsed by, sponsored by, or associated
+> with PayPal, Inc.; it merely integrates with PayPal's public APIs.
 
 > **Beta.** PayPal Emulator is in beta. Features may change between releases.
 
