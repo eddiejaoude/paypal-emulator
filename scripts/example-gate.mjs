@@ -44,7 +44,7 @@
  * says why: not knowing what changed is never a reason to skip. Every
  * skipped suite is named, with the triggers nothing matched.
  *
- * Playwright on a developer machine. The house rules run local Playwright
+ * Playwright on a developer machine. The maintainers run local Playwright
  * through a guarded runner (safe-e2e.sh) that lives outside this repository,
  * so this gate cannot call it. It reproduces the two guarantees that matter
  * here instead:

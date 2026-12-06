@@ -19,6 +19,7 @@ promise intact and never make the emulator lie about how real PayPal behaves.
 - [Coverage](#coverage)
 - [Documentation checks](#documentation-checks)
 - [Guidelines](#guidelines)
+- [Commits, pull requests and copy](#commits-pull-requests-and-copy)
 - [Tech stack](#tech-stack)
 - [Releases](#releases)
 - [Code of Conduct](#code-of-conduct)
@@ -1939,6 +1940,96 @@ do not load and show.
   [Tests](#tests).
 - Match the existing code style; the linter and prettier settle formatting
   arguments.
+
+## Commits, pull requests and copy
+
+The rules every change follows, whoever or whatever writes it. A coding agent
+reaches this section through `AGENTS.md`, so it is written for both. Code
+comments in the tree sometimes cite a house rule, the house voice or the Voice
+rule. Those names belong to the maintainers' wider working rules. This section
+is the part of them every change follows, and **Copy** below is the house
+voice. A comment that cites a house rule not listed here states the rule
+itself.
+
+**Before you start.** Find or open an issue for anything bigger than a typo,
+and say on it that you are working on it. A bug you find along the way gets an
+issue of its own rather than joining the one you hold.
+
+**Branches and commits.**
+
+- Without write access to this repository, push your branch to a fork. The
+  simplest way: in the clone of this repository from
+  [Getting started](#getting-started), add your fork as a second remote and
+  push there, so `origin/main` stays this repository's `main` and there is
+  nothing to sync. If you clone the fork instead, sync its `main` with this one
+  before you branch: the pre-push gate compares your branch against
+  `origin/main`, and in a clone of a fork `origin` is the fork, so a stale fork
+  `main` gives the coverage patch gate and the example triggers the wrong base.
+- Branch from an up-to-date `main` and name the branch after the issue:
+  `<issue>-<slug>`.
+- Every commit subject is `type(scope): imperative summary`. The type is one of
+  `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci` or `chore`;
+  the scope is the issue's `area: *` label without the prefix: `emulator`,
+  `observability`, `testing`, `tooling`, `web` or `webhooks`. When the issue
+  has no area label yet, pick the closest. Lowercase after the colon, no full
+  stop at the end, 72 characters or fewer, present tense: "add", not "added".
+- The body says why, not what, wrapped at 72 columns, and ends with
+  `Closes #NN` on its own line.
+- One concern per commit. Formatting, renames and dependency bumps are their
+  own commits, so a reviewer can skip them and a revert does not take a
+  feature with it.
+- Never commit a secret, a `.env*` file, a build directory or an OS artifact
+  such as `.DS_Store`. See [Secret scanning](#secret-scanning).
+
+**Pull requests.**
+
+- `main` changes only through a pull request: a repository ruleset refuses a
+  direct push, a force push and a deletion.
+- The title follows the commit subject format, because a squash merge makes it
+  the subject on `main`.
+- The body has `Closes #NN` and an `Evidence` section: the commands you ran and
+  what they printed, plus the before and after pair from
+  [Pull request evidence](#pull-request-evidence) when a user sees the change.
+- The gate under [Before you open a PR](#before-you-open-a-pr) passes. The
+  pre-push hook runs it for you.
+- Never rewrite history somebody else may have pulled. Push a follow-up commit
+  instead.
+
+**Copy.** Anything a user reads: UI strings, docs, error and empty states,
+issue and pull request text. Code comments are exempt.
+
+- No em dash and no en dash. Use a colon, a full stop or a word.
+  `tests/unit/copy-dashes.test.ts` enforces it on source strings and
+  `tests/unit/docs-references.test.ts` on the docs.
+- US English (`color`, `behavior`, `license`), ISO dates (`YYYY-MM-DD`), and
+  sentence case for headings, buttons, labels and table columns.
+  `tests/unit/copy-spelling.test.ts` enforces the spelling.
+- No exclamation marks, no "Oops", and no marketing adjectives.
+- An error says what happened, what it affected and what to do next. A button
+  or link names its outcome ("Save changes"), never "Submit" or "Click here".
+- No internals in copy: no stack traces, no SQL, no provider error codes.
+
+**Accessibility.** A change a user sees works with the keyboard alone, in a
+sensible order, with a visible focus style. Use real elements (`<button>` for
+an action, `<a href>` for navigation, a `<label>` on every input), keep body
+text at a contrast of at least 4.5:1, and never let color carry meaning on its
+own. The axe suite under [Accessibility](#accessibility) is the floor, so do
+one keyboard-only pass over the screen you changed as well.
+
+**Text an agent writes.** An issue, pull request or comment that an AI coding
+agent wrote ends with one line naming the model and its reasoning effort, after
+a blank line, so a reader can tell whose work they are weighing:
+
+```text
+Model: <model> | Reasoning effort: <effort>
+```
+
+Write both exactly as the agent's harness reports them, such as
+`anthropic/claude-opus-5-5`, never a family name such as "Claude", which tells
+one agent's work from another's no better than no line at all. When the
+harness reports no effort, write `not reported by the harness`. Never put the
+line in a title or a commit message: a title becomes the commit subject on
+`main`.
 
 ## Tech stack
 
