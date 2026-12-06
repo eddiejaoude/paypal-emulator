@@ -9,6 +9,7 @@
  *   - package.json          repository / homepage / bugs
  *   - README.md             the `git clone` line in the 30-second start
  *   - .github/ISSUE_TEMPLATE/config.yml   the security-advisory link
+ *   - .github/PULL_REQUEST_TEMPLATE.md    its links into CONTRIBUTING.md
  *
  * Idempotent: re-running with a new URL replaces the old one.
  */
@@ -20,6 +21,7 @@ const files = {
   pkg: resolve(root, "package.json"),
   readme: resolve(root, "README.md"),
   issueConfig: resolve(root, ".github/ISSUE_TEMPLATE/config.yml"),
+  prTemplate: resolve(root, ".github/PULL_REQUEST_TEMPLATE.md"),
 };
 
 const input = process.argv[2];
@@ -33,7 +35,8 @@ if (!match) {
   console.log(`Usage: npm run set-repo-url -- https://github.com/owner/repo
 
 Stamps the URL into package.json (repository/homepage/bugs), the README's
-git-clone line, and the issue template's security-advisory link.
+git-clone line, the issue template's security-advisory link, and the pull
+request template's links into CONTRIBUTING.md.
 
 Current repository.url: ${current}`);
   process.exit(input ? 1 : 0);
@@ -81,7 +84,21 @@ writeFileSync(
     .replace(" (Update this URL after publishing the repo.)", ""),
 );
 
+// Pull request template — its links into this repository's CONTRIBUTING.md.
+// A pull request body renders on the pull request's page, where a relative
+// link resolves against /pull/<n>, so the links have to be absolute.
+const prTemplate = readFileSync(files.prTemplate, "utf8");
+const blobUrl = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\//g;
+if (!blobUrl.test(prTemplate)) {
+  console.error(
+    "PULL_REQUEST_TEMPLATE.md: could not find a link into this repository.",
+  );
+  process.exit(1);
+}
+writeFileSync(files.prTemplate, prTemplate.replace(blobUrl, `${url}/blob/`));
+
 console.log(`Repo URL set to ${url} in:
   package.json  (repository, homepage, bugs)
   README.md     (git clone line)
-  .github/ISSUE_TEMPLATE/config.yml`);
+  .github/ISSUE_TEMPLATE/config.yml
+  .github/PULL_REQUEST_TEMPLATE.md`);

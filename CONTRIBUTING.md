@@ -74,7 +74,8 @@ Click **Start offline instead** to get the sample dataset, or export
 what the test servers and CI do.
 
 Publishing or forking this template? Stamp your repository URL into the
-README's clone line, `package.json` and the issue templates in one go:
+README's clone line, `package.json`, the issue templates and the pull request
+template in one go:
 
 ```bash
 npm run set-repo-url -- https://github.com/you/your-repo
@@ -935,6 +936,11 @@ green. Attach the files to the pull request and never commit them. Delete
 the throwaway spec before you commit: a full run picks it up and
 `captureEvidence` fails outside the mode, and the pre-push hook only warns
 about untracked files, so nothing else stops it reaching a commit.
+
+Every capture uses synthetic data: the sample dataset offline mode seeds, or
+records made up for the scenario. Open each image and video before you attach
+it, and leave out any that shows a credential, a token, real personal or
+payment details, or a private URL.
 
 An after image is evidence of the SHA it was captured at and of no other. A
 capture for a published SHA happens at that SHA, so any commit pushed after
@@ -1838,6 +1844,9 @@ surface:
   or `${PAYPAL_EMULATOR_DATA_DIR:-.paypal-emulator}`), because that file holds every stored
   sandbox credential (#902). Name **Reset all data** in Settings, or one
   environment's database files, instead.
+- every `<repo>/blob/main/<path>#<heading>` link resolves to a tracked path
+  and, when it has an anchor, to a Markdown heading in that file, with
+  `<repo>` taken from `package.json`.
 
 It runs in `npm run test:unit`, needs no server, and reads the docs as text
 on purpose: the point is to catch the copy, not the code.
