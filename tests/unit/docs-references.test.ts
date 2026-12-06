@@ -171,10 +171,10 @@ if (MISSING_DOCS_PAGES.length > 0)
   );
 
 /**
- * Repo docs, the issue templates and every in-app docs page. A template is
- * a doc too: GitHub pre-fills the issue editor with it, `<!-- -->` hints
- * included, so a reporter reads every line of it while typing (#745). The
- * chooser's `config.yml` counts the same way: its `about:` line is the copy
+ * Repo docs, the issue and pull request templates and every in-app docs page.
+ * A template is a doc too: GitHub pre-fills the editor with it, `<!-- -->`
+ * hints included, so a contributor reads every line while typing (#745, #1432).
+ * The chooser's `config.yml` counts the same way: its `about:` line is the copy
  * a reporter reads beside the templates on the new-issue page.
  */
 const DOC_FILES = [
@@ -184,6 +184,7 @@ const DOC_FILES = [
   "CODE_OF_CONDUCT.md",
   "AGENTS.md",
   "CLAUDE.md",
+  ".github/PULL_REQUEST_TEMPLATE.md",
   ...[...TRACKED_FILES].filter(
     (f) =>
       f.startsWith(".github/ISSUE_TEMPLATE/") &&
