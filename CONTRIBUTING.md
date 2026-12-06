@@ -1927,11 +1927,15 @@ On the public site:
 
 After the build, the script reads every page in `out/` and fails on any link,
 asset or sitemap entry that names a file the export does not contain, or that
-sits outside the base path. A root-relative URL such as `/images/x.png` is
-the usual cause whenever the site has a base path (a preview under a path, or
-a fork served from `<owner>.github.io/<repo>/`): there it loads from the
-domain's root, not the site. `next/link` adds the base path for you; a URL
-written by hand has to include it.
+sits outside the base path, which the site has only when served under a path
+(a preview under one, or a fork served from `<owner>.github.io/<repo>/`).
+Write every path root-relative, as the local app serves it: a Markdown image
+(`/images/docs/x.png`) and a `<DemoVideo>`'s `src`, `poster` and `captions`
+get the base path on the server (`withBasePath` in `lib/docs-site.mjs`), and
+`next/link` adds it to links. Any other URL written by hand (an `<img>`, a
+`<video>`, a metadata URL) goes through `withBasePath` in a server component;
+left bare, it loads from the domain's root, not the site, and the audit
+refuses it.
 
 Every docs page names itself with `export const metadata = { title, description }`,
 and `check:docs` (`metadata`) fails a page without one. It opens the page,
