@@ -109,7 +109,7 @@ No snippet carries a credential: the stored `Authorization` is a mask, and neith
 
 ### Refreshing the SDK model
 
-The SDK's controllers, argument names, model properties and enum members come from the SDK itself. `scripts/vendor-paypal-sdk.mjs` downloads one pinned release from npm, checks it against the pinned integrity, and writes `lib/sdk-code/paypal-server-sdk.json`; PayPal Emulator does not depend on the SDK. To move to a new release, bump `SDK_VERSION` and `SDK_INTEGRITY` together, run `npm run paypal:vendor-sdk`, and read the diff. `npm run paypal:vendor-sdk -- --check` reports drift from the pin. The full procedure, including type-checking the generated code against the new release before the bump lands, is in `CONTRIBUTING.md` under "The PayPal Server SDK model".
+The SDK's controllers, argument names, model properties and enum members come from the SDK itself. `scripts/vendor-paypal-sdk.mjs` downloads one pinned release from npm, checks it against the pinned integrity, and writes `lib/sdk-code/paypal-server-sdk.json` and, beside it, the license the package ships, `lib/sdk-code/paypal-server-sdk.LICENSE`; PayPal Emulator does not depend on the SDK. To move to a new release, bump `SDK_VERSION` and `SDK_INTEGRITY` together, run `npm run paypal:vendor-sdk`, and read the diff of both files. `npm run paypal:vendor-sdk -- --check` reports drift from the pin. The full procedure, including type-checking the generated code against the new release before the bump lands, is in `CONTRIBUTING.md` under "The PayPal Server SDK model".
 
 ## Refreshing the catalog
 

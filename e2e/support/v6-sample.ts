@@ -4,9 +4,13 @@
  * The pages under e2e/fixtures/paypal-v6-sample are PayPal's own, copied from
  * paypal-examples/v6-web-sdk-sample-integration at a318bcf (Apache-2.0, the
  * LICENSE file beside them). `app.js` is byte-for-byte PayPal's. `index.html`
- * differs in one place, the SDK `<script src>`: the copies say
- * `PAYPAL_EMULATOR_SDK_SHIM_URL`, which `serveV6Sample` fills with the PayPal Emulator under
- * test's shim URL, because the port is the test server's and not 2999.
+ * differs in one place, the SDK `<script src>`, and an HTML comment at the top
+ * of the file says so, as Apache-2.0 section 4(b) asks of a changed file
+ * (#1424). The comment never spells the placeholder, because
+ * `serveV6Sample` replaces its first occurrence only: the copies say
+ * `PAYPAL_EMULATOR_SDK_SHIM_URL`, which `serveV6Sample` fills with the PayPal
+ * Emulator under test's shim URL, because the port is the test server's and
+ * not 2999.
  *
  * The pages are served from SAMPLE_ORIGIN by `context.route`, so no second
  * server runs and nothing listens there. Their `/paypal-api/*` calls are

@@ -631,7 +631,7 @@ about that pin, by two different checks, and keeping them apart is the point:
 
 - **The slices match the pin.** `npm run paypal:check` downloads the documents
   at the pinned commit and compares, byte for byte, the committed slices, the
-  Explorer catalog and `upstream.json` with what that commit generates. It
+  Explorer catalog, `upstream.json` and upstream's `LICENSE` with what that commit generates. It
   reads the pin, never upstream `main`, so the answer is deterministic, but it
   needs the network. The offline guard is the unit suite:
   `tests/unit/emulator-openapi.test.ts` checks the shape of the committed
@@ -694,7 +694,12 @@ nothing tells you a new release shipped: a bump starts from
 is described in "The request as code" in `app/docs/api-explorer/page.mdx`.
 
 `npm run paypal:vendor-sdk -- --check` downloads the pinned release and fails
-when the committed model is not what it generates. It never writes.
+when the committed model, or the SDK's license beside it
+(`lib/sdk-code/paypal-server-sdk.LICENSE`), is not what it generates. It never
+writes. The SDK's `package.json` says MIT, but the package ships PayPal's own
+SDK license, whose grant asks for the copyright notice in the source and the
+license alongside, so the script writes both and this repository follows the
+shipped license (#1424).
 
 A bump is a reviewed change, because a renamed property, a removed enum
 member or a newly required field changes what every snippet says:
@@ -703,7 +708,13 @@ member or a newly required field changes what every snippet says:
    together. `npm view @paypal/paypal-server-sdk@<version> dist.integrity`
    prints the integrity; a version bumped alone fails the integrity check.
 2. `npm run paypal:vendor-sdk`, then read the diff of
-   `lib/sdk-code/paypal-server-sdk.json`.
+   `lib/sdk-code/paypal-server-sdk.json` and
+   `lib/sdk-code/paypal-server-sdk.LICENSE`. When the license changed, the
+   hand-written statements about it change in the same pull request: the
+   `$comment` wording and the `licenseOf` doc comment in
+   `scripts/vendor-paypal-sdk.mjs`, the license table in `README.md`, and the
+   paragraph on `npm run paypal:vendor-sdk -- --check` above. `--check` cannot
+   catch those, because the script writes whatever the new release ships.
 3. Type-check the generated code against the new release before the bump
    lands. In a scratch project outside the repository, install that release
    and TypeScript with `strict` on, write the `lib/paypal.ts` setup snippet
