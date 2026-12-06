@@ -220,6 +220,19 @@ describe("the libSQL guard", () => {
     expect(message).toContain("refuses a database outside");
   });
 
+  it("refuses one beside the data directory, by containment alone", () => {
+    // Not under the real directory, so the real-directory step that ends
+    // refuse() cannot answer for it, and its name starts with the data
+    // directory's, so the prefix test keeps its separator. The reason carries
+    // the data directory, which no title can echo (#1465). The parent
+    // directory stays absent, so an inert guard cannot create a file.
+    const beside = join(`${dir}-beside`, "offline.db");
+
+    expect(() => createClient({ url: `file:${beside}` })).toThrow(
+      `it is outside the test's data directory ${dir}`,
+    );
+  });
+
   it("refuses one with no temp data dir set at all", () => {
     const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
     delete process.env.PAYPAL_EMULATOR_DATA_DIR;
@@ -401,10 +414,10 @@ describe("the data-dir guard", () => {
     const originalTmp = process.env.TMPDIR;
     const originalDir = process.env.PAYPAL_EMULATOR_DATA_DIR;
     process.env.TMPDIR = join(dir, "temp-root");
-    process.env.PAYPAL_EMULATOR_DATA_DIR = join(dir, "elsewhere");
+    process.env.PAYPAL_EMULATOR_DATA_DIR = join(dir, "temp-root-elsewhere");
     try {
       expect(() => dataDir()).toThrow(/which is not under/);
-      expect(refuseChildDataDir(join(dir, "elsewhere"))).toMatch(
+      expect(refuseChildDataDir(join(dir, "temp-root-elsewhere"))).toMatch(
         /which is not under/,
       );
       expect(
