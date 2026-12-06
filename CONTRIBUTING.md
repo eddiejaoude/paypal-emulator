@@ -1836,6 +1836,9 @@ surface:
   or `${PAYPAL_EMULATOR_DATA_DIR:-.paypal-emulator}`), because that file holds every stored
   sandbox credential (#902). Name **Reset all data** in Settings, or one
   environment's database files, instead.
+- every `<repo>/blob/main/<path>#<heading>` link resolves to a tracked path
+  and, when it has an anchor, to a Markdown heading in that file, with
+  `<repo>` taken from `package.json`.
 
 It runs in `npm run test:unit`, needs no server, and reads the docs as text
 on purpose: the point is to catch the copy, not the code.
