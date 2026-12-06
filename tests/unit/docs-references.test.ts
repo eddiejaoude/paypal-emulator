@@ -11,6 +11,7 @@ import {
 import { navItems, navItemForShortcut } from "@/components/layout/nav-items";
 import { GLOBAL_SHORTCUTS, ROW_SHORTCUTS } from "@/lib/use-key-sequence";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
+import { anchorsOf } from "../../scripts/check-docs.mjs";
 import { gitSandboxEnv } from "../support/git-sandbox";
 
 /**
@@ -357,6 +358,119 @@ describe("file paths the docs write in backticks", () => {
       DOC_FILES.every((file) => existsSync(join(ROOT, file))),
       "a doc surface named here no longer exists",
     ).toBe(true);
+  });
+});
+
+/**
+ * Links to this repository's own files by absolute URL (#1432).
+ *
+ * `check:docs` audits a relative link's path and anchor, and passes every
+ * absolute URL as external. Some docs cannot link relatively: a pull request
+ * body renders on the pull request's page, where `CONTRIBUTING.md` resolves
+ * against `/pull/<n>`, and an in-app docs page is served by the app, not by
+ * GitHub. Those write `<repo>/blob/main/<path>#<heading>`, which is a relative
+ * link in all but form and rots the same way: a renamed heading drops the
+ * reader at the top of a long file. The repository is the one `package.json`
+ * names, which `npm run set-repo-url` stamps.
+ *
+ * Only `blob/main/`: a link pinned to a commit names the file as it was then.
+ * Only a `.md` fragment is read as a heading; on source code GitHub's
+ * fragment is a line number (`#L12`).
+ */
+// `npm run set-repo-url` writes this shape; the scan below fails loudly
+// (nothing found in the pull request template) if it ever stops holding.
+const MANIFEST = JSON.parse(read("package.json")) as {
+  repository: { url: string };
+};
+const SELF_REPO = MANIFEST.repository.url
+  .replace(/^git\+/, "")
+  .replace(/\.git$/, "");
+
+type SelfLink = { line: number; path: string; fragment: string };
+
+function selfLinks(source: string, repo: string): SelfLink[] {
+  const prefix = `${repo}/blob/main/`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const url = new RegExp(`${prefix}([^\\s()<>"'\`\\]]+)`, "g");
+  return source.split("\n").flatMap((text, index) =>
+    [...text.matchAll(url)].map((m) => {
+      // A sentence can end on a bare URL; its full stop is not the path's.
+      const target = (m[1] ?? "").replace(/[.,;:]+$/, "");
+      const hash = target.indexOf("#");
+      return {
+        line: index + 1,
+        path:
+          (hash === -1 ? target : target.slice(0, hash)).split("?")[0] ?? "",
+        fragment: hash === -1 ? "" : decodeURIComponent(target.slice(hash + 1)),
+      };
+    }),
+  );
+}
+
+function selfLinkProblem(
+  { path, fragment }: SelfLink,
+  exists: (path: string) => boolean,
+  anchors: (path: string) => Set<string>,
+): string | null {
+  if (!exists(path)) return `${path} is not in the tree`;
+  if (fragment && path.endsWith(".md") && !anchors(path).has(fragment))
+    return `${path} has no heading #${fragment}`;
+  return null;
+}
+
+describe("links to this repository's own files by absolute URL", () => {
+  it("finds a missing file or heading, and not a pinned, line or foreign link", () => {
+    const repo = "https://github.com/someone/paypal-emulator";
+    const exists = (path: string) =>
+      ["CONTRIBUTING.md", "lib/env.ts"].includes(path);
+    const anchors = () => new Set(["tests"]);
+    /** Source, and the lines a reader would follow to the wrong place. */
+    const CASES: Array<[string, number[]]> = [
+      [`[Tests](${repo}/blob/main/CONTRIBUTING.md#tests)`, []],
+      [`[Tests](${repo}/blob/main/CONTRIBUTING.md#testing)`, [1]],
+      [`[Gone](${repo}/blob/main/GONE.md)`, [1]],
+      [`See ${repo}/blob/main/CONTRIBUTING.md.`, []],
+      [`${repo}/blob/main/lib/env.ts#L12`, []],
+      [`${repo}/blob/0123abc/GONE.md`, []],
+      ["https://github.com/other/repo/blob/main/GONE.md", []],
+      // A template's `<!-- -->` hint is what GitHub pre-fills the editor
+      // with, so a link inside one is followed like any other.
+      [`<!-- See:\n${repo}/blob/main/CONTRIBUTING.md#evidence -->`, [2]],
+    ];
+
+    for (const [source, expected] of CASES) {
+      expect(
+        selfLinks(source, repo)
+          .filter((link) => selfLinkProblem(link, exists, anchors) !== null)
+          .map((link) => link.line),
+        source,
+      ).toEqual(expected);
+    }
+  });
+
+  it("every one names a file in the tree and, in Markdown, a heading it has", () => {
+    const links = DOC_FILES.flatMap((file) =>
+      selfLinks(read(file), SELF_REPO).map((link) => ({ file, link })),
+    );
+    // A pattern that matches nothing passes vacuously: the pull request
+    // template is the surface that cannot link relatively at all.
+    expect(
+      links.some(
+        ({ file, link }) =>
+          file === ".github/PULL_REQUEST_TEMPLATE.md" && link.fragment !== "",
+      ),
+      `no ${SELF_REPO}/blob/main/ link with a heading in the pull request template`,
+    ).toBe(true);
+
+    const broken = links.flatMap(({ file, link }) => {
+      const problem = selfLinkProblem(
+        link,
+        (path) => TRACKED_FILES.has(path) || TRACKED_DIRS.has(path),
+        (path) => anchorsOf(join(ROOT, path)),
+      );
+      return problem === null ? [] : [`${file}:${link.line}: ${problem}`];
+    });
+
+    expect(broken, broken.join("\n")).toEqual([]);
   });
 });
 

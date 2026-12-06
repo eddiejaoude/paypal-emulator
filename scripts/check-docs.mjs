@@ -819,7 +819,7 @@ function splitAnchor(target) {
 }
 
 /** Anchors a Markdown/MDX file offers: heading slugs plus explicit ids. */
-function anchorsOf(absFile) {
+export function anchorsOf(absFile) {
   const source = readFileSync(absFile, "utf8");
   const anchors = new Set();
   for (const line of linesOutsideFences(source)) {
