@@ -6,12 +6,9 @@ export const dynamic = "force-static";
 
 /**
  * The public docs site welcomes crawlers and names its sitemap (#1434); the
- * local app asks them to stay out.
- *
- * Crawlers read robots.txt only at a domain root. On a GitHub Pages project
- * site (`<owner>.github.io/<repo>/`) that root is the owner's, so this file
- * takes effect once the site has a domain of its own; until then the sitemap
- * is submitted to search engines directly.
+ * local app asks them to stay out. Crawlers read robots.txt only at a domain
+ * root, which is why the site has a domain of its own rather than a path on
+ * github.io (#1439).
  */
 export default function robots(): MetadataRoute.Robots {
   const docs = docsSite();

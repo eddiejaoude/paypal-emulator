@@ -9,10 +9,9 @@
  * Exit code 0 when the site built and every internal link and asset in it
  * resolves; 1 otherwise, with one `file: problem` line per finding.
  *
- * The site URL is PAYPAL_EMULATOR_DOCS_SITE_URL when set, otherwise the
- * GitHub Pages address of the repository package.json names
- * (`https://<owner>.github.io/<repo>/`). Its path becomes the base path every
- * link and asset is served under.
+ * The site URL is lib/docs-site.mjs's DOCS_SITE_URL, unless
+ * PAYPAL_EMULATOR_DOCS_SITE_URL names another (a local preview, say). A path
+ * in it becomes the base path every link and asset is served under.
  *
  * The local app cannot be exported as it stands: its server actions, route
  * handlers, proxy.ts and per-request CSP nonce (`force-dynamic` in
@@ -46,7 +45,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PUBLISHED_APP_ENTRIES, docsSiteFromUrl } from "../lib/docs-site.mjs";
+import {
+  DOCS_SITE_URL,
+  PUBLISHED_APP_ENTRIES,
+  docsSiteFromUrl,
+} from "../lib/docs-site.mjs";
 import { scrubGitEnv } from "./git-env.mjs";
 
 /** Root modules of the local app's server, which the docs site has none of. */
@@ -68,30 +71,6 @@ const EXPORT_TSCONFIG_INCLUDE = [
   "types",
   ".next/types/**/*.ts",
 ];
-
-/**
- * The GitHub Pages address of a GitHub repository URL as package.json writes
- * it (`git+https://github.com/owner/repo.git`, or an SSH remote). A repository
- * named `<owner>.github.io` is the owner's own site, served at the root.
- *
- * @param {string} repositoryUrl
- * @returns {string}
- */
-export function defaultDocsSiteUrl(repositoryUrl) {
-  const match = /github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(
-    repositoryUrl,
-  );
-  if (!match) {
-    throw new Error(
-      `package.json's repository is not a GitHub URL ("${repositoryUrl}"), so there is no default GitHub Pages address: set PAYPAL_EMULATOR_DOCS_SITE_URL`,
-    );
-  }
-  const owner = (match[1] ?? "").toLowerCase();
-  const repo = match[2] ?? "";
-  return repo.toLowerCase() === `${owner}.github.io`
-    ? `https://${owner}.github.io/`
-    : `https://${owner}.github.io/${repo}/`;
-}
 
 /**
  * Whether a tracked file belongs in the copy the docs site is built from.
@@ -137,11 +116,12 @@ const SRCSET_ATTRIBUTE =
 const SITEMAP_LOC = /<loc>([^<]*)<\/loc>/g;
 
 /**
- * Every internal URL the exported site refers to that would not load on
- * GitHub Pages: a root-relative URL outside the base path (served from the
- * owner's root, not this site), or a URL under it that names no exported
- * file. External URLs are not followed. Sitemap entries are checked the same
- * way, which also proves every page the sitemap lists was exported.
+ * Every internal URL the exported site refers to that would not load once
+ * served: a URL that names no exported file, or, when the site has a base
+ * path (a preview under a path, a fork on github.io), a root-relative URL
+ * outside it, which would load from the domain's root instead. External URLs
+ * are not followed. Sitemap entries are checked the same way, which also
+ * proves every page the sitemap lists was exported.
  *
  * @param {{ outDir: string, siteUrl: string }} options
  * @returns {string[]} One `file: problem` line per finding, sorted.
@@ -236,11 +216,9 @@ function borrowNodeModules(from, to) {
 
 function main() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  const siteUrl =
-    process.env.PAYPAL_EMULATOR_DOCS_SITE_URL ||
-    defaultDocsSiteUrl(String(pkg.repository?.url ?? ""));
-  const site = docsSiteFromUrl(siteUrl);
+  const site = docsSiteFromUrl(
+    process.env.PAYPAL_EMULATOR_DOCS_SITE_URL || DOCS_SITE_URL,
+  );
   console.log(`docs-export: building ${site.url}`);
 
   const work = mkdtempSync(join(tmpdir(), "paypal-emulator-docs-export-"));

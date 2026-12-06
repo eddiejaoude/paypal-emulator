@@ -7,10 +7,13 @@ name: Pages
 # the pre-push gate, so a change that breaks the site fails before it lands.
 # This workflow only publishes what main has.
 #
-# Inert until a maintainer does two things: makes the repository public (the
-# build job is skipped while it is private, so a push to main neither spends
-# minutes nor fails), and sets Settings -> Pages -> Build and deployment ->
-# Source to "GitHub Actions".
+# It deploys on the first push to main after two settings: the repository
+# public (the build job is skipped while it is private) and Settings -> Pages
+# -> Source set to "GitHub Actions". Set the custom domain,
+# paypal-emulator.eddiejaoude.io, in the same visit and before that push: the
+# export is built for the domain's root (DOCS_SITE_URL in lib/docs-site.mjs),
+# so served at eddiejaoude.github.io/paypal-emulator/ its links and assets
+# break. CONTRIBUTING.md's "Public docs site" has the steps in order (#1439).
 
 on:
   push:
@@ -48,9 +51,6 @@ jobs:
           # node_modules is hard-linked into the export's copy of the tree
           # when both sit on one filesystem, and copied in full otherwise.
           TMPDIR: ${{ runner.temp }}
-          # Where the site is served. Its path is the base path every link
-          # carries, so a custom domain is this line and the Pages setting.
-          PAYPAL_EMULATOR_DOCS_SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: out

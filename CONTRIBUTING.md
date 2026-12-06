@@ -1899,7 +1899,7 @@ website on GitHub Pages, so search engines can find them (#1434). They are the
 same pages `npm run dev` serves, built a second way:
 
 ```bash
-npm run docs:export   # writes out/ for https://<owner>.github.io/<repo>/
+npm run docs:export   # writes out/ for https://paypal-emulator.eddiejaoude.io/
 ```
 
 The local app cannot be exported as it is: its server actions, route
@@ -1927,13 +1927,15 @@ On the public site:
 
 After the build, the script reads every page in `out/` and fails on any link,
 asset or sitemap entry that names a file the export does not contain, or that
-sits outside the base path. Write every path root-relative, as the local app
-serves it: a Markdown image (`/images/docs/x.png`) and a `<DemoVideo>`'s
-`src`, `poster` and `captions` get the base path on the server
-(`withBasePath` in `lib/docs-site.mjs`), and `next/link` adds it to links.
-Any other URL written by hand (an `<img>`, a `<video>`, a metadata URL) goes
-through `withBasePath` in a server component; left bare, it loads from the
-domain's root, not the site, and the audit refuses it.
+sits outside the base path, which the site has only when served under a path
+(a preview under one, or a fork served from `<owner>.github.io/<repo>/`).
+Write every path root-relative, as the local app serves it: a Markdown image
+(`/images/docs/x.png`) and a `<DemoVideo>`'s `src`, `poster` and `captions`
+get the base path on the server (`withBasePath` in `lib/docs-site.mjs`), and
+`next/link` adds it to links. Any other URL written by hand (an `<img>`, a
+`<video>`, a metadata URL) goes through `withBasePath` in a server component;
+left bare, it loads from the domain's root, not the site, and the audit
+refuses it.
 
 Every docs page names itself with `export const metadata = { title, description }`,
 and `check:docs` (`metadata`) fails a page without one. It opens the page,
@@ -1950,16 +1952,43 @@ PAYPAL_EMULATOR_DOCS_SITE_URL=http://127.0.0.1:8080/ npm run docs:export
 ```
 
 Publishing is `.github/workflows/pages.yml`: on every push to `main` it runs
-the same export and deploys `out/` to GitHub Pages. It skips while the
-repository is private, and like every workflow here it waits for Actions to
-run again; `ci.yml` and the pre-push gate run the export on every branch in
-the meantime. Turning it on is two settings for a maintainer: the repository
-public, and **Settings → Pages → Build and deployment → Source: GitHub
-Actions**. Search engines read `robots.txt` only at a domain root, which on a
-`github.io` project site belongs to the owner, so submit
-`https://<owner>.github.io/<repo>/sitemap.xml` in Google Search Console and
-Bing Webmaster Tools instead. A custom domain later is the Pages setting plus
-`PAYPAL_EMULATOR_DOCS_SITE_URL` in `pages.yml`.
+the same export and deploys `out/` to GitHub Pages, at
+`https://paypal-emulator.eddiejaoude.io/` (`DOCS_SITE_URL` in
+`lib/docs-site.mjs`, #1439). It skips while the repository is private, and
+like every workflow here it waits for Actions to run again; `ci.yml` and the
+pre-push gate run the export on every branch in the meantime. Turning it on is
+a maintainer's, in this order, which is GitHub's for a custom subdomain
+(settings first, then DNS):
+
+1. Verify `eddiejaoude.io` for GitHub Pages: account **Settings → Pages → Add
+   a domain**, add the TXT record it names on Vercel DNS, click **Verify**, and
+   wait until the domain shows as verified. Keep the TXT record, since removing
+   it unverifies the domain. Once verified, no other GitHub account can publish
+   a Pages site on `eddiejaoude.io` or its subdomains.
+2. Make the repository public. Until step 3 is done, a push to `main` builds
+   and then fails at the deploy, because Pages is not on yet; nothing is
+   published.
+3. In the repository's **Settings → Pages**, set **Build and deployment →
+   Source** to **GitHub Actions**, then set **Custom domain** to
+   `paypal-emulator.eddiejaoude.io` and save, before anything else reaches
+   `main`. The export is built for that domain's root, so served at
+   `eddiejaoude.github.io/paypal-emulator/` its links and assets would break.
+   A workflow deploy needs no `CNAME` file in the repository, and the DNS check
+   on this page fails until step 4.
+4. On Vercel DNS for `eddiejaoude.io`, add a `CNAME` record from
+   `paypal-emulator` to `eddiejaoude.github.io`. Check it with
+   `dig paypal-emulator.eddiejaoude.io CNAME +short`, which must print
+   `eddiejaoude.github.io.`: the zone has a wildcard record, so the name
+   resolves (to Vercel) even without the `CNAME`.
+5. Run the first deploy: **Actions → Pages → Run workflow** on `main`. When it
+   finishes, open `https://paypal-emulator.eddiejaoude.io/` and a docs page.
+6. Tick **Enforce HTTPS** once GitHub has issued the certificate.
+7. Submit `https://paypal-emulator.eddiejaoude.io/sitemap.xml` in Google Search
+   Console and Bing Webmaster Tools. `robots.txt` names it too.
+
+A fork that publishes its own docs sets `DOCS_SITE_URL` to wherever its Pages
+site is served: its own custom domain, or `https://<owner>.github.io/<repo>/`,
+whose path becomes the base path.
 
 ## Guidelines
 

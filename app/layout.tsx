@@ -27,8 +27,9 @@ export function generateMetadata(): Metadata {
     metadataBase: docs ? new URL(docs.url) : null,
     ...(docs && { alternates: { canonical: "./" } }),
     // icon.tsx generates the >_ favicon — suppress the static favicon.ico.
-    // With the base path: Next leaves this URL as written, and on the docs
-    // site (#1434) a bare /icon is the domain's root, not this site.
+    // With the base path: Next leaves this URL as written, so wherever the
+    // docs site has one (a preview under a path, a fork on github.io), a
+    // bare /icon would load from the domain's root, not the site.
     icons: { icon: withBasePath("/icon") },
   };
 }
