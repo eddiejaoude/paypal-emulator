@@ -192,6 +192,7 @@ const PUBLISH_SURFACE = [
   "CODE_OF_CONDUCT.md",
   "package.json",
   ".github/ISSUE_TEMPLATE",
+  ".github/PULL_REQUEST_TEMPLATE.md",
   "app/page.tsx",
   "app/docs",
 ];

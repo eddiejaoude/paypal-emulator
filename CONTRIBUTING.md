@@ -73,7 +73,8 @@ Click **Start offline instead** to get the sample dataset, or export
 what the test servers and CI do.
 
 Publishing or forking this template? Stamp your repository URL into the
-README's clone line, `package.json` and the issue templates in one go:
+README's clone line, `package.json`, the issue templates and the pull request
+template in one go:
 
 ```bash
 npm run set-repo-url -- https://github.com/you/your-repo
