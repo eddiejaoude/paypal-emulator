@@ -1,3 +1,5 @@
+import { DemoVideo } from "@/components/ui/demo-video";
+
 export const metadata = {
   title: "PayPal Emulator documentation",
   description:
@@ -7,6 +9,19 @@ export const metadata = {
 # PayPal Emulator
 
 A local developer dashboard for your PayPal integration. Run it alongside your app to inspect orders, subscriptions, webhooks, customers, and disputes; fire real API calls; and test your webhook handler end-to-end without deploying anything.
+
+![The PayPal Emulator Overview on the sample data, with the First session checklist and the Gross Revenue card, which splits revenue by currency, highlighted](/images/docs/dashboard-overview.png)
+
+<DemoVideo
+  className="mt-6"
+  src="/videos/explainer-pain-first.mp4"
+  poster="/videos/explainer-pain-first-poster.jpg"
+  width={1920}
+  height={1080}
+  label="Why PayPal Emulator exists"
+  description="A narrated 75-second introduction: the PayPal paths that are hard to test (a declined card, a renewal next month, a webhook that needs a public URL) and how PayPal Emulator rehearses each one on your machine. Captions are available in the player."
+  captions="/videos/explainer-pain-first.vtt"
+/>
 
 > **Not affiliated with PayPal.** PayPal and the PayPal logo are trademarks of PayPal, Inc. This is an independent developer tool that integrates with PayPal's public APIs and is not endorsed by, sponsored by, or associated with PayPal, Inc.
 

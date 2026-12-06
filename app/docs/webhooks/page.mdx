@@ -41,6 +41,8 @@ PayPal Emulator sits between the public internet and your handler, so it does no
 anything it could not authenticate. Four states are tracked **independently**,
 and the Webhooks page shows all four for every event:
 
+![The webhook event drawer for a completed capture, with its four delivery states (received, verified, forwarded, processed) highlighted](/images/docs/webhooks-delivery-pipeline.png)
+
 | State         | Meaning                                                                                             |
 | ------------- | --------------------------------------------------------------------------------------------------- |
 | **Received**  | PayPal Emulator stored the raw body and headers. Always true for a listed event.                    |

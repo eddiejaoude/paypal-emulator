@@ -10,6 +10,8 @@ The Test Lab drives the handful of flows PayPal Emulator has forms for. The **AP
 
 102 operations across ten APIs: Orders v2, Payments v2, Subscriptions v1, Catalog Products v1, Disputes v1, Webhooks Management v1, Payment Method Tokens v3, Transaction Search v1, Invoices v2 and Payouts v1.
 
+![The API Explorer with Create order open: its required fields as a form built from PayPal's document, and the exact request it will send beside it](/images/docs/api-explorer-create-order.png)
+
 ## Where the fields come from
 
 The operation contracts on the page are not hand-written. `scripts/vendor-openapi.mjs` generates `lib/explorer/catalog/` from the same pinned commit of [paypal/paypal-rest-api-specifications](https://github.com/paypal/paypal-rest-api-specifications) the emulator's validation slices come from, so the form, the help text, the enums and the examples are PayPal's, verbatim.
@@ -113,7 +115,7 @@ No snippet carries a credential: the stored `Authorization` is a mask, and neith
 
 ### Refreshing the SDK model
 
-The SDK's controllers, argument names, model properties and enum members come from the SDK itself. `scripts/vendor-paypal-sdk.mjs` downloads one pinned release from npm, checks it against the pinned integrity, and writes `lib/sdk-code/paypal-server-sdk.json`; PayPal Emulator does not depend on the SDK. To move to a new release, bump `SDK_VERSION` and `SDK_INTEGRITY` together, run `npm run paypal:vendor-sdk`, and read the diff. `npm run paypal:vendor-sdk -- --check` reports drift from the pin. The full procedure, including type-checking the generated code against the new release before the bump lands, is in `CONTRIBUTING.md` under "The PayPal Server SDK model".
+The SDK's controllers, argument names, model properties and enum members come from the SDK itself. `scripts/vendor-paypal-sdk.mjs` downloads one pinned release from npm, checks it against the pinned integrity, and writes `lib/sdk-code/paypal-server-sdk.json` and, beside it, the license the package ships, `lib/sdk-code/paypal-server-sdk.LICENSE`; PayPal Emulator does not depend on the SDK. To move to a new release, bump `SDK_VERSION` and `SDK_INTEGRITY` together, run `npm run paypal:vendor-sdk`, and read the diff of both files. `npm run paypal:vendor-sdk -- --check` reports drift from the pin. The full procedure, including type-checking the generated code against the new release before the bump lands, is in `CONTRIBUTING.md` under "The PayPal Server SDK model".
 
 ## Refreshing the catalog
 

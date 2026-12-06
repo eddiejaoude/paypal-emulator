@@ -443,19 +443,30 @@ they only decide who is asked.
 
 ## Secret scanning
 
-**GitHub secret scanning and push protection are not enabled on this
-repository.** Checked on 2026-10-08: `gh api repos/eddiejaoude/paypal-emulator`
-reports a private repository with `"security_and_analysis": null`, and the
-secret scanning alerts endpoint answers `404 Secret scanning is disabled on
-this repository.` GitHub documents secret scanning for a private repository as
-available only when it is organization-owned with GitHub Secret Protection, or
-user-owned under Enterprise Managed Users or GitHub Enterprise Server
-([About secret scanning](https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning)).
-This repository is user-owned, so moving it or buying that plan would be the
-way to turn them on, and that is the maintainer's decision.
+**GitHub secret scanning and push protection are enabled on this
+repository.** On a public repository GitHub scans for its partners' credential
+formats automatically
+([About secret scanning](https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning));
+alerts for users and push protection are settings, both free on a public
+repository
+([GitHub security features](https://docs.github.com/en/code-security/getting-started/github-security-features)).
+GitHub turns those two on by default only for a repository created public, and
+says existing public repositories are not affected
+([changelog, 2024-03-11](https://github.blog/changelog/2024-03-11-secret-scanning-and-push-protection-are-enabled-by-default-on-new-public-repositories)),
+so the maintainer checked them when this repository went public and turned on
+whichever was off. Only a repository admin can read either setting
+(`gh api repos/eddiejaoude/paypal-emulator --jq .security_and_analysis`); no
+public endpoint reports them.
 
-GitHub Actions is off for this repository as well, so no CI job scans either.
-The control is the two git hooks, which run
+Secret scanning raises an alert for a credential it recognizes anywhere in the
+history. Push protection blocks a push that adds one, unless the pusher gives a
+bypass reason, which raises an alert instead. Both run on GitHub's side, once
+the commit has already left your machine, and both cover pushes to this
+repository only, not to a fork. GitHub recognizes no PayPal credential, so
+neither sees a sandbox client secret or access token.
+
+GitHub Actions is off for this repository, so no CI job scans. The first
+control is the two git hooks, which run
 [gitleaks](https://github.com/gitleaks/gitleaks) with `.gitleaks.toml` (#834):
 
 - `.husky/pre-commit` scans the staged changes, so a secret never enters a
@@ -469,10 +480,13 @@ The control is the two git hooks, which run
 Both refuse, with the install instruction, when gitleaks is not installed.
 What they cannot stop is a contributor who passes `--no-verify` to both
 `git commit` and `git push`, or who never ran `npm install` and so has no
-hooks wired: that gap is the cost
-of a local control, and it is why enabling the GitHub features stays worth
-doing. A secret that reaches a commit is treated as compromised and rotated,
-not just deleted, because the history keeps it. How to handle a hit is in
+hooks wired: that gap is the cost of a local control. Push protection stands
+behind it for the provider formats GitHub recognizes, and the pusher can bypass
+a block by giving a reason, which raises an alert. GitHub recognizes no PayPal
+credential, so for a sandbox client secret or access token the two hooks are
+still the only automated control. A secret that reaches a commit is treated as
+compromised and rotated, not just deleted, because the history keeps it. How
+to handle a hit is in
 [CONTRIBUTING.md](./CONTRIBUTING.md#secret-scanning).
 
 ## Reporting a vulnerability

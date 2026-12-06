@@ -73,6 +73,17 @@ export const E2E_DATA_DIRS = Object.freeze({
 });
 
 /**
+ * Data dirs for PayPal Emulator servers that a tool starts rather than the
+ * e2e suite: the docs screenshot generator (scripts/docs-screenshots, #1428).
+ * The reset helper accepts these exactly as it accepts E2E_DATA_DIRS. They
+ * are a separate map because scripts/coverage-e2e.mjs expects a coverage dump
+ * from every server in E2E_DATA_DIRS, and no e2e run starts these.
+ */
+export const TOOL_DATA_DIRS = Object.freeze({
+  "docs-screenshots": serverDataDir("docs-screenshots"),
+});
+
+/**
  * Where a COVERAGE=1 run leaves its raw inputs for scripts/coverage-e2e.mjs,
  * relative to the repository root. Named here, beside the server list, because
  * that script refuses a run in which any server of E2E_DATA_DIRS wrote no dump

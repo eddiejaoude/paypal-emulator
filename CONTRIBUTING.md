@@ -20,6 +20,7 @@ promise intact and never make the emulator lie about how real PayPal behaves.
 - [Documentation checks](#documentation-checks)
 - [Public docs site](#public-docs-site)
 - [Guidelines](#guidelines)
+- [Commits, pull requests and copy](#commits-pull-requests-and-copy)
 - [Tech stack](#tech-stack)
 - [Releases](#releases)
 - [Code of Conduct](#code-of-conduct)
@@ -36,9 +37,10 @@ on Node 26.8.2, `.nvmrc` pins 24.20.0."). `engines` requires `node >=24` and
 stops with `EBADENGINE` instead of warning: Node 20 went end-of-life in March
 2026 and 22 is in maintenance.
 
-The repository is private, so cloning needs a GitHub account the maintainer
-has given access to; without access the clone fails at authentication. Over
-SSH, `git@github.com:eddiejaoude/paypal-emulator.git` works the same way.
+Clone over HTTPS as below, or over SSH from
+`git@github.com:eddiejaoude/paypal-emulator.git`. Without write access, fork
+the repository on GitHub too: a pull request comes from a branch you push to
+your fork.
 
 ```bash
 git clone https://github.com/eddiejaoude/paypal-emulator.git paypal-emulator && cd paypal-emulator
@@ -88,11 +90,10 @@ example on a CI runner). Everything except the tunnel works without it.
 
 ## Before you open a PR
 
-GitHub Actions is **off for this repository** (the monthly allowance is spent,
-which is a decision rather than an outage), so nothing runs on your pull
-request and no green check guards `main`. The
-workflows under `.github/workflows/` are kept for the month the allowance
-comes back; until then this list is the gate, it runs on your machine, and
+GitHub Actions is **off for this repository**, by the maintainer's choice, so
+nothing runs on your pull request and no green check guards `main`. The
+workflows under `.github/workflows/` are kept for the day Actions is turned
+back on; until then this list is the gate, it runs on your machine, and
 `.husky/pre-push` runs it for you:
 
 ```bash
@@ -372,9 +373,11 @@ machine, which is the push.
 PayPal Emulator handles sandbox client secrets, and request and response bodies get
 pasted into fixtures, tests and docs, so both hooks run
 [gitleaks](https://github.com/gitleaks/gitleaks) with the repository's
-`.gitleaks.toml` (#834). GitHub secret scanning and push protection are not
-enabled on this repository and Actions is off, so these two hooks are the
-only control; [SECURITY.md](./SECURITY.md#secret-scanning) records that.
+`.gitleaks.toml` (#834). These two hooks are the only control before a commit
+leaves your machine. Actions is off, so no CI job scans after that. GitHub
+secret scanning and push protection do, for the provider formats GitHub
+recognizes, which include no PayPal credential, and
+[SECURITY.md](./SECURITY.md#secret-scanning) records both.
 
 - **pre-commit** runs `gitleaks git --staged` before anything else, so a
   secret never enters a commit.
@@ -605,6 +608,7 @@ paypal-emulator/
 │   ├── set-repo-url.mjs         # npm run set-repo-url — stamps a fork's own URL
 │   ├── clean.mjs                # npm run clean: removes build, test and coverage output, never .paypal-emulator
 │   ├── demo.mjs                 # npm run demo: PayPal Emulator and the checkout demo together, offline
+│   ├── docs-screenshots/        # npm run docs:screenshots: every image in public/images/docs, rebuilt from the app
 │   ├── route-bundle.mjs         # npm run bundle:routes: First Load JS per route, read from an existing .next/
 │   ├── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
 │   └── workflows-run.mjs        # npm run workflows:run: saved workflows, headless, for local CI
@@ -635,7 +639,7 @@ about that pin, by two different checks, and keeping them apart is the point:
 
 - **The slices match the pin.** `npm run paypal:check` downloads the documents
   at the pinned commit and compares, byte for byte, the committed slices, the
-  Explorer catalog and `upstream.json` with what that commit generates. It
+  Explorer catalog, `upstream.json` and upstream's `LICENSE` with what that commit generates. It
   reads the pin, never upstream `main`, so the answer is deterministic, but it
   needs the network. The offline guard is the unit suite:
   `tests/unit/emulator-openapi.test.ts` checks the shape of the committed
@@ -665,8 +669,8 @@ quiet.
 `.github/workflows/openapi-drift.yml` is the same check on a weekly schedule,
 where failing hurts nobody's work, and it is **disabled**: the job runs on
 manual dispatch, and on schedule only once the repository variable
-`OPENAPI_DRIFT_SCHEDULE` is set to `enabled`. Turn it on when the allowance is
-back:
+`OPENAPI_DRIFT_SCHEDULE` is set to `enabled`. Turn it on if Actions is turned
+back on:
 
 ```bash
 gh variable set OPENAPI_DRIFT_SCHEDULE --body enabled -R eddiejaoude/paypal-emulator
@@ -698,7 +702,12 @@ nothing tells you a new release shipped: a bump starts from
 is described in "The request as code" in `app/docs/api-explorer/page.mdx`.
 
 `npm run paypal:vendor-sdk -- --check` downloads the pinned release and fails
-when the committed model is not what it generates. It never writes.
+when the committed model, or the SDK's license beside it
+(`lib/sdk-code/paypal-server-sdk.LICENSE`), is not what it generates. It never
+writes. The SDK's `package.json` says MIT, but the package ships PayPal's own
+SDK license, whose grant asks for the copyright notice in the source and the
+license alongside, so the script writes both and this repository follows the
+shipped license (#1424).
 
 A bump is a reviewed change, because a renamed property, a removed enum
 member or a newly required field changes what every snippet says:
@@ -707,7 +716,13 @@ member or a newly required field changes what every snippet says:
    together. `npm view @paypal/paypal-server-sdk@<version> dist.integrity`
    prints the integrity; a version bumped alone fails the integrity check.
 2. `npm run paypal:vendor-sdk`, then read the diff of
-   `lib/sdk-code/paypal-server-sdk.json`.
+   `lib/sdk-code/paypal-server-sdk.json` and
+   `lib/sdk-code/paypal-server-sdk.LICENSE`. When the license changed, the
+   hand-written statements about it change in the same pull request: the
+   `$comment` wording and the `licenseOf` doc comment in
+   `scripts/vendor-paypal-sdk.mjs`, the license table in `README.md`, and the
+   paragraph on `npm run paypal:vendor-sdk -- --check` above. `--check` cannot
+   catch those, because the script writes whatever the new release ships.
 3. Type-check the generated code against the new release before the bump
    lands. In a scratch project outside the repository, install that release
    and TypeScript with `strict` on, write the `lib/paypal.ts` setup snippet
@@ -1051,6 +1066,7 @@ npm run test:unit:populated # the unit suite in a throwaway worktree whose .payp
 npm run test:e2e:coverage # the e2e suite under coverage — what the coverage gate merges
 npm run check:docs        # documentation drift: the Configuration page + .env.example, the known PAYPAL_EMULATOR_* names, module-load env reads, the project tree, links, routes, anchors, placeholders, architecture citations, contents lists, line length, docs page metadata
 npm run docs:export       # the public docs site (landing page + /docs) as static files in out/, then every link and asset in it checked
+npm run docs:screenshots  # rebuild every docs screenshot in public/images/docs (builds, then serves offline on port 2999)
 npm run examples:check    # every example app under examples/: format:check, lint, typecheck, test:unit (npm ci first when needed)
 npm run examples:e2e -- origin/main # each example app's Playwright suite, when origin/main...HEAD changes one of its triggers; no base runs all
 npm run test:contract     # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
@@ -1681,22 +1697,22 @@ gate: no network, no crawler, no deployment, just the working tree. It is the
 `checks` job's second command, straight after prettier, and prints every
 problem as `file:line: message`:
 
-| Check          | What it enforces                                                                                                                                                                                                                                                                                                                |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/` or a root config has a row in the Configuration table of `app/docs/configuration/page.mdx` (served at `/docs/configuration`), and every row is still read. A variable named in a comment is prose about it, not a read                                 |
-| `env-known`    | Every `PAYPAL_EMULATOR_*` name read on that same surface is listed in `lib/env-names.mjs`, the list the boot checks the environment against to warn about an unknown variable, and every name listed there is still read                                                                                                        |
-| `env-lazy`     | No module under `lib/`, `app/` or `components/` captures an environment answer as it loads: neither a module-scope `process.env` read nor a module-scope call to a module that answers from one. `ALLOWLIST.envAtLoad` holds the exceptions with the reason each value cannot change within the process                         |
-| `env-example`  | Every row in that table is offered in `.env.example` (commented out counts), and every variable `.env.example` offers has a row                                                                                                                                                                                                 |
-| `tree`         | Every path a fenced project tree draws exists, and is a file or a directory as drawn                                                                                                                                                                                                                                            |
-| `counts`       | Every number a doc states about the tree (the project tree's "N Server Action modules", above) is the number the tree holds; the entries live in `COUNTED_CLAIMS`                                                                                                                                                               |
-| `links`        | Relative Markdown/MDX links point at files that exist                                                                                                                                                                                                                                                                           |
-| `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler or metadata route (this is what covers the landing page's feature cards, wherever their inventory lives) |
-| `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                           |
-| `anchors`      | Every `#heading-anchor` referenced in the repo exists in the file (or MDX page) it points at                                                                                                                                                                                                                                    |
-| `architecture` | Every source range an architecture diagram cites (any `**/*.architecture.json` in the repository) is inside a file that exists, and still contains the match string its sibling `*.citations.json` names for it. See [Architecture diagram citations](#architecture-diagram-citations)                                          |
-| `toc`          | `README.md` and `CONTRIBUTING.md` each open with a `## Contents` list that links every `##` section after it, in order, and nothing else                                                                                                                                                                                        |
-| `line-length`  | No line of `README.md` or `CONTRIBUTING.md` is longer than 1000 characters                                                                                                                                                                                                                                                      |
-| `metadata`     | Every `app/docs/**/page.mdx` exports `metadata` with a non-empty `title` and `description`. The docs are a public website (see [Public docs site](#public-docs-site)), where those two are what a search result shows                                                                                                           |
+| Check          | What it enforces                                                                                                                                                                                                                                                                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/` or a root config has a row in the Configuration table of `app/docs/configuration/page.mdx` (served at `/docs/configuration`), and every row is still read. A variable named in a comment is prose about it, not a read                                                       |
+| `env-known`    | Every `PAYPAL_EMULATOR_*` name read on that same surface is listed in `lib/env-names.mjs`, the list the boot checks the environment against to warn about an unknown variable, and every name listed there is still read                                                                                                                              |
+| `env-lazy`     | No module under `lib/`, `app/` or `components/` captures an environment answer as it loads: neither a module-scope `process.env` read nor a module-scope call to a module that answers from one. `ALLOWLIST.envAtLoad` holds the exceptions with the reason each value cannot change within the process                                               |
+| `env-example`  | Every row in that table is offered in `.env.example` (commented out counts), and every variable `.env.example` offers has a row                                                                                                                                                                                                                       |
+| `tree`         | Every path a fenced project tree draws exists, and is a file or a directory as drawn                                                                                                                                                                                                                                                                  |
+| `counts`       | Every number a doc states about the tree (the project tree's "N Server Action modules", above) is the number the tree holds; the entries live in `COUNTED_CLAIMS`                                                                                                                                                                                     |
+| `links`        | Relative Markdown/MDX links point at files that exist                                                                                                                                                                                                                                                                                                 |
+| `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler, metadata route or file under `public/` (this is what covers the landing page's feature cards, wherever their inventory lives) |
+| `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                                                 |
+| `anchors`      | Every `#heading-anchor` referenced in the repo exists in the file (or MDX page) it points at                                                                                                                                                                                                                                                          |
+| `architecture` | Every source range an architecture diagram cites (any `**/*.architecture.json` in the repository) is inside a file that exists, and still contains the match string its sibling `*.citations.json` names for it. See [Architecture diagram citations](#architecture-diagram-citations)                                                                |
+| `toc`          | `README.md` and `CONTRIBUTING.md` each open with a `## Contents` list that links every `##` section after it, in order, and nothing else                                                                                                                                                                                                              |
+| `line-length`  | No line of `README.md` or `CONTRIBUTING.md` is longer than 1000 characters                                                                                                                                                                                                                                                                            |
+| `metadata`     | Every `app/docs/**/page.mdx` exports `metadata` with a non-empty `title` and `description`. The docs are a public website (see [Public docs site](#public-docs-site)), where those two are what a search result shows                                                                                                                                 |
 
 So: add an environment variable, document it in the same PR. Rename a
 heading, and every link to it is found for you. `http://localhost:2999/…`
@@ -1825,6 +1841,56 @@ surface:
 
 It runs in `npm run test:unit`, needs no server, and reads the docs as text
 on purpose: the point is to catch the copy, not the code.
+
+### Docs screenshots
+
+Every image in the docs is generated. `npm run docs:screenshots` builds the
+app, serves it offline on port 2999 against its own throwaway data directory
+(`.paypal-emulator-e2e/docs-screenshots/`, wiped first, never your
+`.paypal-emulator/`), opens each surface with the built-in sample data, a
+frozen clock and UTC, and writes the full window inside the PayPal Emulator
+frame, with its highlights, to `public/images/docs/`. Stop your own
+`npm run dev` first: the images print the app's own URLs, so the generator
+needs the port the docs quote.
+
+The shots are listed in the files under `scripts/docs-screenshots/shots/`,
+one entry per image, captured in the order the index lists them: the route, the
+steps that reach the state worth showing, and what to highlight. Add an
+entry, then embed the image in its page as
+`![What the image shows](/images/docs/name.png)`, and rebuild one image with
+`npm run docs:screenshots -- -g name`. The images are committed, so rebuild
+the ones a UI change moves in the same pull request.
+`tests/unit/docs-screenshots.test.ts` fails when a docs page shows an image
+no shot makes, a shot's image is missing or the wrong size, or a file in
+`public/images/docs/` belongs to no shot. On the page each image is a button
+that opens it at full size (`components/docs/docs-screenshot.tsx`), because
+at the docs' column width its text is too small to read.
+
+The demo videos are not generated here. `public/videos/` holds the
+recordings, their poster frames and, for a narrated video, its English WebVTT
+captions. The docs and the landing page play them through
+`components/ui/demo-video.tsx`, in one of two kinds:
+
+- **Silent** (no `captions`): a short muted loop that starts on its own only
+  when the reader has not asked for reduced motion. Its caption under the
+  player says what it shows.
+- **Narrated** (`captions` set to the `.vtt`): an explainer with a voiceover.
+  It never starts on its own and never loops, plays with sound when pressed,
+  marks its captions as the default track (Chrome shows them at once;
+  WebKit, Safari's engine, follows the reader's own caption setting), and
+  fetches only its poster and captions file until it is pressed.
+
+The three narrated explainers are rendered in a separate project, kept
+outside this repository, that holds the scenes, the narration script
+(`scripts.mjs`) and the caption builder (`build-captions.py`). A captions
+file is one sentence per cue in the on-screen spelling (`npm`, `422`, `MCP`,
+`SQLite`, not the phonetic text the voice was given). Each sentence boundary
+sits in the middle of a pause measured in the video's own audio
+(`ffmpeg -af silencedetect=noise=-35dB:d=0.15`), and a cue ends 50 ms before
+the next starts. A new voiceover means rebuilding the captions from it, never
+editing the timings by hand. `tests/unit/docs-screenshots.test.ts` fails when
+two cues overlap, and `e2e/landing.spec.ts` when the feature tour's captions
+do not load and show.
 
 ## Public docs site
 
@@ -1989,6 +2055,96 @@ whose path becomes the base path.
   [Tests](#tests).
 - Match the existing code style; the linter and prettier settle formatting
   arguments.
+
+## Commits, pull requests and copy
+
+The rules every change follows, whoever or whatever writes it. A coding agent
+reaches this section through `AGENTS.md`, so it is written for both. Code
+comments in the tree sometimes cite a house rule, the house voice or the Voice
+rule. Those names belong to the maintainers' wider working rules. This section
+is the part of them every change follows, and **Copy** below is the house
+voice. A comment that cites a house rule not listed here states the rule
+itself.
+
+**Before you start.** Find or open an issue for anything bigger than a typo,
+and say on it that you are working on it. A bug you find along the way gets an
+issue of its own rather than joining the one you hold.
+
+**Branches and commits.**
+
+- Without write access to this repository, push your branch to a fork. The
+  simplest way: in the clone of this repository from
+  [Getting started](#getting-started), add your fork as a second remote and
+  push there, so `origin/main` stays this repository's `main` and there is
+  nothing to sync. If you clone the fork instead, sync its `main` with this one
+  before you branch: the pre-push gate compares your branch against
+  `origin/main`, and in a clone of a fork `origin` is the fork, so a stale fork
+  `main` gives the coverage patch gate and the example triggers the wrong base.
+- Branch from an up-to-date `main` and name the branch after the issue:
+  `<issue>-<slug>`.
+- Every commit subject is `type(scope): imperative summary`. The type is one of
+  `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci` or `chore`;
+  the scope is the issue's `area: *` label without the prefix: `emulator`,
+  `observability`, `testing`, `tooling`, `web` or `webhooks`. When the issue
+  has no area label yet, pick the closest. Lowercase after the colon, no full
+  stop at the end, 72 characters or fewer, present tense: "add", not "added".
+- The body says why, not what, wrapped at 72 columns, and ends with
+  `Closes #NN` on its own line.
+- One concern per commit. Formatting, renames and dependency bumps are their
+  own commits, so a reviewer can skip them and a revert does not take a
+  feature with it.
+- Never commit a secret, a `.env*` file, a build directory or an OS artifact
+  such as `.DS_Store`. See [Secret scanning](#secret-scanning).
+
+**Pull requests.**
+
+- `main` changes only through a pull request: a repository ruleset refuses a
+  direct push, a force push and a deletion.
+- The title follows the commit subject format, because a squash merge makes it
+  the subject on `main`.
+- The body has `Closes #NN` and an `Evidence` section: the commands you ran and
+  what they printed, plus the before and after pair from
+  [Pull request evidence](#pull-request-evidence) when a user sees the change.
+- The gate under [Before you open a PR](#before-you-open-a-pr) passes. The
+  pre-push hook runs it for you.
+- Never rewrite history somebody else may have pulled. Push a follow-up commit
+  instead.
+
+**Copy.** Anything a user reads: UI strings, docs, error and empty states,
+issue and pull request text. Code comments are exempt.
+
+- No em dash and no en dash. Use a colon, a full stop or a word.
+  `tests/unit/copy-dashes.test.ts` enforces it on source strings and
+  `tests/unit/docs-references.test.ts` on the docs.
+- US English (`color`, `behavior`, `license`), ISO dates (`YYYY-MM-DD`), and
+  sentence case for headings, buttons, labels and table columns.
+  `tests/unit/copy-spelling.test.ts` enforces the spelling.
+- No exclamation marks, no "Oops", and no marketing adjectives.
+- An error says what happened, what it affected and what to do next. A button
+  or link names its outcome ("Save changes"), never "Submit" or "Click here".
+- No internals in copy: no stack traces, no SQL, no provider error codes.
+
+**Accessibility.** A change a user sees works with the keyboard alone, in a
+sensible order, with a visible focus style. Use real elements (`<button>` for
+an action, `<a href>` for navigation, a `<label>` on every input), keep body
+text at a contrast of at least 4.5:1, and never let color carry meaning on its
+own. The axe suite under [Accessibility](#accessibility) is the floor, so do
+one keyboard-only pass over the screen you changed as well.
+
+**Text an agent writes.** An issue, pull request or comment that an AI coding
+agent wrote ends with one line naming the model and its reasoning effort, after
+a blank line, so a reader can tell whose work they are weighing:
+
+```text
+Model: <model> | Reasoning effort: <effort>
+```
+
+Write both exactly as the agent's harness reports them, such as
+`anthropic/claude-opus-5-5`, never a family name such as "Claude", which tells
+one agent's work from another's no better than no line at all. When the
+harness reports no effort, write `not reported by the harness`. Never put the
+line in a title or a commit message: a title becomes the commit subject on
+`main`.
 
 ## Tech stack
 

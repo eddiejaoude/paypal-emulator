@@ -1190,6 +1190,11 @@ export function checkDocs({ root = process.cwd() } = {}) {
       // still audited, so a typo still fails, and the anchor behind it is
       // still checked against the page it names.
       const routePart = pathPart.split("?")[0];
+      // A file under public/ is served at its own path, ahead of any route:
+      // the docs screenshots at /images/docs/*.png (#1428). Only a FILE
+      // counts, so a directory or a typo still fails below.
+      const publicFile = join(root, "public", routePart);
+      if (existsSync(publicFile) && statSync(publicFile).isFile()) return;
       const match = routes.find((r) => r.pattern.test(routePart));
       if (!match) {
         fail(

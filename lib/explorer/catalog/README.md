@@ -12,16 +12,16 @@ headers and responses those slices drop. `lib/explorer/catalog.ts` loads it,
 
 | Family                      | Title                 | API version | Operations | Emulated |   Bytes |
 | --------------------------- | --------------------- | ----------- | ---------: | -------: | ------: |
-| `checkout_orders_v2`        | Orders                | 2.32        |          9 |        7 | 288,812 |
-| `payments_payment_v2`       | Payments              | 2.12        |          8 |        7 |  71,008 |
-| `billing_subscriptions_v1`  | Subscriptions         | 1.8         |         16 |       16 |  97,898 |
-| `catalogs_products_v1`      | Catalog Products      | 1.0         |          4 |        4 |  28,873 |
-| `customer_disputes_v1`      | Disputes              | 1.11        |         15 |        9 |  54,788 |
-| `notifications_webhooks_v1` | Webhooks Management   | 1.11        |         16 |        8 |  36,587 |
-| `vault_payment_tokens_v3`   | Payment Method Tokens | 3.4         |          6 |        6 |  51,831 |
-| `reporting_transactions_v1` | Transaction Search    | 1.9         |          2 |        1 |  13,811 |
-| `invoicing_v2`              | Invoices              | 2.6         |         22 |        9 | 118,068 |
-| `payments_payouts_batch_v1` | Payouts               | 1.9         |          4 |        4 |  24,236 |
+| `checkout_orders_v2`        | Orders                | 2.32        |          9 |        7 | 288,935 |
+| `payments_payment_v2`       | Payments              | 2.12        |          8 |        7 |  71,131 |
+| `billing_subscriptions_v1`  | Subscriptions         | 1.8         |         16 |       16 |  98,021 |
+| `catalogs_products_v1`      | Catalog Products      | 1.0         |          4 |        4 |  28,996 |
+| `customer_disputes_v1`      | Disputes              | 1.11        |         15 |        9 |  54,911 |
+| `notifications_webhooks_v1` | Webhooks Management   | 1.11        |         16 |        8 |  36,710 |
+| `vault_payment_tokens_v3`   | Payment Method Tokens | 3.4         |          6 |        6 |  51,954 |
+| `reporting_transactions_v1` | Transaction Search    | 1.9         |          2 |        1 |  13,934 |
+| `invoicing_v2`              | Invoices              | 2.6         |         22 |        9 | 118,191 |
+| `payments_payouts_batch_v1` | Payouts               | 1.9         |          4 |        4 |  24,359 |
 
 102 operations in total, 71 of them served by the local
 emulator. The rest need the PayPal sandbox: the Explorer keeps them selectable
@@ -103,3 +103,14 @@ string has no business in the tree.
 Nothing else is rewritten, and the generator proves it: after a catalog file
 is built it is scanned for a live authority, and one found anywhere other
 than an example value fails the refresh rather than shipping.
+
+## License
+
+These files are modified copies of PayPal's documents, which PayPal publishes
+under the Apache License 2.0. The license text is
+[`lib/emulator/openapi/specs/LICENSE`](../../emulator/openapi/specs/LICENSE),
+upstream's own file at the pinned commit. The changes are the ones this README
+describes: the keys kept under What a catalog file contains, the derived
+`emulated` field, the one rewrite of example hosts above, and the fields that
+record where each file came from. Each catalog file's `$comment` says so as
+well.

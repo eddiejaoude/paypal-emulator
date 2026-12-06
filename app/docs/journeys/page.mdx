@@ -8,6 +8,8 @@ export const metadata = {
 
 A recorded journey is one checkout, from the call your application made to the webhook your handler answered. PayPal Emulator watches its own [recording proxy](/docs/api-proxy), correlates what it recorded, and checks six steps off that evidence. Every settled step names the recorded call, delivery, or resource state behind it, and a step with no record behind it stays unsettled rather than assumed.
 
+![The Successful checkout example journey, with its six-step checkout guide highlighted, each step settled by the evidence behind it](/images/docs/journeys-checkout-guide.png)
+
 The Journeys index keeps three different learning tools separate:
 
 - **Your recordings** are immutable evidence saved from PayPal Emulator's proxy. They can come from your application, the bundled example store, or Test Lab, and every row states its source and coverage.
