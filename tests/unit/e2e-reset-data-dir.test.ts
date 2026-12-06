@@ -30,6 +30,7 @@ import {
   DEVELOPER_DATA_DIR,
   E2E_DATA_DIRS,
   E2E_DATA_ROOT,
+  TOOL_DATA_DIRS,
 } from "@/e2e/support/data-dirs.mjs";
 import {
   checkResetTarget,
@@ -139,7 +140,7 @@ describe("reset-data-dir accepts", () => {
     ).toBe("synthetic");
   });
 
-  it.each(Object.entries(E2E_DATA_DIRS))(
+  it.each(Object.entries({ ...E2E_DATA_DIRS, ...TOOL_DATA_DIRS }))(
     "the %s server's dir, relative or absolute",
     (_name, dir) => {
       const root = seedRepo();

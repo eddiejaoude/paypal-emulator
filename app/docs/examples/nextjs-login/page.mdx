@@ -62,6 +62,8 @@ http://127.0.0.1:2997/api/auth/callback/paypal
 
 That exact string is the `redirect_uris` entry above. The provider compares redirect URIs exactly, so if you change the app's origin with `BETTER_AUTH_URL`, register the new callback in `PAYPAL_EMULATOR_LOGIN_CLIENTS` too, and restart PayPal Emulator.
 
+![The consent page the Next.js login example opens, with its client id nextjs-login-demo and its registered callback address highlighted](/images/docs/nextjs-login-consent.png)
+
 ## Signing in
 
 | Step                 | The app does                                                                                                                               | PayPal Emulator shows                                         |

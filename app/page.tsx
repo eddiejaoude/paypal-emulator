@@ -8,6 +8,7 @@ import { BetaPill } from "@/components/ui/beta-pill";
 import { BETA_NOTICE } from "@/lib/project-status-copy";
 import { LANDING_CARDS } from "@/lib/features";
 import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
+import { DemoVideo } from "@/components/ui/demo-video";
 
 export const metadata: Metadata = {
   title:
@@ -247,6 +248,16 @@ export default function Home() {
               </span>
             </code>
           </pre>
+
+          <DemoVideo
+            className="mt-12"
+            src="/videos/offline-checkout-demo.mp4"
+            poster="/videos/offline-checkout-demo-poster.jpg"
+            width={1280}
+            height={800}
+            label="Offline checkout demo"
+            description="A separate Next.js store, pointed at PayPal Emulator, sells a $48.00 item. The buyer approves on the emulator's local page, the store captures the payment, and PayPal Emulator's API Requests and Payments pages show every call. No PayPal account and no network."
+          />
         </section>
 
         {/* Stats */}

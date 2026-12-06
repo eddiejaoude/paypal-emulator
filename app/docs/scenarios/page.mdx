@@ -6,6 +6,8 @@ PayPal Emulator has a second feature with a story in it, and this is not it: a [
 
 Open the [**Scenarios** task](/dashboard/sandbox?tab=scenarios) in **Test Lab** while PayPal Emulator is offline. Each card lists its story beats, runs them through PayPal Emulator's own recording proxy with consistent resources, fires the matching webhooks at your forward target, and then shows a ✓-by-✓ log of exactly what happened. Every REST call a scenario makes is recorded on [API Requests](/dashboard/requests) like traffic from your own application, so a [recording session](/docs/journeys) that is open when you press **Run** claims the run and reads it back step by step. When a run finishes, it lists each resource it created on its own line, with its kind (order, subscription or dispute), its id and an **Inspect journey** link straight to that reading.
 
+![The Test Lab Scenarios task, with the A subscriber's first quarter card highlighted, listing each story beat and the webhook it fires](/images/docs/scenarios-subscriber-story.png)
+
 ## The six stories
 
 | Scenario                                    | The arc                                                                                                                             | Events fired                                                                                   |

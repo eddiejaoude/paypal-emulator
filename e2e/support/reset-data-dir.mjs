@@ -43,6 +43,7 @@ import {
   DEVELOPER_DATA_DIR,
   E2E_DATA_DIRS,
   E2E_DATA_ROOT,
+  TOOL_DATA_DIRS,
 } from "./data-dirs.mjs";
 import { SEEDED_PROFILE_ID, SEEDED_PROFILE_LABEL } from "./seeded-profile.mjs";
 
@@ -135,7 +136,10 @@ export function checkResetTarget(dataDir, root) {
         : `it is not inside ${e2eRoot}`,
     );
   }
-  const assigned = Object.values(E2E_DATA_DIRS).map((dir) => join(repo, dir));
+  const assigned = [
+    ...Object.values(E2E_DATA_DIRS),
+    ...Object.values(TOOL_DATA_DIRS),
+  ].map((dir) => join(repo, dir));
   if (!assigned.includes(target)) {
     return refused(
       "it is not one of the server directories e2e/support/data-dirs.mjs assigns",

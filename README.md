@@ -25,11 +25,32 @@ verifies them on its own copy of that endpoint, and resends them.
 
 ## Contents
 
+- [See it](#see-it)
 - [30-second start](#30-second-start)
 - [Pick your path](#pick-your-path)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
 - [License](#license)
+
+## See it
+
+https://github.com/user-attachments/assets/372da38c-0223-4600-a6b2-ac41a6d67100
+
+A separate Next.js store, pointed at PayPal Emulator, sells a $48.00 item. The
+buyer approves on the emulator's local page, the store captures the payment,
+and PayPal Emulator's API Requests and Payments pages show every call. No
+PayPal account and no network.
+
+![PayPal Emulator's dashboard overview on its built-in sample data](public/images/docs/dashboard-overview.png)
+
+The same checkout, call by call: the app's token and order requests, the
+buyer's approval on the emulator's page, the capture, and the signed webhook
+back to the app.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/images/offline-checkout-flow-dark.gif">
+  <img alt="Sequence diagram of an offline checkout between your app, the buyer's browser and PayPal Emulator: token, order, approval, capture, then a signed PAYMENT.CAPTURE.COMPLETED webhook" src="public/images/offline-checkout-flow.gif">
+</picture>
 
 ## 30-second start
 
@@ -60,6 +81,13 @@ npm run dev
    It is a row on **API Requests**
    ([localhost:2999/dashboard/requests](http://localhost:2999/dashboard/requests)),
    with its request and answer.
+
+   The token exchange, the first call most apps make, offline:
+
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="public/images/offline-oauth-token-dark.gif">
+     <img alt="Sequence diagram of the client credentials exchange against PayPal Emulator: any non-empty client id and secret get an access token, then the order create is answered with 201 CREATED" src="public/images/offline-oauth-token.gif">
+   </picture>
 
 `npm run dev` prints the same values when it starts, with the webhook id and
 certificate URL a handler verifies deliveries with. `/api/paypal` is the
