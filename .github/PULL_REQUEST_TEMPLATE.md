@@ -13,7 +13,7 @@ If visual evidence does not apply, explain why. -->
 
 ## Checklist
 
-- [ ] I read [CONTRIBUTING.md](https://github.com/eddiejaoude/paypal-emulator/blob/main/CONTRIBUTING.md).
+- [ ] I followed [Commits, pull requests and copy](https://github.com/eddiejaoude/paypal-emulator/blob/main/CONTRIBUTING.md#commits-pull-requests-and-copy) in CONTRIBUTING.md.
 - [ ] The pre-push gate passed, and I recorded the results above.
 - [ ] I updated documentation and tests where the behavior changed.
 - [ ] User-visible changes work with the keyboard and pass the accessibility checks, or this does not apply.
