@@ -317,10 +317,11 @@ test.describe("Landing page", () => {
   });
 
   // The narrated feature tour (#1436): it waits to be pressed, plays with
-  // sound, and its captions file loads, parses and shows without being asked
-  // for. jsdom cannot see a track load, and a file the proxy or the CSP
-  // refused would leave the track empty, so this is the browser's word on it.
-  // Nothing plays: the track loads with the page, the video does not.
+  // sound, and its captions file loads, parses and, in Chromium, shows
+  // without being asked for. jsdom cannot see a track load, and a file the
+  // proxy or the CSP refused would leave the track empty, so this is the
+  // browser's word on it. Nothing plays: the track loads with the page, the
+  // video does not.
   test("the feature tour waits to be pressed and shows its captions", async ({
     page,
   }) => {

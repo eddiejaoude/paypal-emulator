@@ -17,9 +17,12 @@ import { useEffect, useId, useRef } from "react";
  * Narrated (`captions` set to a path): an explainer with a voiceover. It
  * never starts on its own and never loops: a voice that talks over the page
  * uninvited, or starts again when it ends, is worse than a poster. It plays
- * with sound when pressed, and its WebVTT captions are on by default
+ * with sound when pressed, and its WebVTT captions are the default track
  * (WCAG 1.2.2), so the narration reaches a reader who cannot or will not turn
- * the sound on. Until it is pressed it fetches only its poster and its
+ * the sound on. Chrome shows a default track at once; WebKit leaves it to
+ * the reader's own caption setting, which this does not override, so the
+ * description under the player says the captions are in the player rather
+ * than that they are on. Until it is pressed it fetches only its poster and its
  * captions file: an explainer is a few megabytes that most visitors never
  * play, and `preload="metadata"` let the browser buffer a varying share of it
  * on every page view.

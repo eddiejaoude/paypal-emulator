@@ -1854,8 +1854,9 @@ captions. The docs and the landing page play them through
   player says what it shows.
 - **Narrated** (`captions` set to the `.vtt`): an explainer with a voiceover.
   It never starts on its own and never loops, plays with sound when pressed,
-  shows its captions by default, and fetches only its poster and captions
-  file until it is pressed.
+  marks its captions as the default track (Chrome shows them at once;
+  WebKit, Safari's engine, follows the reader's own caption setting), and
+  fetches only its poster and captions file until it is pressed.
 
 The three narrated explainers are rendered in a separate project, kept
 outside this repository, that holds the scenes, the narration script

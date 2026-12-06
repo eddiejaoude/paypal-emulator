@@ -269,7 +269,7 @@ export default function Home() {
               width={1920}
               height={1080}
               label="PayPal Emulator feature tour"
-              description="A narrated 77-second tour of eight features: the stateful emulator, failure simulation, subscription time-travel, webhooks without a deploy, the recording proxy, recorded journeys, catalog as code and the MCP server. Captions are on."
+              description="A narrated 77-second tour of eight features: the stateful emulator, failure simulation, subscription time-travel, webhooks without a deploy, the recording proxy, recorded journeys, catalog as code and the MCP server. Captions are available in the player."
               captions="/videos/explainer-feature-tour.vtt"
             />
           </div>
