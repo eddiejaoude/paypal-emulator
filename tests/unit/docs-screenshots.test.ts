@@ -133,11 +133,15 @@ describe("demo media", () => {
     const faults = readdirSync(join(ROOT, "public/videos"))
       .filter((file) => file.endsWith(".vtt"))
       .flatMap((file) => {
-        const cues = [
-          ...readFileSync(join(ROOT, "public/videos", file), "utf8").matchAll(
-            CUE,
-          ),
-        ].map((m) => ({ from: seconds(m[1]!), to: seconds(m[2]!), at: m[1]! }));
+        const text = readFileSync(join(ROOT, "public/videos", file), "utf8");
+        const cues = [...text.matchAll(CUE)].map((m) => ({
+          from: seconds(m[1]!),
+          to: seconds(m[2]!),
+          at: m[1]!,
+        }));
+        // Every timing line must be one this reads: a line in another
+        // shape (no hours, cue settings) would otherwise be skipped silently.
+        expect(cues.length, file).toBe(text.split("-->").length - 1);
         expect(cues.length, file).toBeGreaterThan(0);
         return cues.flatMap((cue, i) => [
           ...(cue.to <= cue.from
