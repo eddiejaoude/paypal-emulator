@@ -1,8 +1,9 @@
 #!/usr/bin/env sh
-# The machine of record (#170). GitHub Actions is disabled on this repo — the
-# monthly allowance is spent, so every workflow run dies in 2 seconds and #137
-# and #162-#167 merged with zero checks. Until Actions comes back, this hook
-# stands in for CI: it runs the same gates .github/workflows/ci.yml runs, in
+# The machine of record (#170). GitHub Actions is off on this repo, by the
+# maintainer's choice; it first went off when the monthly allowance ran out,
+# every workflow run died in 2 seconds, and #137 and #162-#167 merged with zero
+# checks. While it stays off, this hook stands in for CI: it runs the same
+# gates .github/workflows/ci.yml runs, in
 # the same order, and a failure aborts the push instead of landing on main
 # unproven.
 #

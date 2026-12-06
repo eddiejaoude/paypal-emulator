@@ -1,3 +1,5 @@
+import { DemoVideo } from "@/components/ui/demo-video";
+
 export const metadata = {
   title: "Modes",
   description:
@@ -15,6 +17,8 @@ PayPal Emulator makes **two separate choices**, and one action that changes both
 | _(the action)_ **Switch to PayPal sandbox & sync** | Changes the API target **and** pulls that app's data in one click           | The sync chip's menu, top-right, while the emulator is the target |
 
 Choosing or adding a sandbox app does **not** change the API target. That is deliberate: a demo running on sample data must not start making real calls because someone added an app to a list. The one exception is the **first run**: the setup wizard's "Add a sandbox" both stores the app and switches PayPal Emulator to PayPal's sandbox, because at that moment you have said what you came for. Every later add, from the header **+** or from **Settings → Sandbox**, stores and selects and leaves the target alone.
+
+![The dashboard with its two controls highlighted: the API target at the foot of the sidebar, pinned to the local emulator, and the Sandbox app chip in the header](/images/docs/modes-api-target-and-sandbox-app.png)
 
 In a window narrower than 1280px, the sync chip, the forward target chip, the tunnel chip and the MCP chip sit behind one **Status** button at the right of the header, so the header stays one row. Open it to reach them. When one of them is red, the button shows a red dot and how many need attention.
 
@@ -350,6 +354,17 @@ On screen you still see PayPal's `transaction_id`; the row key lives in PayPal E
 A reporting record's relationship to another PayPal resource is the pair PayPal actually sends: `paypal_reference_id` and `paypal_reference_id_type`. PayPal Emulator keeps both verbatim and calls the reference an **order** only when the type is `ODR`; the same id with type `TXN`, `SUB`, or `PAP` points at a transaction, a subscription, or a pre-approved payment, and is labeled as such.
 
 ## Emulator → sandbox: the same code
+
+<DemoVideo
+  className="mt-6"
+  src="/videos/explainer-offline-to-sandbox.mp4"
+  poster="/videos/explainer-offline-to-sandbox-poster.jpg"
+  width={1920}
+  height={1080}
+  label="Offline first, then flip to sandbox"
+  description="A narrated 76-second walkthrough: start offline with no account, build and test a checkout, subscriptions and signed webhooks against the local emulator, then switch the API target to the PayPal sandbox with the same base URL and code. Captions are available in the player."
+  captions="/videos/explainer-offline-to-sandbox.vtt"
+/>
 
 Your app's integration code doesn't change between targets. If you point it at the [recording proxy](/docs/api-proxy), even the base URL stays the same:
 

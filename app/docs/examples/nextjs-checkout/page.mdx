@@ -1,3 +1,5 @@
+import { DemoVideo } from "@/components/ui/demo-video";
+
 export const metadata = {
   title: "Next.js checkout example",
   description:
@@ -9,6 +11,16 @@ export const metadata = {
 `examples/nextjs-checkout` is a customer storefront that buys one product through PayPal Emulator. It creates an Orders v2 order, sends the buyer to PayPal Emulator's local approval page, captures the payment, and verifies the webhook PayPal Emulator forwards back. It is a separate Next.js application on its own port, with its own `package.json`, lockfile, ESLint and TypeScript configuration, and its application code imports nothing from PayPal Emulator. Only its end-to-end suite does: it starts the real PayPal Emulator through the [test helper](/docs/guides/use-in-your-tests).
 
 That boundary is the point. PayPal Emulator's own suites can be green while the thing a reader actually does, which is to point their app at `http://127.0.0.1:2999/api/paypal` and run a checkout, is broken. This demo does exactly that, from a cold clone, with no PayPal account and no internet.
+
+<DemoVideo
+  className="mt-6"
+  src="/videos/offline-checkout-demo.mp4"
+  poster="/videos/offline-checkout-demo-poster.jpg"
+  width={1280}
+  height={800}
+  label="Offline checkout demo"
+  description="The storefront sells a $48.00 item through PayPal Emulator. The buyer approves on the emulator's local page, the storefront captures the payment, and PayPal Emulator's API Requests and Payments pages show every call. No PayPal account and no network."
+/>
 
 ## Run it
 
@@ -51,6 +63,18 @@ While the storefront is not running, the dashboard sidebar says so under **Open 
 | Buyer returns to `/checkout/complete` | `GET /v2/checkout/orders/{id}`; the capture button appears only for an `APPROVED` order whose id matches the cookie   | The read, recorded like every other call                               |
 | Buyer captures                        | `POST /v2/checkout/orders/{id}/capture`, reusing the same request id                                                  | The capture on the order, and `PAYMENT.CAPTURE.COMPLETED` fired        |
 | PayPal Emulator forwards that event   | `/api/webhooks/paypal` verifies it with `POST /v1/notifications/verify-webhook-signature`, answering `204` or `401`   | The delivery and the handler's status on **Webhooks**                  |
+
+<DemoVideo
+  className="mt-6"
+  src="/videos/offline-checkout-flow.mp4"
+  poster="/videos/offline-checkout-flow-poster.png"
+  width={960}
+  height={820}
+  label="Offline checkout, call by call"
+  description="The same checkout as a sequence diagram between the storefront, the buyer's browser and PayPal Emulator: the token and the order, the redirect to the approve link, the approval and its 303 back, the capture, and the signed PAYMENT.CAPTURE.COMPLETED webhook back to the storefront."
+/>
+
+![A captured order's page in PayPal Emulator, with its timeline highlighted: order created, payment captured and webhook fired](/images/docs/nextjs-checkout-payment-timeline.png)
 
 Canceling instead of approving lands on `/checkout/cancel`, so the `cancel_url` path is testable too. It is the branch most integrations never rehearse.
 

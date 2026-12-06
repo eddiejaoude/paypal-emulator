@@ -2,8 +2,9 @@ import { resolve } from "node:path";
 import type { Page, PlaywrightTestProject } from "@playwright/test";
 
 /**
- * `PW_PR_EVIDENCE=1`: the opt-in evidence mode the house rules name for a
- * pull request's before and after pair (#498). Off, a run is exactly what it
+ * `PW_PR_EVIDENCE=1`: the opt-in evidence mode CONTRIBUTING.md's "Pull
+ * request evidence" names for a pull request's before and after pair (#498).
+ * Off, a run is exactly what it
  * was before this module existed: nothing here is read unless the flag is
  * the string "1", so "true", "0" and an empty value are all a normal run.
  *
@@ -148,7 +149,8 @@ const SHOT_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /**
  * Save one named screenshot to `pr-evidence/<phase>/<name>.png`, the shape
- * the house rules give (`pr-evidence/before/dashboard-overview.png`), and
+ * CONTRIBUTING.md's "Pull request evidence" gives
+ * (`pr-evidence/before/dashboard-overview.png`), and
  * return its path.
  *
  * The phase comes from `PW_PR_EVIDENCE_PHASE` rather than from the spec, so

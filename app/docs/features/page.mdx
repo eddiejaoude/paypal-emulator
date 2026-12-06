@@ -1,5 +1,6 @@
 import { FeatureMatrix } from "@/components/docs/feature-matrix";
 import { LANDING_CARDS } from "@/lib/features";
+import { DemoVideo } from "@/components/ui/demo-video";
 
 export const metadata = {
   title: "Every feature",
@@ -12,6 +13,17 @@ export const metadata = {
 The landing page shows {LANDING_CARDS.length} cards, because a homepage that lists everything sells nothing. This is the complete inventory: what PayPal Emulator ships today, one row per capability, with the page that covers it.
 
 Both surfaces render from one list: `lib/features.ts`. The homepage's cards are the entries in that list marked as highlights, so a feature can never appear there and be missing here. Adding a feature means adding a row.
+
+<DemoVideo
+  className="mt-6"
+  src="/videos/explainer-feature-tour.mp4"
+  poster="/videos/explainer-feature-tour-poster.jpg"
+  width={1920}
+  height={1080}
+  label="PayPal Emulator feature tour"
+  description="A narrated 77-second tour of eight features: the stateful emulator, failure simulation, subscription time-travel, webhooks without a deploy, the recording proxy, recorded journeys, catalog as code and the MCP server. Captions are available in the player."
+  captions="/videos/explainer-feature-tour.vtt"
+/>
 
 <FeatureMatrix />
 

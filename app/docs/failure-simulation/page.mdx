@@ -28,6 +28,8 @@ The seeded dataset includes two ready-made magic orders (`ORD-MAGIC1` at $10.19,
 
 On the [Test Lab](/dashboard/sandbox) with the local emulator as its target, the Orders form lists every magic amount under its **Amount** field, plus a plain success value: press one to fill the field, then create the order. The list is read from the table the emulator dispatches on, so it cannot offer an amount the emulator does not have.
 
+![The Test Lab Orders form, with its Emulator scenarios buttons highlighted: one magic amount per failure, plus a plain success value](/images/docs/failure-simulation-magic-amounts.png)
+
 ## Idempotency: `PayPal-Request-Id`
 
 Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best practice) and the emulator honors it like production:
@@ -72,6 +74,8 @@ The [recording proxy](/docs/api-proxy) forwards the header on both targets, so a
 See [PayPal's negative testing guide](https://developer.paypal.com/tools/sandbox/negative-testing/request-headers/) and the [Orders v2 error catalog](https://developer.paypal.com/api/orders/v2/error-messages).
 
 ## Chaos: breaking everything at once
+
+![The chaos section of Settings, highlighted: added latency, error rate, 429 rate and Retry-After, each applied to every emulated call](/images/docs/failure-simulation-chaos-settings.png)
 
 Magic amounts and the mock header both fail **one call you already suspected**. The bugs that survive to production are in the calls you did not think to break. The [chaos section of Settings](/dashboard/settings?tab=testing#chaos) is the blunt instrument for that:
 

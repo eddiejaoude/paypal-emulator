@@ -8,21 +8,20 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-<!-- BEGIN:house-rules -->
+## Rules for this repository
 
-## House rules
+Before any work in this repository, read
+[Commits, pull requests and copy](CONTRIBUTING.md#commits-pull-requests-and-copy):
+the commit format, pull request rules, copy and voice, accessibility, and how to
+sign text an agent writes on GitHub. Before you push, read
+[Before you open a PR](CONTRIBUTING.md#before-you-open-a-pr) for the gate the
+pre-push hook runs. Read the rest of [CONTRIBUTING.md](CONTRIBUTING.md) by task:
+[Tests](CONTRIBUTING.md#tests) before writing a test,
+[Documentation checks](CONTRIBUTING.md#documentation-checks) before editing a
+doc. [SECURITY.md](SECURITY.md) holds the threat model.
 
-Read `/Users/eddie/Downloads/brain/docs/project-rules.md` before doing any work in this repository.
-It is the source of truth for safety, decisions, voice, accessibility, tracking, attribution,
-commits, review, handoff, documentation research, code standards, types, dependencies, data
-correctness, security, error handling, performance, secrets, testing, and CI. If you cannot read
-that file, stop and say so rather than guessing.
-
-Repo: `eddiejaoude/paypal-emulator` (working directory `paypal-emulator`, so pass
-`-R eddiejaoude/paypal-emulator` to every `gh issue` and `gh pr` command).
-Board: project `21`, addressed as `--owner "@me"`.
-
-<!-- END:house-rules -->
+Issues and pull requests live on `eddiejaoude/paypal-emulator`, so pass
+`-R eddiejaoude/paypal-emulator` to every `gh issue` and `gh pr` command.
 
 ## Validation and push cadence
 

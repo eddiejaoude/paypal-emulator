@@ -10,6 +10,7 @@ import { tokenizeFence } from "@/lib/highlight";
 import { headingSlug } from "@/lib/heading-slug.mjs";
 import { isLocalOnlyRoute } from "@/lib/docs-site.mjs";
 import { Highlighted } from "@/components/ui/code-block";
+import { DocsScreenshot } from "@/components/docs/docs-screenshot";
 
 /**
  * Global MDX component mapping — styles the /docs pages to match PayPal Emulator's
@@ -165,6 +166,12 @@ const components: MDXComponents = {
     />
   ),
   hr: () => <hr className="mt-8 border-zinc-800" />,
+  // Every Markdown image in the docs is a generated screenshot (#1428,
+  // scripts/docs-screenshots), and tests/unit/docs-screenshots.test.ts holds
+  // every `![...](...)` to that. So each one has the one known size, which
+  // reserves its space before it loads, and each opens at full size, where
+  // its text is readable. A video is a <DemoVideo>, not an image.
+  img: ({ src, alt }) => <DocsScreenshot src={String(src)} alt={alt ?? ""} />,
 };
 
 type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";

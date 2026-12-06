@@ -20,6 +20,8 @@ Tell PayPal Emulator where your handler listens, in either of two places:
 - **The forward target**, in [Connect](/dashboard/connect) step 2 or in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target): for example `http://localhost:3000/api/webhooks/paypal`. The next delivery goes there, with no restart. Settings accepts this machine only (`localhost`, `127.0.0.1` or `[::1]`).
 - **`PAYPAL_EMULATOR_FORWARD_URL`** in PayPal Emulator's own environment, for a scripted start or a host Settings will not accept, such as a container or another machine on your network. It outranks the Settings field, which then shows as locked, and takes effect when PayPal Emulator restarts.
 
+![Connect step 2, Receive webhooks, with the Forward target URL form, where your handler's address is set, highlighted](/images/docs/connect-forward-target.png)
+
 The header chip names the target in effect. It reads **Webhooks: off** while there is none.
 
 **With no forward target set**, nothing is sent anywhere. An event PayPal Emulator creates (by a capture, say) is still stored and listed on [Webhooks](/dashboard/webhooks), with no delivery attempt, and every fire button refuses and says to set a target first.

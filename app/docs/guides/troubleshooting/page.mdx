@@ -54,6 +54,8 @@ The **personal** sandbox account: it is the buyer, and the business account is t
 
 Look at the header chip. **Webhooks: off** means no forward target is set, so PayPal Emulator stores each event on [Webhooks](/dashboard/webhooks) and sends it nowhere. Set the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target), or in [Connect](/dashboard/connect) step 2. If Settings answers `Settings only forwards to this machine: localhost, 127.0.0.1 or [::1].`, your handler is on another host: set `PAYPAL_EMULATOR_FORWARD_URL` in PayPal Emulator's environment instead and restart it ([test your webhook handler](/docs/guides/test-your-webhook-handler#1-point-deliveries-at-your-route)).
 
+![The dashboard header with the Webhooks: off chip highlighted, meaning no forward target is set and events are only stored](/images/docs/header-webhooks-off.png)
+
 ### Forwarding attempts show no answer
 
 PayPal Emulator has nowhere to deliver, or cannot reach where it delivers. The header chip reads **Webhooks: off** when no forward target is set, and names the host followed by **unreachable** when your app is not answering there. Start your app, or set the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target). [Acknowledgment and redelivery](/docs/webhooks#acknowledgment-and-redelivery) lists what PayPal is told in each case.

@@ -81,6 +81,8 @@ Neither is an API call here. PayPal's sale-refund endpoint is the deprecated v1 
 
 ## Time-travel (offline)
 
+![The Subscriptions page with a subscriber's Simulate menu open, its time-travel entries highlighted, each naming the webhook it fires](/images/docs/subscriptions-simulate-menu.png)
+
 Real subscriptions live on real time; offline, every `ACTIVE` subscriber carries a **Simulate ▾** menu holding the time-travel rehearsals. They fabricate the passage of time, so they sit apart from the lifecycle buttons that a real PayPal account also has. The menu opens over the table without moving it, and each entry says under its name which webhook it fires; **Expire term** is in red because nothing undoes it:
 
 - **Renew now**: fires `PAYMENT.SALE.COMPLETED` (with `billing_agreement_id`, per the quirk above) and advances the next-billing date by one _plan interval_. A weekly plan advances 7 days, an annual plan a year. The sale's `create_time` is the date of the cycle it pays for, not the moment you pressed the button.
