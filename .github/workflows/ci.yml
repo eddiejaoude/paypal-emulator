@@ -79,8 +79,9 @@ jobs:
           retention-days: 7
       - run: npm run build
       # The public docs site (#1434): the landing page and /docs as static
-      # files, checked for links that would not load under the site's base
-      # path. pages.yml publishes the same build from main.
+      # files, checked for links and assets that name nothing in the export.
+      # It is built for a domain root, so there is no base path to stay
+      # inside. pages.yml publishes the same build from main.
       - run: npm run docs:export
         env:
           # node_modules is hard-linked into the export's copy of the tree

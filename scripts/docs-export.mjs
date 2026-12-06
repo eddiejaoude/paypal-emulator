@@ -116,11 +116,12 @@ const SRCSET_ATTRIBUTE =
 const SITEMAP_LOC = /<loc>([^<]*)<\/loc>/g;
 
 /**
- * Every internal URL the exported site refers to that would not load on
- * GitHub Pages: a root-relative URL outside the base path (served from the
- * owner's root, not this site), or a URL under it that names no exported
- * file. External URLs are not followed. Sitemap entries are checked the same
- * way, which also proves every page the sitemap lists was exported.
+ * Every internal URL the exported site refers to that would not load once
+ * served: a URL that names no exported file, or, when the site has a base
+ * path (a preview under a path, a fork on github.io), a root-relative URL
+ * outside it, which would load from the domain's root instead. External URLs
+ * are not followed. Sitemap entries are checked the same way, which also
+ * proves every page the sitemap lists was exported.
  *
  * @param {{ outDir: string, siteUrl: string }} options
  * @returns {string[]} One `file: problem` line per finding, sorted.

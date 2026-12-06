@@ -1887,23 +1887,38 @@ the same export and deploys `out/` to GitHub Pages, at
 `lib/docs-site.mjs`, #1439). It skips while the repository is private, and
 like every workflow here it waits for Actions to run again; `ci.yml` and the
 pre-push gate run the export on every branch in the meantime. Turning it on is
-a maintainer's, in this order:
+a maintainer's, in this order, which is GitHub's for a custom subdomain
+(settings first, then DNS):
 
-1. Verify `eddiejaoude.io` for GitHub Pages (account **Settings → Pages → Add
-   a domain**, then the TXT record it names), so no other repository can claim
-   the subdomain.
-2. On Vercel DNS for `eddiejaoude.io`, add a `CNAME` record from
-   `paypal-emulator` to `eddiejaoude.github.io`.
-3. Make the repository public, and set **Settings → Pages → Build and
-   deployment → Source** to **GitHub Actions**.
-4. In the same page, set **Custom domain** to `paypal-emulator.eddiejaoude.io`
-   and tick **Enforce HTTPS** once the certificate is issued. A workflow deploy
-   needs no `CNAME` file in the repository.
-5. Submit `https://paypal-emulator.eddiejaoude.io/sitemap.xml` in Google Search
+1. Verify `eddiejaoude.io` for GitHub Pages: account **Settings → Pages → Add
+   a domain**, add the TXT record it names on Vercel DNS, click **Verify**, and
+   wait until the domain shows as verified. Keep the TXT record, since removing
+   it unverifies the domain. Once verified, no other GitHub account can publish
+   a Pages site on `eddiejaoude.io` or its subdomains.
+2. Make the repository public. Until step 3 is done, a push to `main` builds
+   and then fails at the deploy, because Pages is not on yet; nothing is
+   published.
+3. In the repository's **Settings → Pages**, set **Build and deployment →
+   Source** to **GitHub Actions**, then set **Custom domain** to
+   `paypal-emulator.eddiejaoude.io` and save, before anything else reaches
+   `main`. The export is built for that domain's root, so served at
+   `eddiejaoude.github.io/paypal-emulator/` its links and assets would break.
+   A workflow deploy needs no `CNAME` file in the repository, and the DNS check
+   on this page fails until step 4.
+4. On Vercel DNS for `eddiejaoude.io`, add a `CNAME` record from
+   `paypal-emulator` to `eddiejaoude.github.io`. Check it with
+   `dig paypal-emulator.eddiejaoude.io CNAME +short`, which must print
+   `eddiejaoude.github.io.`: the zone has a wildcard record, so the name
+   resolves (to Vercel) even without the `CNAME`.
+5. Run the first deploy: **Actions → Pages → Run workflow** on `main`. When it
+   finishes, open `https://paypal-emulator.eddiejaoude.io/` and a docs page.
+6. Tick **Enforce HTTPS** once GitHub has issued the certificate.
+7. Submit `https://paypal-emulator.eddiejaoude.io/sitemap.xml` in Google Search
    Console and Bing Webmaster Tools. `robots.txt` names it too.
 
-A fork that publishes its own docs changes `DOCS_SITE_URL` and its own Pages
-custom domain together.
+A fork that publishes its own docs sets `DOCS_SITE_URL` to wherever its Pages
+site is served: its own custom domain, or `https://<owner>.github.io/<repo>/`,
+whose path becomes the base path.
 
 ## Guidelines
 

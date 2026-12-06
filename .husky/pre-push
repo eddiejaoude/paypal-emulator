@@ -463,9 +463,10 @@ run npm run test:unit -- --allowOnly=false
 run npm run test:unit:populated
 run npm run build
 # The public docs site (#1434): the landing page and /docs exported as static
-# files from a copy of the tree, then checked for any link or asset that would
-# not load under the site's base path. Seconds; ci.yml runs it after the build
-# too, and pages.yml publishes the same export from main.
+# files from a copy of the tree, then checked for any link or asset that names
+# nothing in the export. It is built for a domain root, so there is no base
+# path to stay inside. Seconds; ci.yml runs it after the build too, and
+# pages.yml publishes the same export from main.
 run npm run docs:export
 run npm run audit:prod
 
