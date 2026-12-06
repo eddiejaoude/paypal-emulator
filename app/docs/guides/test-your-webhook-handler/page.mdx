@@ -1,6 +1,12 @@
 import { SnippetCard } from "@/components/ui/snippet-card";
 import { nextWebhookHandler } from "@/components/dashboard/connect-snippets";
 
+export const metadata = {
+  title: "Test your webhook handler",
+  description:
+    "Test your PayPal webhook handler locally with no tunnel or PayPal account: forward events to your route, read the raw body and verify the signature.",
+};
+
 # Test your webhook handler
 
 PayPal posts each event to the URL you registered and retries it until your handler answers with a 2xx ([PayPal's webhook guide](https://developer.paypal.com/api/rest/webhooks/)). A handler that is right does three things: it reads the body exactly as it arrived, it asks PayPal whether the signature is genuine, and it answers. This guide sets that up against the local emulator, with no tunnel, no public URL and no PayPal account, then shows where to read what your handler did. Each step links to the reference page that has the detail.

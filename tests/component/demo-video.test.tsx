@@ -41,6 +41,7 @@ function renderVideo(captions?: string) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -98,6 +99,35 @@ describe("DemoVideo", () => {
     const video = document.querySelector("video")!;
     expect(video.muted).toBe(true);
     expect(video.loop).toBe(true);
+    expect(video.querySelector("track")).toBeNull();
+  });
+});
+
+// On the public docs site (#1434) the files live under the site's base path,
+// and the player runs in the browser, which cannot know it.
+describe("DemoVideo on the docs site", () => {
+  const BASE_SITE = "https://eddiejaoude.github.io/paypal-emulator/";
+
+  it("serves the video, poster and captions from under the base path", () => {
+    vi.stubEnv("PAYPAL_EMULATOR_DOCS_SITE_URL", BASE_SITE);
+    prefersReducedMotion(true);
+    renderVideo("/videos/demo.vtt");
+    const video = document.querySelector("video")!;
+    expect(video.getAttribute("src")).toBe("/paypal-emulator/videos/demo.mp4");
+    expect(video.getAttribute("poster")).toBe(
+      "/paypal-emulator/videos/demo-poster.jpg",
+    );
+    expect(video.querySelector("track")!.getAttribute("src")).toBe(
+      "/paypal-emulator/videos/demo.vtt",
+    );
+  });
+
+  it("keeps an empty captions path empty, so the demo stays silent", () => {
+    vi.stubEnv("PAYPAL_EMULATOR_DOCS_SITE_URL", BASE_SITE);
+    prefersReducedMotion(true);
+    renderVideo("");
+    const video = document.querySelector("video")!;
+    expect(video.muted).toBe(true);
     expect(video.querySelector("track")).toBeNull();
   });
 });

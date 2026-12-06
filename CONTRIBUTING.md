@@ -18,6 +18,7 @@ promise intact and never make the emulator lie about how real PayPal behaves.
 - [PayPal sandbox contract suite](#paypal-sandbox-contract-suite)
 - [Coverage](#coverage)
 - [Documentation checks](#documentation-checks)
+- [Public docs site](#public-docs-site)
 - [Guidelines](#guidelines)
 - [Commits, pull requests and copy](#commits-pull-requests-and-copy)
 - [Tech stack](#tech-stack)
@@ -97,13 +98,14 @@ back on; until then this list is the gate, it runs on your machine, and
 
 ```bash
 npm run format:check      # prettier
-npm run check:docs        # documentation drift (the Configuration page, .env.example, known PAYPAL_EMULATOR_* names, module-load env reads, the project tree, links, anchors, architecture citations, contents lists, line length)
+npm run check:docs        # documentation drift (the Configuration page, .env.example, known PAYPAL_EMULATOR_* names, module-load env reads, the project tree, links, anchors, architecture citations, contents lists, line length, docs page metadata)
 npm run lint              # eslint
 npm run typecheck         # tsc --noEmit
 npx playwright test --forbid-only --list      # refuses a focused e2e test; loads every spec, runs none
 npm run test:unit -- --allowOnly=false        # Vitest, refusing a focused unit test; V8 coverage → coverage/unit
 npm run test:unit:populated                   # the same suite in a throwaway worktree whose .paypal-emulator/ has data in it
 npm run build             # next build
+npm run docs:export       # the public docs site as static files in out/, every link in it checked (scripts/docs-export.mjs)
 npm run audit:prod        # advisories in the production dependencies of PayPal Emulator and every example app (scripts/audit-gate.mjs)
 npm run examples:check    # every example app: npm ci if needed, then format:check, lint, typecheck, test:unit (scripts/example-gate.mjs)
 npm run test:e2e:coverage # COVERAGE=1 build, the Playwright suite, then coverage/e2e
@@ -132,13 +134,13 @@ standing example under
 **The example apps.** Each package under `examples/` is its own npm project,
 and its workflow (`nextjs-checkout.yml`, `nextjs-login.yml`,
 `nextjs-subscriptions.yml`) is off with the rest of Actions, so the gate runs
-what those workflows would, through `scripts/example-gate.mjs`. Step 10 runs
+what those workflows would, through `scripts/example-gate.mjs`. Step 11 runs
 `format:check`, `lint`, `typecheck` and `test:unit -- --allowOnly=false` in
 every example on every push: about ten seconds for all three, plus one
 `npm ci` in an example the first time, or when its `package.json` or
 `package-lock.json` changes. Every check of every example runs even after
 one fails, so the step lists everything there is to fix.
-Step 13 runs an example's Playwright suite (`test:e2e -- --forbid-only`) only
+Step 14 runs an example's Playwright suite (`test:e2e -- --forbid-only`) only
 when `origin/main...HEAD`, everything your branch changes since it left `main`,
 touches one of that example's triggers, because the suites build and start
 real servers and take minutes:
@@ -172,7 +174,7 @@ commands, so turning the workflows back on changes nothing about what runs.
 
 A full run is about five minutes on an M4 Pro, four of them Playwright, and a
 few more when a branch runs an example's e2e suite. The hook prints
-`[pre-push N/13]` before each step and aborts the push on the first failure,
+`[pre-push N/14]` before each step and aborts the push on the first failure,
 so the thing that broke is the last line on your terminal rather than
 something to scroll back for. It also refuses rather than pretends: the gates
 measure the working tree, so a dirty tracked tree or a
@@ -189,7 +191,7 @@ patch or minor passes, and a missing, empty or non-numeric `.nvmrc` is refused
 rather than skipped (`scripts/check-node-version.mjs`). The fix it prints is
 `nvm use`.
 
-Before the thirteen gates, the hook runs one online check that is a note rather
+Before the fourteen gates, the hook runs one online check that is a note rather
 than a gate: whether PayPal has changed any of the OpenAPI documents the
 emulator is pinned to. It cannot abort a push, and it cannot report an
 unreachable upstream as current. See
@@ -500,6 +502,8 @@ paypal-emulator/
 ├── playwright.config.ts         # One e2e PayPal Emulator server per environment a spec needs, and the projects
 ├── app/
 │   ├── page.tsx                 # Landing page
+│   ├── sitemap.ts               # The public docs site's pages, for search engines (empty in the local app)
+│   ├── robots.ts                # Crawlers welcome on the public docs site, asked to stay out of the local app
 │   ├── error.tsx                # Route error boundary
 │   ├── global-error.tsx         # The root boundary — a crash in the layout itself
 │   ├── actions/                 # 30 Server Action modules + the shared result helper
@@ -579,6 +583,7 @@ paypal-emulator/
 │   ├── sync-store.ts            # SQLite read/write + sync_meta tracking
 │   ├── webhook-store.ts         # Received-event persistence + forward attempts
 │   ├── tunnel.ts                # cloudflared process manager
+│   ├── docs-site.mjs            # The public docs site: its address, base path, and which routes it publishes
 │   ├── activity.ts              # Activity feed builder — sidebar panel and page
 │   ├── activity-groups.ts       # Correlates the feed into the Activity page's expandable groups
 │   ├── activity-store.ts        # Ingest-time unseen count + the seen watermark
@@ -587,6 +592,7 @@ paypal-emulator/
 │   └── mock.ts                  # Static fallback sample data (pre-sync only)
 ├── scripts/
 │   ├── check-docs.mjs           # npm run check:docs — the documentation drift gate
+│   ├── docs-export.mjs          # npm run docs:export: the public docs site as static files in out/
 │   ├── populated-data-dir-gate.mjs  # npm run test:unit:populated: the unit suite against a data dir with data in it
 │   ├── audit-gate.mjs           # npm run audit:prod: production dependency advisories, PayPal Emulator and every example app
 │   ├── example-gate.mjs         # npm run examples:check | examples:e2e: the example apps' checks, and the one list of examples
@@ -655,7 +661,7 @@ how many changed and how many are gone. A run that checked all ten is not
 indistinguishable from one that skipped some. It cannot
 refuse the push, because upstream drift is not a property of the commit you are
 pushing and the remedy is a reviewed refresh, not a fix in your branch. A gate
-whose only escape is `--no-verify` would take the thirteen real gates down with
+whose only escape is `--no-verify` would take the fourteen real gates down with
 it. The last successful answer is cached in `.cache/openapi-drift.json`
 (untracked), so an offline push reports how old that answer is instead of going
 quiet.
@@ -1058,12 +1064,13 @@ npm run test:ui           # interactive Playwright UI mode
 npm run test:unit         # vitest unit + component projects (status mappings, currency-safe aggregates)
 npm run test:unit:populated # the unit suite in a throwaway worktree whose .paypal-emulator/ has data: the case #285 broke
 npm run test:e2e:coverage # the e2e suite under coverage — what the coverage gate merges
-npm run check:docs        # documentation drift: the Configuration page + .env.example, the known PAYPAL_EMULATOR_* names, module-load env reads, the project tree, links, routes, anchors, placeholders, architecture citations, contents lists, line length
+npm run check:docs        # documentation drift: the Configuration page + .env.example, the known PAYPAL_EMULATOR_* names, module-load env reads, the project tree, links, routes, anchors, placeholders, architecture citations, contents lists, line length, docs page metadata
+npm run docs:export       # the public docs site (landing page + /docs) as static files in out/, then every link and asset in it checked
 npm run docs:screenshots  # rebuild every docs screenshot in public/images/docs (builds, then serves offline on port 2999)
 npm run examples:check    # every example app under examples/: format:check, lint, typecheck, test:unit (npm ci first when needed)
 npm run examples:e2e -- origin/main # each example app's Playwright suite, when origin/main...HEAD changes one of its triggers; no base runs all
 npm run test:contract     # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
-npm run clean             # removes .next, coverage, .coverage, playwright-report, test-results, .tmp-*; never .paypal-emulator
+npm run clean             # removes .next, out, coverage, .coverage, playwright-report, test-results, .tmp-*; never .paypal-emulator
 npm run bundle:routes     # First Load JS per route from the build manifests (raw, gzip, page only); defaults to the two journeys routes
 ```
 
@@ -1705,6 +1712,7 @@ problem as `file:line: message`:
 | `architecture` | Every source range an architecture diagram cites (any `**/*.architecture.json` in the repository) is inside a file that exists, and still contains the match string its sibling `*.citations.json` names for it. See [Architecture diagram citations](#architecture-diagram-citations)                                                                |
 | `toc`          | `README.md` and `CONTRIBUTING.md` each open with a `## Contents` list that links every `##` section after it, in order, and nothing else                                                                                                                                                                                                              |
 | `line-length`  | No line of `README.md` or `CONTRIBUTING.md` is longer than 1000 characters                                                                                                                                                                                                                                                                            |
+| `metadata`     | Every `app/docs/**/page.mdx` exports `metadata` with a non-empty `title` and `description`. The docs are a public website (see [Public docs site](#public-docs-site)), where those two are what a search result shows                                                                                                                                 |
 
 So: add an environment variable, document it in the same PR. Rename a
 heading, and every link to it is found for you. `http://localhost:2999/…`
@@ -1883,6 +1891,75 @@ the next starts. A new voiceover means rebuilding the captions from it, never
 editing the timings by hand. `tests/unit/docs-screenshots.test.ts` fails when
 two cues overlap, and `e2e/landing.spec.ts` when the feature tour's captions
 do not load and show.
+
+## Public docs site
+
+The landing page and every page under `/docs` are also published as a static
+website on GitHub Pages, so search engines can find them (#1434). They are the
+same pages `npm run dev` serves, built a second way:
+
+```bash
+npm run docs:export   # writes out/ for https://<owner>.github.io/<repo>/
+```
+
+The local app cannot be exported as it is: its server actions, route
+handlers, `proxy.ts` and per-request CSP nonce all need a server. So
+`scripts/docs-export.mjs` never touches your working tree. It copies the files
+git sees (tracked, plus untracked ones it does not ignore) to a temporary
+directory, keeps only the entries `PUBLISHED_APP_ENTRIES` in
+`lib/docs-site.mjs` names under `app/`, drops `proxy.ts`, `instrumentation.ts`
+and the root layout's `force-dynamic` line, and runs `next build` there with
+`PAYPAL_EMULATOR_DOCS_SITE_URL` set. That variable switches `next.config.ts`
+to `output: "export"` under the site's base path, and tells the pages they are
+on the public site. Because the copy keeps an allowlist, a route you add to the
+local app is simply not exported; it cannot break the docs site.
+
+On the public site:
+
+- A docs link to a route only the local app has (`/dashboard/...`, `/setup`)
+  keeps its words and loses its link. Write docs links as you always do;
+  `isLocalOnlyRoute` in `lib/docs-site.mjs` decides.
+- The landing page drops its dashboard links and **Read the docs** becomes its
+  main button. The docs sidebar links to the landing page instead of the
+  dashboard.
+- There is no Content Security Policy. GitHub Pages cannot send response
+  headers, and the static pages have no forms, sessions or stored data.
+
+After the build, the script reads every page in `out/` and fails on any link,
+asset or sitemap entry that names a file the export does not contain, or that
+sits outside the base path. Write every path root-relative, as the local app
+serves it: a Markdown image (`/images/docs/x.png`) and a `<DemoVideo>`'s
+`src`, `poster` and `captions` get the base path on the server
+(`withBasePath` in `lib/docs-site.mjs`), and `next/link` adds it to links.
+Any other URL written by hand (an `<img>`, a `<video>`, a metadata URL) goes
+through `withBasePath` in a server component; left bare, it loads from the
+domain's root, not the site, and the audit refuses it.
+
+Every docs page names itself with `export const metadata = { title, description }`,
+and `check:docs` (`metadata`) fails a page without one. It opens the page,
+above the heading, everywhere except `app/docs/configuration/page.mdx`, where
+it closes the page so the lines the architecture diagram cites keep their
+numbers. The title is the page's heading; the docs layout appends
+` · PayPal Emulator`.
+
+To preview the site, export it for a local address at the root, so it needs
+no base path, then serve `out/` with any static file server:
+
+```bash
+PAYPAL_EMULATOR_DOCS_SITE_URL=http://127.0.0.1:8080/ npm run docs:export
+```
+
+Publishing is `.github/workflows/pages.yml`: on every push to `main` it runs
+the same export and deploys `out/` to GitHub Pages. It skips while the
+repository is private, and like every workflow here it waits for Actions to
+run again; `ci.yml` and the pre-push gate run the export on every branch in
+the meantime. Turning it on is two settings for a maintainer: the repository
+public, and **Settings → Pages → Build and deployment → Source: GitHub
+Actions**. Search engines read `robots.txt` only at a domain root, which on a
+`github.io` project site belongs to the owner, so submit
+`https://<owner>.github.io/<repo>/sitemap.xml` in Google Search Console and
+Bing Webmaster Tools instead. A custom domain later is the Pages setting plus
+`PAYPAL_EMULATOR_DOCS_SITE_URL` in `pages.yml`.
 
 ## Guidelines
 
@@ -2063,7 +2140,7 @@ No external database. No auth service. No hosted service behind PayPal Emulator.
 PayPal Emulator is released from the default branch; there are no LTS branches, and
 only the latest release receives fixes (see
 [SECURITY.md](./SECURITY.md#supported-versions)). Maintainers cut releases by
-tagging `main` once the whole pre-push gate (the thirteen steps under
+tagging `main` once the whole pre-push gate (the fourteen steps under
 [Before you open a PR](#before-you-open-a-pr)) is green on the commit being
 tagged.
 

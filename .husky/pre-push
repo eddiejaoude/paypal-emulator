@@ -38,7 +38,7 @@
 # a push of anything but HEAD is refused rather than green-lit.
 set -e
 step=0
-total=13
+total=14
 started=$(date +%s)
 head_sha=$(git rev-parse HEAD)
 
@@ -374,7 +374,7 @@ node_pin=$(node scripts/check-node-version.mjs) ||
 # is a reviewed spec refresh — read the diff, run the offline suite, resolve
 # any disagreement against sandbox — which is days of somebody else's work,
 # not something this commit can carry. A gate whose only escape is
-# `--no-verify` teaches `--no-verify`, and then the other thirteen gates lose
+# `--no-verify` teaches `--no-verify`, and then the other fourteen gates lose
 # their authority too. Same reasoning as the untracked-files note above.
 # The hard failure belongs to .github/workflows/openapi-drift.yml, where a red
 # run blocks nobody's work.
@@ -463,6 +463,11 @@ run npm run test:unit -- --allowOnly=false
 # writes or stats your real `.paypal-emulator` — see scripts/populated-data-dir-gate.mjs.
 run npm run test:unit:populated
 run npm run build
+# The public docs site (#1434): the landing page and /docs exported as static
+# files from a copy of the tree, then checked for any link or asset that would
+# not load under the site's base path. Seconds; ci.yml runs it after the build
+# too, and pages.yml publishes the same export from main.
+run npm run docs:export
 run npm run audit:prod
 
 # ---------------------------------------------------- example apps: static

@@ -1,3 +1,9 @@
+export const metadata = {
+  title: "Emulator API coverage and behavior",
+  description:
+    "Which PayPal REST APIs PayPal Emulator serves offline compared with the sandbox, plus Orders v2 behavior, request validation and production-shaped errors.",
+};
+
 # Emulator API coverage and behavior
 
 The emulator is **stateful** and mirrors the core PayPal flows documented here. Use the coverage comparison to decide whether a route can run locally, then use the sections below for Orders v2 behavior and production-shaped errors. Sharp edges are reproduced on purpose: the emulator teaches correct integrations instead of happy-path lies. Signing users in with PayPal has its own guide: [Log in with PayPal](/docs/log-in-with-paypal).

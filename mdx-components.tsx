@@ -8,6 +8,7 @@ import {
 import { CopyButton } from "@/components/ui/copy-button";
 import { tokenizeFence } from "@/lib/highlight";
 import { headingSlug } from "@/lib/heading-slug.mjs";
+import { isLocalOnlyRoute, withBasePath } from "@/lib/docs-site.mjs";
 import { Highlighted } from "@/components/ui/code-block";
 import { DocsScreenshot } from "@/components/docs/docs-screenshot";
 
@@ -45,8 +46,12 @@ const components: MDXComponents = {
   // used to fall through to the external branch, so it opened a copy of the
   // page in a new tab instead of scrolling this one (#677). Anything else
   // leaves PayPal Emulator, so it gets its own tab.
+  //
+  // On the public docs site a link into the local app keeps its words and
+  // loses its target (#1434).
   a: ({ href, ...props }) => {
     if (href?.startsWith("/")) {
+      if (isLocalOnlyRoute(href)) return <span {...props} />;
       return <Link href={href} className={LINK_CLASS} {...props} />;
     }
     if (href?.startsWith("#")) {
@@ -165,8 +170,12 @@ const components: MDXComponents = {
   // scripts/docs-screenshots), and tests/unit/docs-screenshots.test.ts holds
   // every `![...](...)` to that. So each one has the one known size, which
   // reserves its space before it loads, and each opens at full size, where
-  // its text is readable. A video is a <DemoVideo>, not an image.
-  img: ({ src, alt }) => <DocsScreenshot src={String(src)} alt={alt ?? ""} />,
+  // its text is readable. A video is a <DemoVideo>, not an image. The path is
+  // given the docs site's base path here, on the server, because the
+  // screenshot component runs in the browser, where that is unknown (#1434).
+  img: ({ src, alt }) => (
+    <DocsScreenshot src={withBasePath(String(src))} alt={alt ?? ""} />
+  ),
 };
 
 type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";

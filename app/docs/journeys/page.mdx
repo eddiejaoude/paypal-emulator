@@ -1,3 +1,9 @@
+export const metadata = {
+  title: "Recorded journeys",
+  description:
+    "Record one PayPal checkout through PayPal Emulator's proxy and read it back as six steps, from your app's API call to the webhook your handler answered.",
+};
+
 # Recorded journeys
 
 A recorded journey is one checkout, from the call your application made to the webhook your handler answered. PayPal Emulator watches its own [recording proxy](/docs/api-proxy), correlates what it recorded, and checks six steps off that evidence. Every settled step names the recorded call, delivery, or resource state behind it, and a step with no record behind it stays unsettled rather than assumed.

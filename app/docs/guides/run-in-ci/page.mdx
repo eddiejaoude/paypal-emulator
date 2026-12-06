@@ -1,3 +1,9 @@
+export const metadata = {
+  title: "Run in CI",
+  description:
+    "Run your test suite against PayPal Emulator on any CI runner with one shell script: start it offline, wait until it is ready, test and keep what failed.",
+};
+
 # Run in CI
 
 Your own test suite can run against PayPal Emulator on any CI runner that has Node and a shell: start it in the background, wait until it answers, point your tests at it, and keep what failed. This page is one shell script you drop into your runner's job, step by step. It needs `npm`, `node`, `curl` and `jq` (`node` can stand in for `jq`, see [step 5](#5-assert-saved-workflows-optional)), plus the shell and its standard utilities (`mkdir`, `mktemp`, `cp`, `cat`, `sleep`; `kill` is a shell builtin). Nothing in it depends on which CI service runs it, and nothing reaches PayPal.

@@ -1,3 +1,9 @@
+export const metadata = {
+  title: "VS Code recipe",
+  description:
+    "A VS Code tasks.json and launch.json recipe that starts PayPal Emulator and your app together, waits until both are ready, then opens the dashboard in Chrome.",
+};
+
 # VS Code recipe
 
 Building against PayPal Emulator means two dev servers: PayPal Emulator on `127.0.0.1:2999` and your app. This recipe starts both from one launch in VS Code, waits until both are ready, then opens the dashboard. It is two plain VS Code configuration files in your app's folder, with no extension.

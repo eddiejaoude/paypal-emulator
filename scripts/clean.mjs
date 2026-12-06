@@ -8,6 +8,7 @@
  * Removes, from the repository root, only DIRECTORIES with these names:
  *
  *   .next/              next build / next dev
+ *   out/                npm run docs:export (the public docs site)
  *   coverage/           coverage reports (unit, e2e, merged)
  *   .coverage/          raw V8 dumps behind them
  *   playwright-report/  Playwright's HTML report
@@ -37,6 +38,7 @@ import { fileURLToPath } from "node:url";
 /** Directory names removed exactly as written. */
 export const CLEAN_DIRS = [
   ".next",
+  "out",
   "coverage",
   ".coverage",
   "playwright-report",

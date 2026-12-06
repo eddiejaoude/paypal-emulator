@@ -2,6 +2,9 @@ import { ImageResponse } from "next/og";
 
 export const size = { width: 32, height: 32 };
 export const contentType = "image/png";
+// The same 32px image on every request, so it is drawn once at build time;
+// a static export, the docs site's (#1434), refuses a route that is not.
+export const dynamic = "force-static";
 
 /**
  * Generates the favicon as a PNG.
