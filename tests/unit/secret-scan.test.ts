@@ -20,6 +20,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
+import { stripVTControlCharacters } from "node:util";
 import { randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -50,7 +51,14 @@ const CHILD_ENV = gitSandboxEnv();
 
 interface Result {
   code: number;
-  /** stdout and stderr together: git hands a hook's output to either. */
+  /**
+   * stdout and stderr together: git hands a hook's output to either. With
+   * terminal escape sequences removed, because gitleaks colors its log
+   * whenever `NO_COLOR` is unset, pipe or not: the count line arrives as
+   * `\x1b[1m1 commits scanned.\x1b[0m`, and with the sequence's `m` right
+   * before the digit, `/\b1 commits scanned/` finds no word boundary there.
+   * That is what refused commits from a contributor's shell (#1426, #1305).
+   */
   output: string;
 }
 
@@ -73,7 +81,7 @@ async function exec(
   child.on("error", reject);
   child.on("close", (code, signal) => {
     if (code === null) reject(new Error(`${file} killed by ${signal}`));
-    else done({ code, output });
+    else done({ code, output: stripVTControlCharacters(output) });
   });
   return promise;
 }
@@ -89,12 +97,19 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
  * The environment a hook runs in: the npm/npx/node stubs first, so the gates
  * after the scan log their argv and pass, then this machine's PATH, which is
  * where the real gitleaks comes from.
+ *
+ * `NO_COLOR` is removed so every run sees what a contributor's terminal sees:
+ * colored gitleaks output. Inheriting it made the result depend on the shell
+ * the suite ran from, and the shell that sets it (an agent harness) is the
+ * one where the assertions happened to pass (#1426).
  */
 function hookEnv(log: string): NodeJS.ProcessEnv {
-  return gitSandboxEnv({
+  const env = gitSandboxEnv({
     PATH: `${stubDir}:${process.env.PATH ?? ""}`,
     STUB_LOG: log,
   });
+  delete env.NO_COLOR;
+  return env;
 }
 
 function logLines(path: string): string[] {
