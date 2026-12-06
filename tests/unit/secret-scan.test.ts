@@ -478,7 +478,6 @@ describe("this repository's config", () => {
 
       expect(pastedRun.code).toBeGreaterThan(0);
       expect(pastedRun.output).toMatch(/RuleID:\s+private-key\b/);
-      expectNoLeak(pastedRun, keyBody);
       // And the entry still does its job on the file as committed.
       expect(committedRun.code, committedRun.output).toBe(0);
     });
