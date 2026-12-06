@@ -709,9 +709,10 @@ member or a newly required field changes what every snippet says:
    `lib/sdk-code/paypal-server-sdk.json` and
    `lib/sdk-code/paypal-server-sdk.LICENSE`. When the license changed, the
    hand-written statements about it change in the same pull request: the
-   `$comment` wording in `scripts/vendor-paypal-sdk.mjs`, the license table in
-   `README.md` and the paragraph above. `--check` cannot catch those, because
-   the script writes whatever the new release ships.
+   `$comment` wording and the `licenseOf` doc comment in
+   `scripts/vendor-paypal-sdk.mjs`, the license table in `README.md`, and the
+   paragraph on `npm run paypal:vendor-sdk -- --check` above. `--check` cannot
+   catch those, because the script writes whatever the new release ships.
 3. Type-check the generated code against the new release before the bump
    lands. In a scratch project outside the repository, install that release
    and TypeScript with `strict` on, write the `lib/paypal.ts` setup snippet
