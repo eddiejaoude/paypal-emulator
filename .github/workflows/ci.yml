@@ -61,10 +61,27 @@ jobs:
       - run: npm run check:docs
       - run: npm run lint
       - run: npm run typecheck
+      # tests/unit/secret-scan.test.ts runs the real gitleaks through both git
+      # hooks and fails, rather than skips, without it (#834), so test:unit and
+      # test:unit:populated below need it on PATH (#1446). 8.30.1 is the
+      # version .husky/pre-push's gitleaks behavior was measured on. The
+      # digest is pinned here rather than read from the same release the
+      # tarball comes from, so a replaced asset fails the step instead of
+      # running; it matches the release's checksums file and GitHub's asset
+      # digest. A version bump changes both values together.
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --max-time 60 -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          mkdir -p gitleaks-bin
+          tar -xzf gitleaks.tar.gz -C gitleaks-bin gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+          gitleaks-bin/gitleaks version
       # test:unit emits monocart V8 coverage into coverage/unit (raw + lcov).
-      # It needs gitleaks on PATH: tests/unit/secret-scan.test.ts runs the real
-      # binary through the hooks and fails, rather than skips, without it
-      # (#834). Install it before this step when Actions comes back.
       - run: npm run test:unit
       # The same suite in a throwaway worktree whose .paypal-emulator/ has data in it.
       # A CI runner has no .paypal-emulator, which is precisely why every PR of the
