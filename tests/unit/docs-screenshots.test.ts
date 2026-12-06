@@ -121,6 +121,36 @@ describe("demo media", () => {
     ).toEqual([]);
   });
 
+  // A narrated video's captions (#1436): two cues on screen at once is two
+  // sentences stacked over one voice, so each cue must end before the next
+  // starts, and none may be empty or run backwards.
+  it("never shows two caption cues at once", () => {
+    const seconds = (stamp: string) => {
+      const [h, m, s] = stamp.split(":").map(Number);
+      return h! * 3600 + m! * 60 + s!;
+    };
+    const CUE = /^(\d\d:\d\d:\d\d\.\d{3}) --> (\d\d:\d\d:\d\d\.\d{3})$/gm;
+    const faults = readdirSync(join(ROOT, "public/videos"))
+      .filter((file) => file.endsWith(".vtt"))
+      .flatMap((file) => {
+        const cues = [
+          ...readFileSync(join(ROOT, "public/videos", file), "utf8").matchAll(
+            CUE,
+          ),
+        ].map((m) => ({ from: seconds(m[1]!), to: seconds(m[2]!), at: m[1]! }));
+        expect(cues.length, file).toBeGreaterThan(0);
+        return cues.flatMap((cue, i) => [
+          ...(cue.to <= cue.from
+            ? [`${file} ${cue.at}: ends before it starts`]
+            : []),
+          ...(i > 0 && cue.from < cues[i - 1]!.to
+            ? [`${file} ${cue.at}: starts before the cue before it ends`]
+            : []),
+        ]);
+      });
+    expect(faults).toEqual([]);
+  });
+
   it("shows only README diagrams that exist, and keeps none it does not show", () => {
     expect(readmeImages.filter((src) => !existsSync(join(ROOT, src)))).toEqual(
       [],

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "./support/coverage-fixture";
 import { FEATURES, LANDING_CARDS } from "@/lib/features";
 import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
@@ -313,6 +314,39 @@ test.describe("Landing page", () => {
       "href",
       "https://developer.paypal.com/api/rest/webhooks/simulator",
     );
+  });
+
+  // The narrated feature tour (#1436): it waits to be pressed, plays with
+  // sound, and its captions file loads, parses and shows without being asked
+  // for. jsdom cannot see a track load, and a file the proxy or the CSP
+  // refused would leave the track empty, so this is the browser's word on it.
+  // Nothing plays: the track loads with the page, the video does not.
+  test("the feature tour waits to be pressed and shows its captions", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const tour = page.getByRole("figure").filter({
+      has: page.getByLabel("PayPal Emulator feature tour"),
+    });
+    const video = tour.locator("video");
+    await expect(video).toHaveJSProperty("paused", true);
+    await expect(video).toHaveJSProperty("muted", false);
+    // The track loads after the document does, so poll for it. Every cue in
+    // the file must parse: a malformed one is dropped silently.
+    const cuesInFile =
+      readFileSync("public/videos/explainer-feature-tour.vtt", "utf8").split(
+        " --> ",
+      ).length - 1;
+    await expect
+      .poll(() =>
+        video.evaluate((v: HTMLVideoElement) => {
+          const track = v.textTracks[0];
+          return track
+            ? { mode: track.mode, cues: track.cues?.length ?? 0 }
+            : null;
+        }),
+      )
+      .toEqual({ mode: "showing", cues: cuesInFile });
   });
 });
 

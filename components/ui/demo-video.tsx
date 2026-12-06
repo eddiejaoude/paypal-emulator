@@ -14,14 +14,15 @@ import { useEffect, useId, useRef } from "react";
  * inline because a browser only lets a muted, inline video start without a
  * gesture.
  *
- * Narrated (`captions` set): an explainer with a voiceover. It never starts
- * on its own and never loops: a voice that talks over the page uninvited, or
- * starts again when it ends, is worse than a poster. It plays with sound when
- * pressed, and its WebVTT captions are on by default (WCAG 1.2.2), so the
- * narration reaches a reader who cannot or will not turn the sound on. It
- * fetches nothing but its poster until it is pressed: an explainer is a few
- * megabytes that most visitors never play, and `preload="metadata"` let the
- * browser buffer a varying share of it on every page view.
+ * Narrated (`captions` set to a path): an explainer with a voiceover. It
+ * never starts on its own and never loops: a voice that talks over the page
+ * uninvited, or starts again when it ends, is worse than a poster. It plays
+ * with sound when pressed, and its WebVTT captions are on by default
+ * (WCAG 1.2.2), so the narration reaches a reader who cannot or will not turn
+ * the sound on. Until it is pressed it fetches only its poster and its
+ * captions file: an explainer is a few megabytes that most visitors never
+ * play, and `preload="metadata"` let the browser buffer a varying share of it
+ * on every page view.
  *
  * `width` and `height` are the file's own, so the box is reserved before the
  * poster loads.
@@ -50,7 +51,9 @@ export function DemoVideo({
 }) {
   const ref = useRef<HTMLVideoElement>(null);
   const descriptionId = useId();
-  const narrated = captions !== undefined;
+  // One test for "narrated", so an empty path gives a silent demo rather
+  // than a voice with no captions track.
+  const narrated = Boolean(captions);
 
   useEffect(() => {
     const video = ref.current;
@@ -84,7 +87,7 @@ export function DemoVideo({
         aria-describedby={descriptionId}
         className="h-auto w-full rounded-xl border border-zinc-800 bg-zinc-950"
       >
-        {captions && (
+        {narrated && (
           <track
             kind="captions"
             src={captions}

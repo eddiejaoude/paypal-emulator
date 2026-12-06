@@ -67,8 +67,10 @@ describe("DemoVideo", () => {
   });
 
   // A narrated explainer (#1436) talks: it waits to be pressed, plays with
-  // sound, ends instead of looping, and shows its captions by default.
-  it("never starts or loops a narrated video, and shows its captions", () => {
+  // sound, ends instead of looping, and marks its captions track as the
+  // default. jsdom neither fetches nor parses a track, so that the captions
+  // load and show is e2e/landing.spec.ts's claim, not this one's.
+  it("never starts, loops or preloads a narrated video, and marks its captions default", () => {
     prefersReducedMotion(false);
     expect(renderVideo("/videos/demo.vtt")).not.toHaveBeenCalled();
     const video = document.querySelector("video")!;
@@ -80,6 +82,14 @@ describe("DemoVideo", () => {
     expect(track.kind).toBe("captions");
     expect(track.getAttribute("src")).toBe("/videos/demo.vtt");
     expect(track.default).toBe(true);
+  });
+
+  it("treats an empty captions path as a silent demo, never a voice with no captions", () => {
+    prefersReducedMotion(true);
+    renderVideo("");
+    const video = document.querySelector("video")!;
+    expect(video.muted).toBe(true);
+    expect(video.querySelector("track")).toBeNull();
   });
 
   it("keeps a silent demo muted and looping", () => {

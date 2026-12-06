@@ -249,10 +249,12 @@ export default function Home() {
             </code>
           </pre>
 
-          {/* Side by side from `sm` up, stacked on a phone. The checkout
-              demo is silent and loops; the feature tour is narrated, so it
-              waits to be pressed and carries captions (#1436). */}
-          <div className="mt-12 grid gap-8 sm:grid-cols-2">
+          {/* Side by side from `lg` up, where each column is 472px; stacked
+              below that, where one column is wider than two would be and
+              the captions stay readable. The checkout demo is silent and
+              loops; the feature tour is narrated, so it waits to be pressed
+              and carries captions (#1436). */}
+          <div className="mt-12 grid gap-8 lg:grid-cols-2">
             <DemoVideo
               src="/videos/offline-checkout-demo.mp4"
               poster="/videos/offline-checkout-demo-poster.jpg"

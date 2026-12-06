@@ -1,109 +1,109 @@
 WEBVTT
 
 1
-00:00:00.563 --> 00:00:02.230
+00:00:00.000 --> 00:00:02.230
 Building a PayPal integration?
 
 2
-00:00:02.280 --> 00:00:04.129
+00:00:02.280 --> 00:00:04.126
 The happy path is easy.
 
 3
-00:00:04.179 --> 00:00:06.422
+00:00:04.176 --> 00:00:06.420
 Everything else is where it gets hard.
 
 4
-00:00:06.730 --> 00:00:08.609
+00:00:06.470 --> 00:00:08.605
 How do you test a declined card?
 
 5
-00:00:08.659 --> 00:00:10.911
+00:00:08.655 --> 00:00:10.906
 A renewal that only happens next month?
 
 6
-00:00:10.961 --> 00:00:13.372
+00:00:10.956 --> 00:00:13.380
 A webhook that needs a public URL?
 
 7
-00:00:13.681 --> 00:00:16.024
+00:00:13.430 --> 00:00:16.070
 That's why I built PayPal Emulator.
 
 8
-00:00:16.074 --> 00:00:20.457
+00:00:16.120 --> 00:00:20.450
 A local dashboard and PayPal API emulator that runs next to your app.
 
 9
-00:00:20.740 --> 00:00:22.017
+00:00:20.500 --> 00:00:22.011
 Declines first.
 
 10
-00:00:22.067 --> 00:00:25.250
+00:00:22.061 --> 00:00:25.247
 End an amount in 19 cents and the capture fails.
 
 11
-00:00:25.300 --> 00:00:27.284
+00:00:25.297 --> 00:00:27.281
 29 rate limits you.
 
 12
-00:00:27.334 --> 00:00:29.526
+00:00:27.331 --> 00:00:29.527
 79 opens a dispute.
 
 13
-00:00:29.576 --> 00:00:32.454
+00:00:29.577 --> 00:00:32.410
 Seven scenarios, all deterministic.
 
 14
-00:00:32.666 --> 00:00:33.832
+00:00:32.460 --> 00:00:33.829
 Renewals next.
 
 15
-00:00:33.882 --> 00:00:37.209
+00:00:33.879 --> 00:00:37.208
 Renew now, renew three times, fail a payment.
 
 16
-00:00:37.259 --> 00:00:40.698
+00:00:37.258 --> 00:00:40.660
 Events that take months in real life, in one click.
 
 17
-00:00:40.916 --> 00:00:41.830
+00:00:40.710 --> 00:00:41.831
 And webhooks.
 
 18
-00:00:41.880 --> 00:00:45.890
+00:00:41.881 --> 00:00:45.881
 One click starts a Cloudflare tunnel and registers it with your sandbox app.
 
 19
-00:00:45.940 --> 00:00:47.124
+00:00:45.931 --> 00:00:47.122
 Behind a firewall?
 
 20
-00:00:47.174 --> 00:00:49.331
+00:00:47.172 --> 00:00:49.300
 Poll mode pulls events instead.
 
 21
-00:00:49.572 --> 00:00:52.671
+00:00:49.350 --> 00:00:52.669
 Every delivery is verified before it reaches your handler.
 
 22
-00:00:52.721 --> 00:00:54.680
+00:00:52.719 --> 00:00:54.660
 Forged ones never get through.
 
 23
-00:00:54.947 --> 00:00:55.956
+00:00:54.710 --> 00:00:55.956
 Want the whole story?
 
 24
-00:00:56.006 --> 00:01:00.263
+00:00:56.006 --> 00:01:00.190
 Run a subscriber's first quarter and watch seven webhooks arrive in order.
 
 25
-00:01:00.425 --> 00:01:07.316
+00:01:00.240 --> 00:01:07.280
 And every API call is recorded, so when something breaks you see the status, the body and PayPal's debug ID.
 
 26
-00:01:07.536 --> 00:01:08.732
+00:01:07.330 --> 00:01:08.733
 PayPal Emulator.
 
 27
-00:01:08.782 --> 00:01:12.670
+00:01:08.783 --> 00:01:12.705
 Find the bugs on your machine, before your customers find them for you.
