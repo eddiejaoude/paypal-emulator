@@ -1,0 +1,117 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:01.979
+PayPal Emulator.
+
+2
+00:00:02.029 --> 00:00:05.212
+The local developer dashboard for your PayPal integration.
+
+3
+00:00:05.262 --> 00:00:07.035
+It runs next to your app.
+
+4
+00:00:07.085 --> 00:00:08.340
+Here's what you get.
+
+5
+00:00:08.390 --> 00:00:09.141
+One.
+
+6
+00:00:09.191 --> 00:00:11.428
+A stateful PayPal emulator.
+
+7
+00:00:11.478 --> 00:00:17.231
+Orders, subscriptions, disputes, invoicing, payouts and vault, all offline.
+
+8
+00:00:17.320 --> 00:00:18.070
+Two.
+
+9
+00:00:18.120 --> 00:00:19.561
+Failure simulation.
+
+10
+00:00:19.611 --> 00:00:24.990
+Magic amounts trigger declines, rate limits, server errors and disputes on demand.
+
+11
+00:00:25.040 --> 00:00:25.827
+Three.
+
+12
+00:00:25.877 --> 00:00:27.592
+Subscription time-travel.
+
+13
+00:00:27.642 --> 00:00:31.490
+Renewals, failed payments and trial endings in one click.
+
+14
+00:00:31.540 --> 00:00:32.335
+Four.
+
+15
+00:00:32.385 --> 00:00:38.480
+Webhooks without a deploy, through a Cloudflare tunnel or poll mode, with real signature verification.
+
+16
+00:00:38.530 --> 00:00:39.471
+Five.
+
+17
+00:00:39.521 --> 00:00:40.908
+A recording proxy.
+
+18
+00:00:40.958 --> 00:00:47.140
+One base URL that follows the API target, from emulator to sandbox, and logs every call.
+
+19
+00:00:47.190 --> 00:00:48.114
+Six.
+
+20
+00:00:48.164 --> 00:00:49.102
+Journeys.
+
+21
+00:00:49.152 --> 00:00:55.070
+Record a real checkout from your app and check off every step, from order created to handler answered.
+
+22
+00:00:55.120 --> 00:00:55.935
+Seven.
+
+23
+00:00:55.985 --> 00:00:57.510
+Catalog as code.
+
+24
+00:00:57.560 --> 00:01:01.600
+Define products and plans in TypeScript and apply them like a migration.
+
+25
+00:01:01.650 --> 00:01:02.565
+And eight.
+
+26
+00:01:02.615 --> 00:01:07.580
+An MCP server, so your AI coding agent can drive PayPal Emulator too.
+
+27
+00:01:07.630 --> 00:01:11.084
+No live mode, no hosted service and no telemetry.
+
+28
+00:01:11.134 --> 00:01:13.520
+Just a SQLite file on your machine.
+
+29
+00:01:13.570 --> 00:01:15.212
+PayPal Emulator.

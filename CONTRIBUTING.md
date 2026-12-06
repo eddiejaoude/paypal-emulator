@@ -1844,10 +1844,31 @@ no shot makes, a shot's image is missing or the wrong size, or a file in
 that opens it at full size (`components/docs/docs-screenshot.tsx`), because
 at the docs' column width its text is too small to read.
 
-The demo videos are not generated: `public/videos/` holds the recordings and
-their poster frames, and the docs and the landing page play them through
-`components/ui/demo-video.tsx`, which starts a video on its own only when the
-reader has not asked for reduced motion.
+The demo videos are not generated here. `public/videos/` holds the
+recordings, their poster frames and, for a narrated video, its English WebVTT
+captions. The docs and the landing page play them through
+`components/ui/demo-video.tsx`, in one of two kinds:
+
+- **Silent** (no `captions`): a short muted loop that starts on its own only
+  when the reader has not asked for reduced motion. Its caption under the
+  player says what it shows.
+- **Narrated** (`captions` set to the `.vtt`): an explainer with a voiceover.
+  It never starts on its own and never loops, plays with sound when pressed,
+  marks its captions as the default track (Chrome shows them at once;
+  WebKit, Safari's engine, follows the reader's own caption setting), and
+  fetches only its poster and captions file until it is pressed.
+
+The three narrated explainers are rendered in a separate project, kept
+outside this repository, that holds the scenes, the narration script
+(`scripts.mjs`) and the caption builder (`build-captions.py`). A captions
+file is one sentence per cue in the on-screen spelling (`npm`, `422`, `MCP`,
+`SQLite`, not the phonetic text the voice was given). Each sentence boundary
+sits in the middle of a pause measured in the video's own audio
+(`ffmpeg -af silencedetect=noise=-35dB:d=0.15`), and a cue ends 50 ms before
+the next starts. A new voiceover means rebuilding the captions from it, never
+editing the timings by hand. `tests/unit/docs-screenshots.test.ts` fails when
+two cues overlap, and `e2e/landing.spec.ts` when the feature tour's captions
+do not load and show.
 
 ## Guidelines
 
