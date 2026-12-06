@@ -392,6 +392,41 @@ describe("the data-dir guard", () => {
     }
   });
 
+  it("refuses the real one when the checkout itself sits under the temp root (#1462)", () => {
+    // CI's populated gate runs this suite from a worktree under /tmp, so the
+    // temp root CONTAINS the checkout and its `.paypal-emulator`, and "under
+    // the temp root" alone let the real directory through. Pointing TMPDIR at
+    // the checkout's parent recreates that on any machine: macOS otherwise
+    // hides it, because tmpdir() is the /var/folders symlink while cwd is the
+    // resolved /private/var path.
+    const originalTmp = process.env.TMPDIR;
+    const originalDir = process.env.PAYPAL_EMULATOR_DATA_DIR;
+    const parent = join(process.cwd(), "..");
+    process.env.TMPDIR = parent;
+    process.env.PAYPAL_EMULATOR_DATA_DIR = REAL_DATA_DIR;
+    try {
+      // The precondition the bug needs, so this cannot pass vacuously.
+      expect(REAL_DATA_DIR.startsWith(`${tmpdir()}/`)).toBe(true);
+      expect(() => dataDir()).toThrow(
+        /the repository's real data directory\. A test's data directory must be a throwaway one/,
+      );
+      expect(refuseChildDataDir(REAL_DATA_DIR)).toMatch(/real data directory/);
+      expect(refuseChildDataDir(join(REAL_DATA_DIR, "live"))).toMatch(
+        /real data directory/,
+      );
+      // And the permissive half under the same temp root: a sibling of the
+      // real directory is still a throwaway one, so the fix refuses the real
+      // directory rather than everything near it.
+      expect(
+        refuseChildDataDir(join(parent, "paypal-emulator-throwaway")),
+      ).toBeNull();
+    } finally {
+      if (originalTmp === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = originalTmp;
+      process.env.PAYPAL_EMULATOR_DATA_DIR = originalDir;
+    }
+  });
+
   it("answers with the temp one this file asked for", () => {
     expect(dataDir()).toBe(dir);
   });

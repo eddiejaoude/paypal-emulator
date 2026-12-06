@@ -122,10 +122,22 @@ export function checkDataDir(dir: string | undefined): DataDirVerdict {
         "one. Call tempDataDir() at the top of the test file",
     };
   }
+  const target = resolve(dir);
+  // The real data directory first, wherever the checkout lives. "Under the
+  // temp root" alone accepted it whenever the checkout itself sat under
+  // tmpdir(): the populated gate's worktree on a Linux runner is
+  // /tmp/paypal-emulator-populated-gate-*/tree, so its `.paypal-emulator`
+  // passed as throwaway. macOS only missed this because tmpdir() is the
+  // /var/folders symlink while cwd is the resolved /private/var path (#1462).
+  if (refuseRealDataPath(target) !== null) {
+    return {
+      ok: false,
+      reason: `PAYPAL_EMULATOR_DATA_DIR is ${target}, the repository's real data directory. A test's data directory must be a throwaway one (tempDataDir())`,
+    };
+  }
   // The temp root, not just "inside PAYPAL_EMULATOR_DATA_DIR": a test that pointed the
   // variable at `.paypal-emulator` itself would otherwise pass its own check.
   const root = resolve(tmpdir());
-  const target = resolve(dir);
   if (target !== root && !target.startsWith(root + sep)) {
     return {
       ok: false,
