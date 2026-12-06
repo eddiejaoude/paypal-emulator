@@ -18,7 +18,7 @@
  * generated per run with `randomBytes`, so this spec cannot itself be the leak
  * it tests for, and our own pre-commit scan passes it.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import { stripVTControlCharacters } from "node:util";
 import { randomBytes } from "node:crypto";
@@ -48,6 +48,17 @@ const origin = join(sandbox, "origin.git");
 
 /** See tests/support/git-sandbox.ts for why no git child inherits GIT_*. */
 const CHILD_ENV = gitSandboxEnv();
+
+/**
+ * The time each case gets, and setup too. Every case here runs the real
+ * hooks or gitleaks: git, the hook, gitleaks and the gate stubs, 0.1 to 0.4 s
+ * a case unloaded (measured). The pre-push gate runs this file while other
+ * worktrees' suites share the machine, and under that load a case ran past
+ * Vitest's default 5 s and refused a push (#1449). A timeout, not a retry: a
+ * case that fails still fails, it just gets the time a loaded machine needs.
+ */
+const REAL_TOOLS_TIMEOUT = 60_000;
+vi.setConfig({ testTimeout: REAL_TOOLS_TIMEOUT });
 
 interface Result {
   code: number;
@@ -173,7 +184,7 @@ beforeAll(async () => {
   await git(template, "add", "--all");
   await git(template, "commit", "--quiet", "-m", "scratch");
   await git(sandbox, "clone", "--quiet", "--bare", template, origin);
-}, 60_000);
+}, REAL_TOOLS_TIMEOUT);
 
 afterAll(() => rmSync(sandbox, { recursive: true, force: true }));
 
@@ -422,7 +433,7 @@ describe("this repository's config", () => {
 
     expect(run.code, run.output).toBe(0);
     expect(run.output).toMatch(/no leaks found/);
-  }, 60_000);
+  });
 
   // The emulator-cert allowlist entry covers a private-key match that runs
   // from one bare PEM header literal to another. A key pasted between them
