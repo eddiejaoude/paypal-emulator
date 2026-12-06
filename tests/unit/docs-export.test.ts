@@ -14,7 +14,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   auditExport,
-  defaultDocsSiteUrl,
   isExportedFile,
   withoutForceDynamic,
 } from "../../scripts/docs-export.mjs";
@@ -197,49 +196,5 @@ describe("withoutForceDynamic", () => {
     ["there twice", `${LINE}\n${LINE}\n`, 2],
   ])("refuses a layout where the line is %s", (_case, source, found) => {
     expect(() => withoutForceDynamic(source)).toThrow(`found ${found}`);
-  });
-});
-
-describe("defaultDocsSiteUrl", () => {
-  it.each([
-    [
-      "package.json's git+https form",
-      "git+https://github.com/eddiejaoude/paypal-emulator.git",
-      "https://eddiejaoude.github.io/paypal-emulator/",
-    ],
-    [
-      "a URL without .git",
-      "https://github.com/eddiejaoude/paypal-emulator",
-      "https://eddiejaoude.github.io/paypal-emulator/",
-    ],
-    [
-      "an SSH remote",
-      "git@github.com:eddiejaoude/paypal-emulator.git",
-      "https://eddiejaoude.github.io/paypal-emulator/",
-    ],
-    [
-      "an owner in capitals, whose Pages host is lower case",
-      "https://github.com/EddieJaoude/paypal-emulator.git",
-      "https://eddiejaoude.github.io/paypal-emulator/",
-    ],
-    [
-      "the owner's own site repository, served at the root",
-      "https://github.com/EddieJaoude/eddiejaoude.github.io.git",
-      "https://eddiejaoude.github.io/",
-    ],
-  ])("derives the address from %s", (_case, repositoryUrl, expected) => {
-    expect(defaultDocsSiteUrl(repositoryUrl)).toBe(expected);
-  });
-
-  it.each([
-    [
-      "a repository on another host",
-      "https://gitlab.com/someone/paypal-emulator.git",
-    ],
-    ["no repository at all", ""],
-  ])("refuses %s, naming the variable to set", (_case, repositoryUrl) => {
-    expect(() => defaultDocsSiteUrl(repositoryUrl)).toThrow(
-      "PAYPAL_EMULATOR_DOCS_SITE_URL",
-    );
   });
 });
