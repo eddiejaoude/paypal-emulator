@@ -380,9 +380,9 @@ describe("the data-dir guard", () => {
   });
 
   it("refuses one pointed at the real .paypal-emulator", () => {
-    // The check is "under the temp root", not "inside PAYPAL_EMULATOR_DATA_DIR": a
-    // test that pointed the variable at `.paypal-emulator` would otherwise pass its
-    // own check and be given exactly what the guard exists to withhold.
+    // Refused by name, whatever the temp root is: a test that pointed the
+    // variable at `.paypal-emulator` would otherwise be given exactly what the
+    // guard exists to withhold.
     const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
     process.env.PAYPAL_EMULATOR_DATA_DIR = REAL_DATA_DIR;
     try {
@@ -392,17 +392,41 @@ describe("the data-dir guard", () => {
     }
   });
 
-  it("refuses the real one when the checkout itself sits under the temp root (#1462)", () => {
+  it("refuses one that is neither the real one nor under the temp root", () => {
+    // The temp-root rule on its own. Every other refusal here passes the real
+    // directory, which the rule above answers by name, so without this case
+    // deleting the temp-root check fails nothing (review of #1463). TMPDIR is
+    // pinned so the answer does not depend on where this machine's temp root
+    // or the checkout is.
+    const originalTmp = process.env.TMPDIR;
+    const originalDir = process.env.PAYPAL_EMULATOR_DATA_DIR;
+    process.env.TMPDIR = join(dir, "temp-root");
+    process.env.PAYPAL_EMULATOR_DATA_DIR = join(dir, "elsewhere");
+    try {
+      expect(() => dataDir()).toThrow(/which is not under/);
+      expect(refuseChildDataDir(join(dir, "elsewhere"))).toMatch(
+        /which is not under/,
+      );
+      expect(
+        refuseChildDataDir(join(dir, "temp-root", "throwaway")),
+      ).toBeNull();
+    } finally {
+      if (originalTmp === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = originalTmp;
+      process.env.PAYPAL_EMULATOR_DATA_DIR = originalDir;
+    }
+  });
+
+  it("refuses the real one when the temp root contains the checkout (#1462)", () => {
     // CI's populated gate runs this suite from a worktree under /tmp, so the
     // temp root CONTAINS the checkout and its `.paypal-emulator`, and "under
     // the temp root" alone let the real directory through. Pointing TMPDIR at
-    // the checkout's parent recreates that on any machine: macOS otherwise
-    // hides it, because tmpdir() is the /var/folders symlink while cwd is the
-    // resolved /private/var path.
+    // the checkout itself recreates that on any machine, a checkout whose
+    // parent is `/` included: macOS otherwise hides it, because tmpdir() is
+    // the /var/folders symlink while cwd is the resolved /private/var path.
     const originalTmp = process.env.TMPDIR;
     const originalDir = process.env.PAYPAL_EMULATOR_DATA_DIR;
-    const parent = join(process.cwd(), "..");
-    process.env.TMPDIR = parent;
+    process.env.TMPDIR = process.cwd();
     process.env.PAYPAL_EMULATOR_DATA_DIR = REAL_DATA_DIR;
     try {
       // The precondition the bug needs, so this cannot pass vacuously.
@@ -414,12 +438,21 @@ describe("the data-dir guard", () => {
       expect(refuseChildDataDir(join(REAL_DATA_DIR, "live"))).toMatch(
         /real data directory/,
       );
-      // And the permissive half under the same temp root: a sibling of the
-      // real directory is still a throwaway one, so the fix refuses the real
-      // directory rather than everything near it.
-      expect(
-        refuseChildDataDir(join(parent, "paypal-emulator-throwaway")),
-      ).toBeNull();
+      // A data dir that CONTAINS the real one (here the checkout root, which
+      // is the temp root) passes checkDataDir, so the libSQL guard has to
+      // refuse the real directory by the file's own path too. The parent
+      // directory stays absent, so an inert guard cannot create a file.
+      process.env.PAYPAL_EMULATOR_DATA_DIR = process.cwd();
+      expect(() =>
+        createClient({
+          url: `file:${join(REAL_DATA_DIR, "guard-must-fail-before-open", "offline.db")}`,
+        }),
+      ).toThrow(/Refusing to open the database .*real data directory/);
+      // The permissive half under the same temp root: the disposable e2e
+      // directory beside the real one, whose name starts with the real one's,
+      // is still a throwaway one. So the fix refuses the real directory, not
+      // everything near it, and the prefix test keeps its separator.
+      expect(refuseChildDataDir(`${REAL_DATA_DIR}-e2e`)).toBeNull();
     } finally {
       if (originalTmp === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = originalTmp;
