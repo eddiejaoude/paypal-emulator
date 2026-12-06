@@ -930,6 +930,11 @@ the throwaway spec before you commit: a full run picks it up and
 `captureEvidence` fails outside the mode, and the pre-push hook only warns
 about untracked files, so nothing else stops it reaching a commit.
 
+Every capture uses synthetic data: the sample dataset offline mode seeds, or
+records made up for the scenario. Open each image and video before you attach
+it, and leave out any that shows a credential, a token, real personal or
+payment details, or a private URL.
+
 An after image is evidence of the SHA it was captured at and of no other. A
 capture for a published SHA happens at that SHA, so any commit pushed after
 the capture, a review fix included, means capturing the after half again and
