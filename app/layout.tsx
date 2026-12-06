@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { docsSite } from "@/lib/docs-site.mjs";
+import { docsSite, withBasePath } from "@/lib/docs-site.mjs";
 // Self-hosted via the geist npm package (defines --font-geist-sans/-mono) —
 // next/font/google downloads fonts at build time, which breaks offline builds.
 import { GeistSans } from "geist/font/sans";
@@ -27,9 +27,9 @@ export function generateMetadata(): Metadata {
     metadataBase: docs ? new URL(docs.url) : null,
     ...(docs && { alternates: { canonical: "./" } }),
     // icon.tsx generates the >_ favicon — suppress the static favicon.ico.
-    // Spelled with the base path: Next leaves this URL as written, and on the
-    // docs site (#1434) a bare /icon is the owner's root, not this site.
-    icons: { icon: `${docs?.basePath ?? ""}/icon` },
+    // With the base path: Next leaves this URL as written, and on the docs
+    // site (#1434) a bare /icon is the domain's root, not this site.
+    icons: { icon: withBasePath("/icon") },
   };
 }
 

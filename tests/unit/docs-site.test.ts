@@ -19,6 +19,7 @@ import {
   docsSiteForBuild,
   docsSiteFromUrl,
   isLocalOnlyRoute,
+  withBasePath,
   isPublishedPath,
 } from "../../lib/docs-site.mjs";
 
@@ -109,6 +110,21 @@ describe("docsSiteForBuild", () => {
   it("leaves the app alone when the variable is unset", () => {
     vi.stubEnv("PAYPAL_EMULATOR_DOCS_SITE_URL", "");
     expect(docsSiteForBuild(true)).toBeNull();
+  });
+});
+
+describe("withBasePath", () => {
+  it.each([
+    ["the local app", "", "/images/docs/a.png"],
+    ["a domain root", "https://docs.example.com/", "/images/docs/a.png"],
+    [
+      "a GitHub Pages project site",
+      "https://eddiejaoude.github.io/paypal-emulator/",
+      "/paypal-emulator/images/docs/a.png",
+    ],
+  ])("prefixes a public file for %s", (_case, site, expected) => {
+    vi.stubEnv("PAYPAL_EMULATOR_DOCS_SITE_URL", site);
+    expect(withBasePath("/images/docs/a.png")).toBe(expected);
   });
 });
 
