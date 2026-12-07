@@ -5,10 +5,10 @@
  * caller: a profile id against PROFILE_ID_SHAPE in `envDbFile`, a workflow id
  * against `isWorkflowId` in lib/workflow-store.ts. This is the second line,
  * so a caller that forgets the first still cannot reach outside the
- * directory. Asserted on the directory's contents as well as the throw,
- * because a traversal is a path resolving somewhere nobody looked.
+ * directory. That a refused id leaves the disk alone is asserted where a
+ * file call follows, around `deleteProfileDb` in
+ * tests/unit/credential-profile-switch.test.ts.
  */
-import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type * as Db from "@/lib/db";
@@ -64,16 +64,14 @@ describe("envDbPath", () => {
   });
 
   it.each(["../offline", "/../offline", "/etc/passwd", "a/../../b", ".."])(
-    "refuses the traversal-shaped profile id %j and touches nothing",
+    "refuses the traversal-shaped profile id %j",
     (sandbox) => {
-      const before = existsSync(dir) ? readdirSync(dir).sort() : [];
       expect(() => db.envDbPath({ sandbox })).toThrow(
         /not a valid stored-profile id/,
       );
       expect(() => db.envDbExists({ sandbox })).toThrow(
         /not a valid stored-profile id/,
       );
-      expect(existsSync(dir) ? readdirSync(dir).sort() : []).toEqual(before);
     },
   );
 });
