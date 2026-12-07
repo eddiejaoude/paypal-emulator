@@ -121,6 +121,7 @@ export async function checkSandboxStatus(): Promise<PayPalStatusReport> {
   const checkedAt = nowIso();
   const unknown = (reason: string, cause?: unknown): PayPalStatusReport => {
     console.warn(
+      "%s",
       `[paypal-emulator] Check PayPal status could not read ${PAYPAL_STATUS_FEED_URL}: ${reason}`,
       ...(cause === undefined ? [] : [cause]),
     );

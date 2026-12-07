@@ -402,6 +402,7 @@ describe("a refused credential test, in the reader's words (#914)", () => {
     // The transport's own words go to the terminal instead, as `failMint`
     // logs a missing answer.
     expect(reported).toHaveBeenCalledWith(
+      "%s",
       `[paypal-emulator] the credential test for "${TEST_PROFILE_LABEL}" got no response.`,
       expect.objectContaining({
         message: expect.stringContaining(cause.message),

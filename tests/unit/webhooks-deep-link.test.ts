@@ -95,8 +95,9 @@ describe("the ?event= deep link", () => {
       expect(props.initialEventId).toBe(SEEDED);
       expect(props.initialEvent).toBeNull();
       expect(warn).toHaveBeenCalledOnce();
-      expect(String(warn.mock.calls[0]?.[0])).toContain(SEEDED);
-      expect(warn.mock.calls[0]?.[1]).toBeInstanceOf(Error);
+      expect(warn.mock.calls[0]?.[0]).toBe("%s");
+      expect(String(warn.mock.calls[0]?.[1])).toContain(SEEDED);
+      expect(warn.mock.calls[0]?.[2]).toBeInstanceOf(Error);
     } finally {
       warn.mockRestore();
     }

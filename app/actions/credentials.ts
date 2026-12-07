@@ -130,6 +130,7 @@ async function failedTestMessage(
     // does (#274): it names a misconfigured base, not a dropped connection.
     if (failure.reason === "redirect") return exchange.error;
     console.error(
+      "%s",
       `[paypal-emulator] the credential test for "${profile}" got no response.`,
       failure,
     );

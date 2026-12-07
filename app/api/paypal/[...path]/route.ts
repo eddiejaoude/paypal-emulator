@@ -461,6 +461,7 @@ async function handle(req: Request): Promise<Response> {
           // the docs promise a row, the API log shows the call, and nothing
           // says where the row went.
           console.warn(
+            "%s",
             `[paypal-emulator] could not record observed order ${order.id} from ` +
               `${req.method} ${pathWithQuery}. If this names a missing ` +
               `column, restart PayPal Emulator: the schema is applied once per ` +
@@ -814,11 +815,11 @@ async function handle(req: Request): Promise<Response> {
             : "PayPal Emulator could not record the cassette exchange.";
         const cause =
           error instanceof Error && "cause" in error ? error.cause : error;
-        console.error(`[paypal-emulator] ${message}`, cause);
+        console.error("%s", `[paypal-emulator] ${message}`, cause);
         return "error-recording" as const;
       }
       const message = `[paypal-emulator] ${error.message}`;
-      if ("cause" in error) console.warn(message, error.cause);
+      if ("cause" in error) console.warn("%s", message, error.cause);
       else console.warn(message);
       return "error-malformed" as const;
     });

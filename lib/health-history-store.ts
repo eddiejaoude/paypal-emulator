@@ -71,6 +71,7 @@ export async function recordHealthSamples(
     );
   } catch (error) {
     console.warn(
+      "%s",
       `[paypal-emulator] Could not record ${samples.length} health ` +
         `${samples.length === 1 ? "sample" : "samples"}; the Health page ` +
         "history is short by them.",

@@ -246,11 +246,11 @@ describe("emulator handlers when the store read fails", () => {
       const debugId = String(res.body.debug_id);
       expect(debugId).toMatch(/^mock-/);
       // The cause is in the server log under the debug_id the caller holds.
-      const logged = warn.mock.calls.filter((args) =>
-        String(args[0]).includes(debugId),
+      const logged = warn.mock.calls.filter(
+        (args) => args[0] === "%s" && String(args[1]).includes(debugId),
       );
       expect(logged).toHaveLength(1);
-      expect(logged[0]?.[1]).toBeInstanceOf(Error);
+      expect(logged[0]?.[2]).toBeInstanceOf(Error);
     },
   );
 

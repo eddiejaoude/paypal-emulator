@@ -1332,8 +1332,9 @@ describe("cassette filesystem read errors", () => {
     expect(error).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
     const call = at(warn.mock.calls, 0);
-    expect(String(call[0])).toContain(NAME);
-    expect(call[1]).toBe(boom);
+    expect(call[0]).toBe("%s");
+    expect(String(call[1])).toContain(NAME);
+    expect(call[2]).toBe(boom);
     expect(store.findRecording("GET /v1/anything")).toBe(null);
     expect(warn).toHaveBeenCalledTimes(1);
   });
@@ -1586,8 +1587,9 @@ describe("unreadable entries in the cassette directory", () => {
       expect(error).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledTimes(1);
       const call = at(warn.mock.calls, 0);
-      expect(String(call[0])).toContain(linkName);
-      expect((call[1] as { code?: string } | undefined)?.code).toBe("ENOENT");
+      expect(call[0]).toBe("%s");
+      expect(String(call[1])).toContain(linkName);
+      expect((call[2] as { code?: string } | undefined)?.code).toBe("ENOENT");
     } finally {
       warn.mockRestore();
       error.mockRestore();
@@ -1612,8 +1614,9 @@ describe("unreadable entries in the cassette directory", () => {
       expect(warn).not.toHaveBeenCalled();
       expect(error).toHaveBeenCalledTimes(1);
       const call = at(error.mock.calls, 0);
-      expect(String(call[0])).toContain("2026-09-18T09-00-00-000Z.json");
-      expect(call[1]).toBe(boom);
+      expect(call[0]).toBe("%s");
+      expect(String(call[1])).toContain("2026-09-18T09-00-00-000Z.json");
+      expect(call[2]).toBe(boom);
     } finally {
       warn.mockRestore();
       error.mockRestore();

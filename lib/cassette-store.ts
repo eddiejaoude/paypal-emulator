@@ -596,9 +596,9 @@ function reportUnreadable(entries: CassetteEntryStat[]): void {
     if (entry.cause === null) {
       console.warn(message);
     } else if (entry.code !== null && KNOWN_UNREADABLE_CODES[entry.code]) {
-      console.warn(message, entry.cause);
+      console.warn("%s", message, entry.cause);
     } else {
-      console.error(message, entry.cause);
+      console.error("%s", message, entry.cause);
     }
   }
 }

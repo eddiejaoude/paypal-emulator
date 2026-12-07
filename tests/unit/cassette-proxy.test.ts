@@ -213,6 +213,7 @@ describe("recording", () => {
         "error-malformed",
       );
       expect(warn).toHaveBeenCalledWith(
+        "%s",
         `[paypal-emulator] PayPal Emulator could not append to malformed cassette ${path}.`,
         expect.any(SyntaxError),
       );
@@ -283,6 +284,7 @@ describe("recording", () => {
           "error-recording",
         );
         expect(report).toHaveBeenCalledWith(
+          "%s",
           `[paypal-emulator] PayPal Emulator could not ${action} cassette ${path}.`,
           expect.objectContaining({ code }),
         );
