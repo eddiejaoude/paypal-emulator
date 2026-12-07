@@ -90,7 +90,7 @@ Why each one:
 - **Credentials become yours.** `paypal-emulator-mock` authenticates against the emulator only. The proxy relays the `Authorization` header verbatim and never substitutes the selected app's, so the storefront has to send a real pair. Use the same app as the selected profile: `verify-webhook-signature` only recognizes a webhook id owned by the app whose token asks about it.
 - **`PAYPAL_WEBHOOK_ID` becomes mandatory.** PayPal Emulator attaches `x-paypal-emulator-webhook-id` to a forwarded delivery only when the source delivery carried one. An emulator delivery does, a real PayPal delivery does not, so without the variable every forwarded sandbox delivery is rejected with "Required PayPal signature headers are missing." Read the id off the Webhooks page after the tunnel registers.
 
-Nothing else changes. The create-order call still uses the deprecated top-level `application_context`, which sandbox honors, as a narrow PayPal Emulator compatibility exception recorded in the [example's docs page](http://localhost:2999/docs/examples/nextjs-checkout). The approval-link allowlist in the same file already accepts `https://www.sandbox.paypal.com`, and refuses a live `www.paypal.com` link.
+Nothing else changes. The create-order call still uses the deprecated top-level `application_context`, which sandbox honors, as a narrow PayPal Emulator compatibility exception recorded in the [example's docs page](https://paypal-emulator.eddiejaoude.io/docs/examples/nextjs-checkout/). The approval-link allowlist in the same file already accepts `https://www.sandbox.paypal.com`, and refuses a live `www.paypal.com` link.
 
 ## Part D: the sandbox demo
 
