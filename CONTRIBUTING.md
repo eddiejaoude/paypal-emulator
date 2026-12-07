@@ -2254,6 +2254,23 @@ tagging `main` once the whole pre-push gate (the fourteen steps under
 [Before you open a PR](#before-you-open-a-pr)) is green on the commit being
 tagged.
 
+Release notes live in
+[GitHub Releases](https://github.com/eddiejaoude/paypal-emulator/releases),
+and nowhere else: there is no CHANGELOG.md, so there is one record to keep
+true rather than two to keep in step. A release's notes start from GitHub's
+"Generate release notes" button, which groups the pull requests merged since the
+previous tag by their labels as `.github/release.yml` sets out: `enhancement`
+under Features, `bug` under Fixes, `documentation` under Docs, `dependencies`
+under Dependencies, and anything else under Other changes. A pull request
+lands under the first heading whose label it carries, so label it before it
+merges and it files itself. Edit the generated text into prose where a
+release needs it.
+
+The Releases page also lists "Pull request evidence (not a product
+release)", a pre-release on the `pr-evidence` tag. It holds the screenshots
+and videos pull request bodies link to, not a version of PayPal Emulator, and
+it stays so those links keep working.
+
 ## Code of Conduct
 
 Participation in this project is covered by the
