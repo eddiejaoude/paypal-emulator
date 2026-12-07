@@ -53,8 +53,8 @@ const CHILD_ENV = gitSandboxEnv();
  * The time each case gets, and setup too. Every case here runs the real
  * hooks or gitleaks, in two populations (unloaded, measured):
  *
- *   - the hook cases spawn git, the hook, gitleaks and the gate stubs, 0.1 to
- *     0.4 s each;
+ *   - the hook cases run a real hook, most of them with gitleaks and the gate
+ *     stubs behind it: up to about 0.5 s each;
  *   - the gitleaks-only cases scan a directory in well under a second, except
  *     the history scan, about 3 s, which has its own bound.
  *
@@ -417,10 +417,11 @@ describe("pre-push: the pushed range is scanned, and only the pushed range", () 
 
 describe("this repository's config", () => {
   // The history scan reads every commit HEAD reaches, so its cost grows with
-  // the repository: about 3 s unloaded at about 2,000 commits, and 28 to 35 s
-  // throttled to background QoS, where one run passed 60 s (#1464). Its bound
-  // is twice REAL_TOOLS_TIMEOUT_MS, about 40 times its unloaded cost: room for
-  // the throttled runs measured, without making a hang wait long to fail.
+  // the repository: about 3 s unloaded at about 2,000 commits. Throttled to
+  // background QoS, two runs took 28.4 s and 34.6 s, and a third was stopped
+  // at the 60 s it had then, so its cost is unknown (#1464). Its bound is
+  // 120 s, about 40 times its unloaded cost and over three times the slowest
+  // throttled run that finished, without making a hang wait long to fail.
   // Written as a number literal because prettier keeps a test call's layout
   // only for one: a named constant there reflows the whole case.
   it("finds nothing in HEAD's history, merge resolutions included", async () => {
