@@ -496,9 +496,9 @@ branch is merged is not evidence of live work: nothing removes one when its
 pull request merges, so a stale one looks exactly like a busy one. Check the
 pull request's state
 (`gh pr list -R eddiejaoude/paypal-emulator --head <branch> --state merged`),
-not `git branch --merged`: `main` takes squash merges only, so git never shows
-a branch as merged into it, including one that reached `main` through an
-integration branch.
+not `git branch --merged`: `main` takes squash merges only, so git does not
+show a branch merged that way as merged into it, including one that reached
+`main` through an integration branch.
 
 ## Project structure
 

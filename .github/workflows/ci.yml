@@ -112,9 +112,11 @@ jobs:
 
   e2e:
     name: Playwright
-    # PR-only. A push to main is a squash commit PR CI already ran this exact
-    # suite on, and at ~14 billable minutes it was buying a second opinion on
-    # an identical tree. `checks` deliberately still runs on main: Actions
+    # PR-only. A push to main is a squash commit whose tree PR CI already ran
+    # this exact suite on, as the pull request merge ref, unless main moved
+    # after that run (the ruleset does not require an up-to-date branch). At
+    # ~14 billable minutes it was buying a second opinion on a tree that is
+    # nearly always identical. `checks` deliberately still runs on main: Actions
     # caches are branch-scoped, so only a default-branch run can seed the npm
     # and .next caches every PR's first run restores from.
     if: github.event_name == 'pull_request'
