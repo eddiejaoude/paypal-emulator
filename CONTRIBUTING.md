@@ -1587,6 +1587,53 @@ credential, no payer email, no payer name, no card number. Sandbox account
 identifiers are a different matter: neither gate masks `merchant_id` or
 `payer_id`, so a printed body may name the account the run used.
 
+### Citing a run's commit
+
+A row in `lib/emulator/compatibility-matrix.ts` that records a sandbox
+comparison names the commit the run executed, and
+`tests/unit/emulator-compatibility-matrix.test.ts` requires every clone of
+`main` to have that commit: on `origin/main`'s history, or reached by a tag
+matching `evidence/*`. A commit on a branch that was squash merged and deleted
+fails the check. A clone downloads branches and tags, not GitHub's copy of a
+pull request, so the commit is gone from every clone but the one that made it,
+even though GitHub still shows it on the web. A commit on your pull request's
+own branch fails too, before the merge rather than after it: the squash merge
+drops it, so citing it would pass on the branch and break `main`.
+
+So when the run's commit is not on `main`, tag it before citing it, one level
+under `evidence/` and named after the short sha the row cites:
+
+```bash
+git tag -a evidence/<sha> <sha> -m "evidence: <what the run compared> (#<issue>)"
+git push origin refs/tags/evidence/<sha>
+```
+
+The repository's "Protect evidence tags" ruleset blocks deleting, moving or
+force-pushing any tag matching `evidence/*`. Its `*` stops at a slash, so a
+nested name such as `evidence/2026/<sha>` is not protected, and the check does
+not count it. Pushing a tag needs write access: without it, cite a commit on
+`main`, or ask in the pull request for a maintainer to push the tag.
+`evidence/c2971cc`, for the subscription patch rows, is the first one (#1447).
+
+A clone made before a tag existed does not have it, because `git pull` only
+fetches the tags that point into the history it downloads. When the check
+names a commit whose `evidence/` tag is on GitHub, fetch the tags from this
+repository by name, once: `git fetch --tags origin`. Name the remote even on
+a branch you push to your fork, because a bare `git fetch --tags` fetches from
+the branch's upstream, which is the fork. In a clone of the fork, where
+`origin` is the fork and a fork sync updates branches but not tags, name this
+repository instead:
+`git fetch --tags https://github.com/eddiejaoude/paypal-emulator.git`.
+
+When the check names a commit that is on GitHub's `main`, your `origin/main` is
+stale. In a clone of this repository, refresh it by name, which also works in a
+`--single-branch` clone: `git fetch origin +refs/heads/main:refs/remotes/origin/main`.
+In a clone of the fork, `origin/main` is the fork's `main` and moves only when
+the fork does: sync the fork's `main` first (the fork's "Sync fork" button, or
+`gh repo sync <you>/paypal-emulator -b main`), then run the same fetch. The
+pre-commit hook runs this check too, so until then every commit on the branch
+is refused.
+
 ### Cost, residue, the money path and drift failures
 
 The suite runs against PayPal's sandbox host only, never prints a credential,
@@ -1813,7 +1860,8 @@ To add or move a citation:
    commit. When a citation points at code your pull request adds, no commit
    on `main` has it yet: commit the code first, set the revision to that
    branch commit, and regenerate in a later commit. GitHub keeps a pull
-   request's commits after a squash merge, so the links keep resolving.
+   request's commits after a squash merge, so the links keep resolving on the
+   web, though a clone does not download those commits.
    Point the revision back at `main` the next time the diagram changes.
 4. Regenerate the HTML and run the check:
 
@@ -2111,6 +2159,8 @@ issue of its own rather than joining the one you hold.
   before you branch: the pre-push gate compares your branch against
   `origin/main`, and in a clone of a fork `origin` is the fork, so a stale fork
   `main` gives the coverage patch gate and the example triggers the wrong base.
+  Once your branch takes in a newer `main`, it can also fail the citation check
+  in [Citing a run's commit](#citing-a-runs-commit), on every commit.
 - Branch from an up-to-date `main` and name the branch after the issue:
   `<issue>-<slug>`.
 - Every commit subject is `type(scope): imperative summary`. The type is one of
