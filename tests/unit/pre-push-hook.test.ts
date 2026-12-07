@@ -1,8 +1,8 @@
 /**
- * Tests for `.husky/pre-push` — the machine of record (#170, #232).
+ * Tests for `.husky/pre-push`, the gate before a push (#170, #232).
  *
- * With GitHub Actions disabled, that hook is the only thing between a commit
- * and `main`, and it was the one file in the repo with no test. The failure it
+ * It began as the only thing between a commit and `main`, while GitHub Actions
+ * was off, and it was the one file in the repo with no test. The failure it
  * has to be protected from is not "a gate is missing" but "a gate stopped
  * aborting": someone wraps a step in `|| true`, or moves a `run` call into a
  * pipeline where the exit status no longer propagates, and the hook keeps
@@ -2184,8 +2184,8 @@ describe("pre-push parity: every gate ci.yml runs", () => {
 
 /**
  * The hook runs the examples through scripts/example-gate.mjs (steps 11 and
- * 14), and each example's own workflow is off with the rest of Actions. When
- * Actions comes back, turning a workflow on must change nothing about what
+ * 14), and each example's own workflow stays off behind a job-level
+ * `if: false`. Turning a workflow on must change nothing about what
  * runs (#1288), so each workflow's commands are held equal to the script's:
  * its static checks in order, then its Playwright suite. `npm ci` and
  * `npx playwright install` are setup, and not collected.

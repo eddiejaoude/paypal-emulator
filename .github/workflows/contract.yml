@@ -13,9 +13,9 @@ name: PayPal sandbox contract
 #   • one run at a time, so two runs cannot fight over that cap.
 #
 # Run it from the Actions tab after an emulator change, or before a release,
-# and read the drift report — once GitHub Actions is enabled for this
-# repository (CONTRIBUTING's "Before you open a PR" records that it is currently off, so
-# until then `npm run test:contract` locally is the only route). A dispatch is
+# and read the drift report. It needs the PAYPAL_CONTRACT_CLIENT_ID and
+# PAYPAL_CONTRACT_CLIENT_SECRET repository secrets, which are not set today;
+# `npm run test:contract` locally is the other route. A dispatch is
 # someone deliberately asking for the sandbox to be exercised, so the job arms
 # PAYPAL_CONTRACT_REQUIRED=1 below: with a missing or rotated secret the run
 # FAILS here, naming the variable, instead of skipping every scenario and

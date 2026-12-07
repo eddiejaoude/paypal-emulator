@@ -29,9 +29,9 @@ import type {
  * resizes its column, and everything to its right moves with it).
  *
  * Two baseline sets are committed and Playwright picks the file for the
- * platform the run is on: macOS, because GitHub Actions is disabled for this
- * repository so the suite runs on the maintainer's machine, and Linux, taken
- * in the Playwright image against the day Actions comes back. A screenshot
+ * platform the run is on: macOS, for the pre-push gate on the maintainer's
+ * machine, and Linux, taken in the Playwright image, which ci.yml's e2e job
+ * compares against on ubuntu-latest. A screenshot
  * compared across platforms compares font rasterizers, and since #379 that is
  * the ONLY axis the two sets differ along: the project pins UTC on both sides
  * of the render (playwright.config.ts), so a set is answerable to a platform
@@ -71,7 +71,7 @@ const SNAPSHOT_DIR = join(__dirname, "visual.spec.ts-snapshots");
 /**
  * The platform whose baselines are required. `process.platform` in every real
  * run; the env var is a one-line TEST SEAM so the guard itself can be
- * exercised on this Mac (there is no Linux host to try it on) — nothing in the
+ * exercised on a Mac without waiting for a CI run — nothing in the
  * app reads it, and setting it cannot make a comparison pass.
  */
 const PLATFORM =
