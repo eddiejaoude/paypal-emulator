@@ -1302,10 +1302,11 @@ far, among them the three of #1463
 [47715052814](https://github.com/eddiejaoude/paypal-emulator/actions/runs/47715052814)),
 with the visual project's retries at zero, while the six shots with no Linux
 file skipped themselves. Those jobs ran on runner image `ubuntu-26.04`,
-version `20261129.15.1`, with Chrome for Testing 159.0.8154.6 from
-`@playwright/test` 1.65.1, against Linux files rendered before 1.65.1 (above),
-and a pass is a match within Playwright's `threshold`. That is agreement so
-far, not a promise across runner image updates.
+version `20261129.15.1`, with Chrome Headless Shell 159.0.8154.6, the binary a
+headless chromium project launches, from `@playwright/test` 1.65.1, against
+Linux files rendered before 1.65.1 (above), and a pass is a match within
+Playwright's `threshold`. That is agreement so far, not a promise across
+runner image updates.
 
 The rule for a disagreement is the answer to the first red visual run that no
 code change explains: regenerate in the environment that does the comparing,
