@@ -122,10 +122,23 @@ export function checkDataDir(dir: string | undefined): DataDirVerdict {
         "one. Call tempDataDir() at the top of the test file",
     };
   }
-  // The temp root, not just "inside PAYPAL_EMULATOR_DATA_DIR": a test that pointed the
-  // variable at `.paypal-emulator` itself would otherwise pass its own check.
-  const root = resolve(tmpdir());
   const target = resolve(dir);
+  // The real data directory first, wherever the checkout lives. "Under the
+  // temp root" alone accepted it whenever the checkout itself sat under
+  // tmpdir(): the populated gate's worktree on a Linux runner is
+  // /tmp/paypal-emulator-populated-gate-*/tree, so its `.paypal-emulator`
+  // passed as throwaway. macOS only missed this because tmpdir() is the
+  // /var/folders symlink while cwd is the resolved /private/var path (#1462).
+  if (refuseRealDataPath(target) !== null) {
+    return {
+      ok: false,
+      reason: `PAYPAL_EMULATOR_DATA_DIR is ${target}, the repository's real data directory. A test's data directory must be a throwaway one (tempDataDir())`,
+    };
+  }
+  // Then the temp root, for every other directory that is not a throwaway
+  // one: the rule above names only this checkout's `.paypal-emulator`, so
+  // another checkout's, or a path under the home directory, is refused here.
+  const root = resolve(tmpdir());
   if (target !== root && !target.startsWith(root + sep)) {
     return {
       ok: false,
@@ -188,7 +201,13 @@ export function refuse(path: string): string | null {
   if (full !== verdict.dir && !full.startsWith(verdict.dir + sep)) {
     return `it is outside the test's data directory ${verdict.dir}`;
   }
-  return null;
+  // Last, so a path outside the data dir keeps the containment answer above.
+  // A data dir that CONTAINS the real one passes checkDataDir when the temp
+  // root contains the checkout (the temp root itself, or the checkout root),
+  // and "inside the data dir" would then hand the real directory to a native
+  // open no filesystem guard sees (#1462, review of #1463).
+  const real = refuseRealDataPath(full);
+  return real === null ? null : real.reason;
 }
 
 /**
