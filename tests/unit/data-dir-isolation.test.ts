@@ -288,8 +288,13 @@ describe("the libSQL guard", () => {
     // The entrypoint `.` and `/node` hand a `file:` url to. It opens the
     // database through libSQL's own native handle, so neither the filesystem
     // guard nor `dataDir()` ever sees the path: an import of it used to be
-    // the one local open nothing in this suite checked.
-    const outside = join(REAL_DATA_DIR, "guard-must-fail-before-sqlite3.db");
+    // the one local open nothing in this suite checked. The parent directory
+    // stays absent, so an inert guard cannot create a file (#1467).
+    const outside = join(
+      REAL_DATA_DIR,
+      "guard-must-fail-before-sqlite3",
+      "offline.db",
+    );
 
     expect(() => createSqlite3Client({ url: `file:${outside}` })).toThrow(
       outside,
