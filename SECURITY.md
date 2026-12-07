@@ -479,19 +479,20 @@ The first control is the two git hooks, which run
 Both refuse, with the install instruction, when gitleaks is not installed.
 What they cannot stop is a contributor who passes `--no-verify` to both
 `git commit` and `git push`, or who never ran `npm install` and so has no
-hooks wired: that gap is the cost of a local control. CI stands behind it for
-a pull request: `npm run test:unit` runs `tests/unit/secret-scan.test.ts` on
-every pull request and every push to `main`, and its last case scans the whole
-history of the checked-out commit with the same config. That scan runs after
-the commit has reached GitHub, so it finds a leak rather than preventing one,
-and the rotation rule below applies. Push protection stands behind both for
-the provider formats GitHub recognizes, and the pusher can bypass a block by
-giving a reason, which raises an alert. GitHub recognizes no PayPal
-credential, so for a sandbox client secret or access token the hooks and the
-CI scan are the only automated controls. A secret that reaches a commit is
-treated as compromised and rotated, not just deleted, because the history
-keeps it. How
-to handle a hit is in
+hooks wired: that gap is the cost of a local control. Push protection stands
+behind it for the provider formats GitHub recognizes, and the pusher can bypass
+a block by giving a reason, which raises an alert. CI stands behind both for a
+pull request: `npm run test:unit` runs `tests/unit/secret-scan.test.ts` on
+every pull request and every push to `main`, and its case `finds nothing in
+HEAD's history, merge resolutions included` scans the whole history of the
+checked-out commit with the same config. That scan runs after the commit has
+reached GitHub, so it finds a leak rather than preventing one, and the rotation
+rule below applies. It waits for a maintainer's approval on a first-time
+contributor's pull request, and no ruleset requires it to pass. GitHub
+recognizes no PayPal credential, so for a sandbox client secret or access token
+the hooks and the CI scan are the only automated controls. A secret that
+reaches a commit is treated as compromised and rotated, not just deleted,
+because the history keeps it. How to handle a hit is in
 [CONTRIBUTING.md](./CONTRIBUTING.md#secret-scanning).
 
 ## Reporting a vulnerability

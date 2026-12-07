@@ -96,9 +96,9 @@ every push to `main`: the `checks` job on both, and the Playwright and
 coverage jobs on pull requests. A first-time contributor's run waits for a
 maintainer to approve it. The `main` ruleset requires a pull request but no
 status check, so a red run does not block a merge by itself: a pull request is
-ready for review once its run is green. This list is the same gate, and
-`.husky/pre-push` runs it on your machine first, so a push reaches CI already
-proven:
+ready for review once its run is green. This list is those gates plus the
+example apps' checks, which no workflow runs, and `.husky/pre-push` runs it on
+your machine first, so a push reaches CI already proven:
 
 ```bash
 npm run format:check      # prettier
@@ -125,7 +125,7 @@ pair CI has no need of: neither runner refuses a focused test locally
 (Playwright's `forbidOnly` and Vitest's `allowOnly` are both keyed on `$CI`),
 so a stray `test.only` would let the e2e step pass on a handful of tests and
 an `it.only` would let the unit step pass on one, with a coverage "regression"
-at the last step as the only symptom. `--list` loads the config and every
+at the coverage step as the only symptom. `--list` loads the config and every
 spec without starting a server, so that guard costs under a second. Both
 halves are enforced by the runners rather than by a pattern over the test
 files, and the seeded `it.only` that walked through the pattern is the
@@ -321,9 +321,9 @@ idle connection and is not checked, and an ssh wrapper with no `-G` to ask
 (plink, a corporate shim) is named in a warning, with the command that shows
 why, and the gate runs anyway: not knowing is not a reason to refuse a push.
 
-The patch gate needs a base to diff against, which a runner reads from
-`GITHUB_BASE_REF`. There is no runner, so the hook passes `origin/main` as an
-argument instead (`scripts/coverage-gate.mjs` falls back to `argv[2]`), and
+The patch gate needs a base to diff against, which CI reads from
+`GITHUB_BASE_REF`. The hook has no such variable, so it passes `origin/main` as
+an argument instead (`scripts/coverage-gate.mjs` falls back to `argv[2]`), and
 both halves of the gate (the floors and the patch percentage) measure
 locally with no PR and no token. The fetch above is part of that and not a
 formality: against a stale `origin/main` the diff includes lines `main`
@@ -381,8 +381,9 @@ pasted into fixtures, tests and docs, so both hooks run
 `.gitleaks.toml` (#834). These two hooks are the first control, before a
 commit leaves your machine. After that, `npm run test:unit` in CI runs
 `tests/unit/secret-scan.test.ts` on every pull request and every push to
-`main`, and its last case scans the whole history of the checked-out commit
-with the same config. GitHub secret scanning and push protection scan too, for
+`main`, and its case `finds nothing in HEAD's history, merge resolutions
+included` scans the whole history of the checked-out commit with the same
+config. GitHub secret scanning and push protection scan too, for
 the provider formats GitHub recognizes, which include no PayPal credential.
 [SECURITY.md](./SECURITY.md#secret-scanning) records all three.
 
@@ -390,10 +391,11 @@ the provider formats GitHub recognizes, which include no PayPal credential.
   secret never enters a commit.
 - **pre-push** runs `gitleaks git --log-opts="--remerge-diff <pushed tips>
 --not --remotes=<remote> <remote tips>"` before anything else: every commit
-  the push would publish, and none the remote already has. That is the only
-  look a commit gets that pre-commit never saw (`--no-verify`, a rebase, a
-  cherry-pick, a merge). `--remerge-diff` is what covers the merge: gitleaks
-  reads `git log -p`, which shows no diff for a merge commit at all, so a
+  the push would publish, and none the remote already has. For a commit
+  pre-commit never saw (`--no-verify`, a rebase, a cherry-pick, a merge), that
+  is the only look before it leaves your machine. `--remerge-diff` is what
+  covers the merge: gitleaks reads `git log -p`, which shows no diff for a
+  merge commit at all, so a
   secret added while resolving one was invisible to it. With the flag, a merge
   shows only what its resolution changed. That needs git 2.36 or later, and
   an older git (Ubuntu 22.04 ships 2.34) is refused with an upgrade line
@@ -1195,10 +1197,11 @@ pixels on every run. Masking a timestamp cannot do that, because a masked
 cell still resizes its column and everything to its right moves with it.
 
 Baselines are committed per platform and Playwright picks the file for the
-platform the run is on: **macOS** (`*-darwin.png`), because GitHub Actions is
-disabled for this repository so the suite runs on the maintainer's machine,
-and **Linux** (`*-linux.png`), taken in the Playwright Docker image. The
-macOS set is complete; the Linux set currently covers the landing page and the
+platform the run is on: **macOS** (`*-darwin.png`), for the pre-push gate on
+the maintainer's machine, and **Linux** (`*-linux.png`), taken in the
+Playwright Docker image, which `ci.yml`'s e2e job compares against on
+`ubuntu-latest`. The macOS set is complete; the Linux set currently covers
+the landing page and the
 payments table only, and a shot with no baseline for the running platform
 skips with a message pointing here rather than comparing against a stale
 file, so regenerate the Linux set below to bring the rest back. Neither set
@@ -1290,16 +1293,19 @@ most 9 per channel.
 `.github/workflows/ci.yml` runs the e2e job on a bare `ubuntu-latest` and
 installs browsers with `npx playwright install --with-deps chromium webkit`, so
 the Chromium build is the same one while the font packages and the fontconfig
-configuration are the runner image's rather than this image's. The first
-pull request runs after Actions came back on measured it: both Linux shots,
-`landing` and `payments-table`, passed on the bare runner in all three
-Playwright jobs of #1463
+configuration are the runner image's rather than this image's. Pull request
+runs since Actions came back on measure that: both Linux shots, `landing` and
+`payments-table`, have passed on the bare runner in every Playwright job so
+far, among them the three of #1463
 ([47707540392](https://github.com/eddiejaoude/paypal-emulator/actions/runs/47707540392),
 [47711469576](https://github.com/eddiejaoude/paypal-emulator/actions/runs/47711469576),
 [47715052814](https://github.com/eddiejaoude/paypal-emulator/actions/runs/47715052814)),
-with the visual project's retries at zero, and the six shots with no Linux file
-skipped themselves. Three runs are agreement so far, not a promise across
-runner image updates.
+with the visual project's retries at zero, while the six shots with no Linux
+file skipped themselves. Those jobs ran on runner image `ubuntu-26.04`,
+version `20261129.15.1`, with Chrome for Testing 159.0.8154.6 from
+`@playwright/test` 1.65.1, against Linux files rendered before 1.65.1 (above),
+and a pass is a match within Playwright's `threshold`. That is agreement so
+far, not a promise across runner image updates.
 
 The rule for a disagreement is the answer to the first red visual run that no
 code change explains: regenerate in the environment that does the comparing,
@@ -1615,9 +1621,10 @@ stays a guide:
 
 Both suites emit native V8 coverage; a single merged number is gated before a
 PR lands. There is no Codecov: the gate is `ci.yml`'s `Merge & gate coverage`
-job on every pull request, which also posts the result as a PR comment, and
-the last step of `.husky/pre-push` runs the same gate before you push. It is a
-command you can run yourself, too:
+job on every pull request, which writes the result to the job summary, and
+posts it as a PR comment too when the branch is in this repository (a fork's
+token cannot write one). `.husky/pre-push` runs the same gate before you push,
+and it is a command you can run yourself:
 
 ```bash
 npm run test:unit           # unit coverage  → coverage/unit  (COVERAGE=1 vitest run: raw + lcov + text-summary)
@@ -1703,8 +1710,9 @@ intersects the added lines with the lcov `DA:` records, and fails below 80%.
 A changed file it cannot measure is skipped and named under its reason: not in
 the merged report at all, or in the report with no `DA:` entry on any added line
 (common for JSX-only edits). It writes a markdown table to `GITHUB_STEP_SUMMARY`
-and upserts one PR comment when it runs on a GitHub runner; locally it prints
-the same table to the terminal.
+on a GitHub runner, and upserts one PR comment there too unless the pull
+request comes from a fork, whose token cannot write; locally it prints the same
+table to the terminal.
 
 ## Documentation checks
 
@@ -1973,10 +1981,9 @@ PAYPAL_EMULATOR_DOCS_SITE_URL=http://127.0.0.1:8080/ npm run docs:export
 Publishing is `.github/workflows/pages.yml`: on every push to `main` it runs
 the same export and deploys `out/` to GitHub Pages, at
 `https://paypal-emulator.eddiejaoude.io/` (`DOCS_SITE_URL` in
-`lib/docs-site.mjs`, #1439). It skips while the repository is private, and
-like every workflow here it waits for Actions to run again; `ci.yml` and the
-pre-push gate run the export on every branch in the meantime. Turning it on is
-a maintainer's, in this order, which is GitHub's for a custom subdomain
+`lib/docs-site.mjs`, #1439). It skips while the repository is private.
+`ci.yml` and the pre-push gate run the same export on every branch. Turning it
+on is a maintainer's, in this order, which is GitHub's for a custom subdomain
 (settings first, then DNS):
 
 1. Verify `eddiejaoude.io` for GitHub Pages: account **Settings → Pages → Add

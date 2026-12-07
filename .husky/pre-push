@@ -153,8 +153,8 @@ fi
 # else spends a second: a refusal here costs well under a second, and a
 # secret refused after five minutes of gates is a secret somebody retries
 # with --no-verify. pre-commit scans each commit as it is made; this is the
-# second look, and the only one for a commit pre-commit never saw (`--no-verify`,
-# a rebase, a cherry-pick, a merge).
+# second look, and for a commit pre-commit never saw (`--no-verify`, a rebase,
+# a cherry-pick, a merge) the only one before it leaves this machine.
 #
 # The range is every tip above minus what the remote already has: its
 # remote-tracking refs, and each ref's current remote tip where this clone has

@@ -171,8 +171,9 @@ has four groups:
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, the pre-push gate (the checks
-CI runs on every pull request, run on your machine before you push), the
-tests, the project structure and the documentation checks.
+CI runs on every pull request, plus the example apps' checks, run on your
+machine before you push), the tests, the project structure and the
+documentation checks.
 [SECURITY.md](SECURITY.md) has the threat model and how to report a
 vulnerability.
 

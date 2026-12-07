@@ -1,8 +1,8 @@
 /**
- * Tests for `.husky/pre-push` — the machine of record (#170, #232).
+ * Tests for `.husky/pre-push`, the gate before a push (#170, #232).
  *
- * With GitHub Actions disabled, that hook is the only thing between a commit
- * and `main`, and it was the one file in the repo with no test. The failure it
+ * It began as the only thing between a commit and `main`, while GitHub Actions
+ * was off, and it was the one file in the repo with no test. The failure it
  * has to be protected from is not "a gate is missing" but "a gate stopped
  * aborting": someone wraps a step in `|| true`, or moves a `run` call into a
  * pipeline where the exit status no longer propagates, and the hook keeps

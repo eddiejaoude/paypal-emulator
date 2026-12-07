@@ -71,7 +71,7 @@ const SNAPSHOT_DIR = join(__dirname, "visual.spec.ts-snapshots");
 /**
  * The platform whose baselines are required. `process.platform` in every real
  * run; the env var is a one-line TEST SEAM so the guard itself can be
- * exercised on this Mac (there is no Linux host to try it on) — nothing in the
+ * exercised on a Mac without waiting for a CI run — nothing in the
  * app reads it, and setting it cannot make a comparison pass.
  */
 const PLATFORM =
