@@ -1623,9 +1623,16 @@ a branch you push to your fork, because a bare `git fetch --tags` fetches from
 the branch's upstream, which is the fork. In a clone of the fork, where
 `origin` is the fork and a fork sync updates branches but not tags, name this
 repository instead:
-`git fetch --tags https://github.com/eddiejaoude/paypal-emulator.git`. When the
-check names a commit that is on GitHub's `main`, your `origin/main` is stale:
-`git fetch origin`.
+`git fetch --tags https://github.com/eddiejaoude/paypal-emulator.git`.
+
+When the check names a commit that is on GitHub's `main`, your `origin/main` is
+stale. In a clone of this repository, refresh it by name, which also works in a
+`--single-branch` clone: `git fetch origin +refs/heads/main:refs/remotes/origin/main`.
+In a clone of the fork, `origin/main` is the fork's `main` and moves only when
+the fork does: sync the fork's `main` first (the fork's "Sync fork" button, or
+`gh repo sync <you>/paypal-emulator -b main`), then run the same fetch. The
+pre-commit hook runs this check too, so until then every commit on the branch
+is refused.
 
 ### Cost, residue, the money path and drift failures
 
@@ -2152,6 +2159,8 @@ issue of its own rather than joining the one you hold.
   before you branch: the pre-push gate compares your branch against
   `origin/main`, and in a clone of a fork `origin` is the fork, so a stale fork
   `main` gives the coverage patch gate and the example triggers the wrong base.
+  Once your branch takes in a newer `main`, it can also fail the citation check
+  in [Citing a run's commit](#citing-a-runs-commit), on every commit.
 - Branch from an up-to-date `main` and name the branch after the issue:
   `<issue>-<slug>`.
 - Every commit subject is `type(scope): imperative summary`. The type is one of

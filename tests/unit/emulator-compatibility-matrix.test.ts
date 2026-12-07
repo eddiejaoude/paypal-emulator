@@ -69,7 +69,7 @@ const CITATION_BASE = "refs/remotes/origin/main";
 
 /**
  * Whether `commit` is in the history every clone of `main` downloads:
- * reachable from `base` (CITATION_BASE unless a test names another), or from a
+ * reachable from CITATION_BASE, or from a
  * tag matching `refs/tags/evidence/*`, the pattern the "Protect evidence tags"
  * ruleset keeps from being deleted or moved. `*` stops at a slash in both
  * for-each-ref and the ruleset, so a nested `evidence/a/b` tag, which the
@@ -80,13 +80,12 @@ const CITATION_BASE = "refs/remotes/origin/main";
  */
 function citable(
   commit: string,
-  options: { cwd?: string; env?: NodeJS.ProcessEnv; base?: string } = {},
+  options: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
 ): boolean {
-  const { base = CITATION_BASE, ...spawn } = options;
   const git = (...args: string[]) =>
-    spawnSync("git", args, { ...spawn, encoding: "utf8" });
+    spawnSync("git", args, { ...options, encoding: "utf8" });
   const target = `${commit}^{commit}`;
-  if (git("merge-base", "--is-ancestor", target, base).status === 0)
+  if (git("merge-base", "--is-ancestor", target, CITATION_BASE).status === 0)
     return true;
   const tags = git(
     "for-each-ref",
@@ -492,7 +491,8 @@ describe("the sandbox comparison column", () => {
           `evidence/${commit} (see "Citing a run's commit" in ` +
           "CONTRIBUTING.md). If that tag is already on GitHub, run " +
           "`git fetch --tags origin`; if origin/main is stale, " +
-          "`git fetch origin`",
+          "`git fetch origin +refs/heads/main:refs/remotes/origin/main` " +
+          "(in a clone of your fork, sync the fork's main first)",
       ).toBe(true);
     }
   });
@@ -542,8 +542,12 @@ describe("the sandbox comparison column", () => {
       git("checkout", "--quiet", "-b", "pull-request");
       git("commit", "--quiet", "--allow-empty", "-m", "pull request");
       const ownBranch = git("rev-parse", "--short", "HEAD");
+      // The base the rule asks, written out: CITATION_BASE in its place would
+      // let a seeded `CITATION_BASE = "HEAD"` move the checked-out branch here
+      // and fail for the wrong reason.
+      git("update-ref", "refs/remotes/origin/main", "main");
 
-      const at = { cwd: dir, env, base: "main" };
+      const at = { cwd: dir, env };
       expect(citable(onMain, at), "a commit on main's history").toBe(true);
       expect(citable(laterOnMain, at), "main's tip, which no tag reaches").toBe(
         true,
