@@ -441,7 +441,9 @@ describe("the data-dir guard", () => {
     // directory, which the rule above answers by name, so without this case
     // deleting the temp-root check fails nothing (review of #1463). TMPDIR is
     // pinned so the answer does not depend on where this machine's temp root
-    // or the checkout is.
+    // or the checkout is. The refused directory is named after the temp root,
+    // so the prefix test keeps its separator: without `+ sep`,
+    // `temp-root-elsewhere` would pass as under `temp-root` (#1468).
     const originalTmp = process.env.TMPDIR;
     const originalDir = process.env.PAYPAL_EMULATOR_DATA_DIR;
     process.env.TMPDIR = join(dir, "temp-root");
