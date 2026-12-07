@@ -7,11 +7,6 @@
  * so a caller that forgets the first still cannot reach outside the
  * directory. Asserted on the directory's contents as well as the throw,
  * because a traversal is a path resolving somewhere nobody looked.
- *
- * The boundary is the directory and nothing finer: `sandbox./../offline.db`
- * resolves to offline.db, which is inside it, so the helper allows it. What
- * stops a profile id from naming another environment's file is still
- * `envDbFile`'s shape check, asserted under `envDbPath` below.
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -45,9 +40,17 @@ describe("pathInsideDir", () => {
     ["the directory itself", "."],
     ["the empty name", ""],
     ["the parent directory", ".."],
+    ["a name that normalizes to another file", "sandbox./../offline.db"],
+    ["a file in a subdirectory", "sub/x.json"],
+    ["a subdirectory", "sub/"],
+    [
+      "another store's file reached from the data dir",
+      "workflows/wf-0123456789ab.json",
+    ],
+    ["a Windows separator", "sub\\x.json"],
   ])("refuses %s (%j)", (_boundary, name) => {
     expect(() => pathInsideDir(dir, name)).toThrow(
-      /refused the file name .*does not resolve to a file inside/,
+      /refused the file name .*does not name a file directly inside/,
     );
   });
 });
