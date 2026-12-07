@@ -46,7 +46,7 @@ import { open as openFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { createClient } from "@libsql/client";
 import { createClient as createNodeClient } from "@libsql/client/node";
 import { createClient as createSqlite3Client } from "@libsql/client/sqlite3";
@@ -257,6 +257,63 @@ describe("the libSQL guard", () => {
     expect(() => createClient({ url: `file:${beside}` })).toThrow(
       `it is outside the test's data directory ${dir}`,
     );
+  });
+
+  // libSQL reads a url before it opens anything: `expandConfig` in
+  // @libsql/core lowercases the scheme and percent-decodes the path. So each
+  // spelling below opens exactly what its decoded form opens and must be
+  // refused for the same reason, path included (#1466). Every parent stays
+  // absent, so an inert guard fails on libSQL's own error and creates nothing.
+  it.each([
+    {
+      spelling: "%2E%2E",
+      written: `file:${dir}/%2E%2E/${basename(dir)}-beside/offline.db`,
+      decoded: `file:${dir}/../${basename(dir)}-beside/offline.db`,
+    },
+    {
+      spelling: "FILE:",
+      written: `FILE:${dir}-beside/offline.db`,
+      decoded: `file:${dir}-beside/offline.db`,
+    },
+  ])(
+    "refuses a $spelling url for the same reason as its decoded form",
+    ({ written, decoded }) => {
+      const { head } = refusalParts(() => createClient({ url: written }));
+
+      expect(head).toContain(`it is outside the test's data directory ${dir}`);
+      expect(head).toBe(
+        refusalParts(() => createClient({ url: decoded })).head,
+      );
+    },
+  );
+
+  it("refuses a %2E url that decodes to the real data directory", () => {
+    // The #1462 layout, where the data dir is the checkout root and so
+    // contains the real directory: `%2Epaypal-emulator` is a name inside the
+    // data dir as written and the real directory once decoded.
+    const originalTmp = process.env.TMPDIR;
+    const originalDir = process.env.PAYPAL_EMULATOR_DATA_DIR;
+    process.env.TMPDIR = process.cwd();
+    process.env.PAYPAL_EMULATOR_DATA_DIR = process.cwd();
+    try {
+      const target = join("guard-must-fail-before-open", "offline.db");
+      const { head } = refusalParts(() =>
+        createClient({
+          url: `file:${process.cwd()}/%2Epaypal-emulator/${target}`,
+        }),
+      );
+
+      expect(head).toContain("real data directory");
+      expect(head).toBe(
+        refusalParts(() =>
+          createClient({ url: `file:${join(REAL_DATA_DIR, target)}` }),
+        ).head,
+      );
+    } finally {
+      if (originalTmp === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = originalTmp;
+      process.env.PAYPAL_EMULATOR_DATA_DIR = originalDir;
+    }
   });
 
   it("refuses one with no temp data dir set at all", () => {
