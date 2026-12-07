@@ -12,6 +12,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { checkDocs, staticPageRoutes } from "../../scripts/check-docs.mjs";
+import { DOCS_SITE_URL } from "../../lib/docs-site.mjs";
 
 const roots: string[] = [];
 
@@ -641,13 +642,14 @@ describe("check:docs — links, routes and anchors", () => {
     // The README links the hosted docs so a reader on GitHub can open them
     // (#1451). Those pages are this tree's app/docs routes, so a renamed page
     // or heading has to fail here, as the localhost links it replaced did.
-    const site = "https://paypal-emulator.eddiejaoude.io";
+    const site = DOCS_SITE_URL.replace(/\/$/, "");
     const pages = {
       "app/page.tsx": "export default function P() {}",
       "app/docs/modes/page.mdx": docsPage(
         "# Modes\n\n## What leaves your machine\n",
       ),
       "app/dashboard/page.tsx": "export default function P() {}",
+      "app/sitemap.ts": "export default function sitemap() {}",
     };
     const root = repo({
       ...pages,
@@ -669,6 +671,7 @@ describe("check:docs — links, routes and anchors", () => {
           `See [a heading](${site}/docs/modes/#gone).`,
           `See [no slash](${site}/docs/modes).`,
           `See [the dashboard](${site}/dashboard/).`,
+          `See [the sitemap](${site}/sitemap.xml).`,
         ].join("\n\n"),
       ),
     });
@@ -680,7 +683,12 @@ describe("check:docs — links, routes and anchors", () => {
       { check: "anchors", line: 13 },
       { check: "links", line: 15 },
       { check: "routes", line: 17 },
+      { check: "routes", line: 19 },
     ]);
+    // A metadata route is not published either, and the message says why.
+    expect(problemsOf(broken)[4].message).toContain(
+      "publishes only the landing page and /docs, so /sitemap.xml is not on it",
+    );
   });
 
   it("resolves a route that carries a query, and audits the rest of the target anyway", () => {

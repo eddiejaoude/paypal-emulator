@@ -1241,13 +1241,8 @@ export function checkDocs({ root = process.cwd() } = {}) {
         }
         // The export writes each page as a directory index
         // (`trailingSlash: true` in next.config.ts), so the slashless URL
-        // answers 301. A metadata route (`/sitemap.xml`) is a file and keeps
-        // its bare name.
-        if (
-          routePart !== "/" &&
-          !routePart.endsWith("/") &&
-          basename(match.file).startsWith("page.")
-        )
+        // answers 301.
+        if (routePart !== "/" && !routePart.endsWith("/"))
           fail(
             "links",
             abs,
