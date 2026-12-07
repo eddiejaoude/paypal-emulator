@@ -57,6 +57,7 @@ import { getForwardUrl } from "@/lib/env";
 import { isDocumentedSubscriptionStatus } from "@/lib/subscription-status";
 import {
   asObject,
+  BASE36_CHARS,
   authorizationIdFor,
   buildAuthorization,
   buildCapture,
@@ -740,7 +741,7 @@ export function buildWebhookEnvelope(
   const { resourceType, payload } = buildResourcePayload(eventType, resource);
 
   return buildEventEnvelope({
-    eventId: `${MOCK_DELIVERY_ID_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    eventId: `${MOCK_DELIVERY_ID_PREFIX}${Date.now()}-${randomId(5, BASE36_CHARS)}`,
     eventType,
     resourceType,
     resource: payload,

@@ -11,7 +11,7 @@
  * emits must sit under the emulator's own base URL and name a path
  * handleEmulatorRequest actually routes.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   canPatchSubscription,
   canSubscriptionAction,
@@ -20,6 +20,7 @@ import {
 } from "@/lib/subscription-status";
 import { SUBSCRIPTION_STATUSES, WEBHOOK_EVENTS } from "@/types";
 import {
+  BASE36_CHARS,
   authorizationIdFor,
   buildAuthorization,
   buildBillingCycles,
@@ -50,6 +51,7 @@ import {
   parseRefundId,
   payerIdFor,
   paypalFee,
+  randomId,
   refundIdFor,
   sellerProtection,
   WEBHOOK_EVENT_DESCRIPTIONS,
@@ -174,6 +176,30 @@ describe("id derivation", () => {
     expect(id).toMatch(/^[A-Z0-9]{13}$/);
     expect(payerIdFor("buyer@example.com")).toBe(id);
     expect(payerIdFor("other@example.com")).not.toBe(id);
+  });
+});
+
+describe("randomId (#1484)", () => {
+  it.each([0, 1, 12, 64])(
+    "mints exactly %i characters from the uppercase id alphabet",
+    (length) => {
+      expect(randomId(length)).toMatch(new RegExp(`^[A-Z0-9]{${length}}$`));
+    },
+  );
+
+  it("keeps the lowercase base 36 shape of req- and WH-MOCK- suffixes", () => {
+    expect(randomId(64, BASE36_CHARS)).toMatch(/^[0-9a-z]{64}$/);
+  });
+
+  it("draws from the CSPRNG, never from Math.random", () => {
+    const spy = vi.spyOn(Math, "random");
+    try {
+      randomId(32);
+      randomId(32, BASE36_CHARS);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

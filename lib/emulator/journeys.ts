@@ -52,6 +52,7 @@ import {
   asString,
   authorizationIdFor,
   captureIdFor,
+  randomId,
 } from "@/lib/emulator/wire";
 import { SAMPLE_PLANS, SAMPLE_PLAN_NAMES } from "@/lib/sample-ids";
 import { openDisputeForOrder } from "@/lib/emulator/handlers";
@@ -296,15 +297,6 @@ interface JourneyRun {
   created: (kind: JourneyRunResource["kind"], id: string) => void;
 }
 
-function randomSuffix(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let out = "";
-  for (let i = 0; i < 6; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return out;
-}
-
 /**
  * The failure a step reports when the proxy answered something the story
  * cannot continue from.
@@ -521,7 +513,7 @@ async function subscriberLifecycle(run: JourneyRun): Promise<void> {
   // Prefer monthly — "a subscriber's first quarter" reads best in months
   const plan = active.find((p) => p.interval === "MONTH") ?? active[0];
   const sub: Subscriber = {
-    id: `I-JRNY${randomSuffix()}`,
+    id: `I-JRNY${randomId(6)}`,
     planId: plan?.id ?? SAMPLE_PLANS.proMonthly,
     planName: plan?.name ?? SAMPLE_PLAN_NAMES.proMonthly,
     email: "journey.subscriber@email.com",

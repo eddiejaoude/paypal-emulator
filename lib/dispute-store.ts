@@ -17,6 +17,7 @@ import type {
   DisputeStatus,
 } from "@/types";
 import { nowIso } from "@/lib/now";
+import { BASE36_CHARS, randomId } from "@/lib/emulator/wire";
 
 /**
  * Dispute store — offline-simulated Customer Disputes v1 records.
@@ -254,7 +255,7 @@ export async function addDisputeActivity(
     args: [
       // Ordered by time, unique per entry: two messages posted in the same
       // millisecond still land as two rows.
-      `${disputeId}-${at}-${Math.random().toString(36).slice(2, 8)}`,
+      `${disputeId}-${at}-${randomId(6, BASE36_CHARS)}`,
       disputeId,
       kind,
       actor,

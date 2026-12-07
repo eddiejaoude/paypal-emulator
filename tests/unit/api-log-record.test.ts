@@ -70,6 +70,20 @@ async function healthSampleCount(): Promise<number> {
   return Number(result.rows[0]?.n ?? 0);
 }
 
+describe("newApiLogId (#1484)", () => {
+  it("keeps the req-<ms>-<6 base 36> shape without calling Math.random", async () => {
+    const { newApiLogId } = await import("@/lib/api-log-record");
+    const spy = vi.spyOn(Math, "random");
+    try {
+      const ids = Array.from({ length: 50 }, () => newApiLogId());
+      for (const id of ids) expect(id).toMatch(/^req-\d+-[0-9a-z]{6}$/);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe("recordApiCall", () => {
   it("stores the redacted, truncated call with its origin and resource ids", async () => {
     const { recordApiCall, MAX_RESPONSE_BODY_STORED } =
