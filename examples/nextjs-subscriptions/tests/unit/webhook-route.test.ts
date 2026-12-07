@@ -392,6 +392,19 @@ describe("subscription webhook handler", () => {
       expect(store.currentSubscriptionId).toBe("__proto__");
       expect(({} as Record<string, unknown>).access).toBeUndefined();
     });
+
+    it("is stored as an own key when it is the first subscription, before any file exists", async () => {
+      rmSync(join(dataDir, "subscriptions.json"));
+      await recordNewSubscription({
+        id: "__proto__",
+        planId: "P-OFFLINE-PRO_MONTHLY-USD",
+      });
+
+      const store = await loadStore();
+      expect(Object.keys(store.subscriptions)).toEqual(["__proto__"]);
+      expect(Object.hasOwn(store.subscriptions, "__proto__")).toBe(true);
+      expect(store.currentSubscriptionId).toBe("__proto__");
+    });
   });
 
   it("answers 401 and changes nothing when the signature does not verify", async () => {
