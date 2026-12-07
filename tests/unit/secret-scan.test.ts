@@ -18,7 +18,7 @@
  * generated per run with `randomBytes`, so this spec cannot itself be the leak
  * it tests for, and our own pre-commit scan passes it.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import { stripVTControlCharacters } from "node:util";
 import { randomBytes } from "node:crypto";
@@ -48,6 +48,23 @@ const origin = join(sandbox, "origin.git");
 
 /** See tests/support/git-sandbox.ts for why no git child inherits GIT_*. */
 const CHILD_ENV = gitSandboxEnv();
+
+/**
+ * The time each case gets, and setup too. Every case here runs the real
+ * hooks or gitleaks, in two populations (unloaded, measured):
+ *
+ *   - the hook cases run a real hook, most of them with gitleaks and the gate
+ *     stubs behind it: up to about 0.5 s each;
+ *   - the gitleaks-only cases scan a directory in well under a second, except
+ *     the history scan, about 3 s, which has its own bound.
+ *
+ * The pre-push gate runs this file while other worktrees' suites share the
+ * machine, and under that load a case ran past Vitest's default 5 s and
+ * refused a push (#1449). A timeout, not a retry: a case that fails still
+ * fails, it just gets the time a loaded machine needs.
+ */
+const REAL_TOOLS_TIMEOUT_MS = 60_000;
+vi.setConfig({ testTimeout: REAL_TOOLS_TIMEOUT_MS });
 
 interface Result {
   code: number;
@@ -173,7 +190,7 @@ beforeAll(async () => {
   await git(template, "add", "--all");
   await git(template, "commit", "--quiet", "-m", "scratch");
   await git(sandbox, "clone", "--quiet", "--bare", template, origin);
-}, 60_000);
+}, REAL_TOOLS_TIMEOUT_MS);
 
 afterAll(() => rmSync(sandbox, { recursive: true, force: true }));
 
@@ -399,6 +416,14 @@ describe("pre-push: the pushed range is scanned, and only the pushed range", () 
 // ─────────────────────────────────────────────────────────── the config
 
 describe("this repository's config", () => {
+  // The history scan reads every commit HEAD reaches, so its cost grows with
+  // the repository: about 3 s unloaded at about 2,000 commits. Throttled to
+  // background QoS, two runs took 28.4 s and 34.6 s, and a third was stopped
+  // at the 60 s it had then, so its cost is unknown (#1464). Its bound is
+  // 120 s, about 40 times its unloaded cost and over three times the slowest
+  // throttled run that finished, without making a hang wait long to fail.
+  // Written as a number literal because prettier keeps a test call's layout
+  // only for one: a named constant there reflows the whole case.
   it("finds nothing in HEAD's history, merge resolutions included", async () => {
     // The acceptance check of #834, held: an allowlist entry deleted, or a
     // rule added that the triaged fixtures trip, fails here rather than on
@@ -422,7 +447,7 @@ describe("this repository's config", () => {
 
     expect(run.code, run.output).toBe(0);
     expect(run.output).toMatch(/no leaks found/);
-  }, 60_000);
+  }, 120_000);
 
   // The emulator-cert allowlist entry covers a private-key match that runs
   // from one bare PEM header literal to another. A key pasted between them
