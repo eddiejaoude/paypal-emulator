@@ -1,5 +1,9 @@
 # PayPal Emulator
 
+[![CI status](https://github.com/eddiejaoude/paypal-emulator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eddiejaoude/paypal-emulator/actions/workflows/ci.yml?query=branch%3Amain)
+[![License: MIT](https://img.shields.io/github/license/eddiejaoude/paypal-emulator)](./LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/eddiejaoude/paypal-emulator?include_prereleases)](https://github.com/eddiejaoude/paypal-emulator/releases)
+
 A local developer dashboard for your PayPal integration. Run it alongside your
 app to inspect payments, subscriptions, webhooks, and customers, fire real API
 calls, and test your webhook handler without a deploy. PayPal's
