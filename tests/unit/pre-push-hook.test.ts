@@ -2184,8 +2184,8 @@ describe("pre-push parity: every gate ci.yml runs", () => {
 
 /**
  * The hook runs the examples through scripts/example-gate.mjs (steps 11 and
- * 14), and each example's own workflow is off with the rest of Actions. When
- * Actions comes back, turning a workflow on must change nothing about what
+ * 14), and each example's own workflow stays off behind a job-level
+ * `if: false`. Turning a workflow on must change nothing about what
  * runs (#1288), so each workflow's commands are held equal to the script's:
  * its static checks in order, then its Playwright suite. `npm ci` and
  * `npx playwright install` are setup, and not collected.

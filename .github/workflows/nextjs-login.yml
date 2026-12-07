@@ -1,11 +1,10 @@
 name: Next.js login example
 
-# Disabled while GitHub Actions is off for this repository, by the
-# maintainer's choice. Remove the job-level false condition if Actions is
-# turned back on; manual dispatch alone
-# cannot consume a runner while that condition remains.
+# Off: the job-level `if: ${{ false }}` below keeps this workflow from
+# running, and manual dispatch alone cannot consume a runner while that
+# condition remains. Remove it to turn the workflow on.
 #
-# Until then .husky/pre-push runs the same scripts for this example, through
+# Meanwhile .husky/pre-push runs the same scripts for this example, through
 # scripts/example-gate.mjs: the static checks on every push, the e2e suite
 # when the branch changes one of the example's e2eTriggers there.
 # tests/unit/pre-push-hook.test.ts holds this job's commands equal to that

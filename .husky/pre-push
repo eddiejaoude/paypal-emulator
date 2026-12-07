@@ -1,11 +1,11 @@
 #!/usr/bin/env sh
-# The machine of record (#170). GitHub Actions is off on this repo, by the
-# maintainer's choice; it first went off when the monthly allowance ran out,
-# every workflow run died in 2 seconds, and #137 and #162-#167 merged with zero
-# checks. While it stays off, this hook stands in for CI: it runs the same
-# gates .github/workflows/ci.yml runs, in
-# the same order, and a failure aborts the push instead of landing on main
-# unproven.
+# The gate before a push (#170). It runs the same gates
+# .github/workflows/ci.yml runs, in the same order, plus the example apps'
+# checks, and a failure aborts the push instead of handing CI and reviewers an
+# unproven commit. It began as the only gate: Actions went off when the
+# monthly allowance ran out, every workflow run died in 2 seconds, and #137
+# and #162-#167 merged with zero checks. Actions is on again (#385), and this
+# hook still runs first, so a push reaches CI already proven.
 #
 # It is slow on purpose (minutes, not seconds — the e2e suite is ~500 tests
 # over 16 servers, and the tree is built twice: once plain, once COVERAGE=1).
@@ -473,8 +473,9 @@ run npm run audit:prod
 
 # ---------------------------------------------------- example apps: static
 # Every package under examples/ is its own npm project, and its workflow
-# (.github/workflows/nextjs-*.yml) is off with the rest of Actions, so this is
-# the only place its format:check, lint, typecheck and test:unit run (#1288).
+# (.github/workflows/nextjs-*.yml) stays off behind a job-level `if: false`,
+# so this is the only place its format:check, lint, typecheck and test:unit
+# run (#1288).
 # Seconds for every example, on every push. scripts/example-gate.mjs holds the
 # one list of examples, refuses an example missing from it, and runs `npm ci`
 # in one whose node_modules was not installed from its committed lockfile.

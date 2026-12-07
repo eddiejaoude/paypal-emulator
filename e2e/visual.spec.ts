@@ -29,9 +29,9 @@ import type {
  * resizes its column, and everything to its right moves with it).
  *
  * Two baseline sets are committed and Playwright picks the file for the
- * platform the run is on: macOS, because GitHub Actions is disabled for this
- * repository so the suite runs on the maintainer's machine, and Linux, taken
- * in the Playwright image against the day Actions comes back. A screenshot
+ * platform the run is on: macOS, for the pre-push gate on the maintainer's
+ * machine, and Linux, taken in the Playwright image, which ci.yml's e2e job
+ * compares against on ubuntu-latest. A screenshot
  * compared across platforms compares font rasterizers, and since #379 that is
  * the ONLY axis the two sets differ along: the project pins UTC on both sides
  * of the render (playwright.config.ts), so a set is answerable to a platform

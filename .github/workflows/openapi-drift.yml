@@ -3,11 +3,11 @@ name: OpenAPI drift
 # Does upstream PayPal still serve the ten OpenAPI documents the emulator is
 # pinned to? (#338)
 #
-# ─── This workflow is DISABLED, deliberately ────────────────────────────────
+# ─── The schedule is OFF, deliberately ──────────────────────────────────────
 #
 # The schedule below does nothing until the repository variable
-# OPENAPI_DRIFT_SCHEDULE is set to `enabled`. Turn it on if Actions is turned
-# back on for the repository, with no code change and no pull request:
+# OPENAPI_DRIFT_SCHEDULE is set to `enabled`, and it is not set. Turn it on
+# with no code change and no pull request:
 #
 #   gh variable set OPENAPI_DRIFT_SCHEDULE --body enabled \
 #     -R eddiejaoude/paypal-emulator
@@ -17,9 +17,9 @@ name: OpenAPI drift
 # spends no runner minutes; `workflow_dispatch` always runs, so the button
 # works before the variable exists.
 #
-# Why a variable rather than a commented-out `schedule:` block: GitHub also
-# turns Actions back on for the whole repository at once, and a live schedule
-# in a file would start spending the moment that happens. The gate is a
+# Why a variable rather than a commented-out `schedule:` block: Actions is on
+# or off for the whole repository at once, so a live schedule in a file would
+# run every week whether or not anyone chose it. The gate is a
 # variable somebody sets on purpose. Commented-out YAML would need a pull
 # request to flip, and it rots unread in the meantime.
 #
