@@ -70,9 +70,25 @@ function localFile(config: Config): string | null {
   return expanded.path;
 }
 
+/**
+ * Why this guard refuses `file`, or null when it may be opened. A path that
+ * is itself a `file:` url is refused by its spelling: libSQL's native handle
+ * opens with SQLite URI filenames on (which is how `file::memory:?cache=shared`
+ * works as a path), so it reads that path as a second url and decodes it
+ * again, while `refuse()` would resolve it as a relative name under the cwd
+ * (review of #1478). Nothing in the tree needs the spelling: lib/db.ts and the
+ * tests build `file:/abs/path` and `file:///abs/path`.
+ */
+function refuseFile(file: string): string | null {
+  if (/^file:/i.test(file)) {
+    return "its path is itself a file: url, which SQLite would read as a second url";
+  }
+  return refuse(file);
+}
+
 export function createClient(config: Config): Client {
   const file = localFile(config);
-  const reason = file === null ? null : refuse(file);
+  const reason = file === null ? null : refuseFile(file);
   if (reason !== null) {
     throw refusal(`Refusing to open the database ${file}`, reason);
   }

@@ -91,6 +91,25 @@ function refusalParts(run: () => unknown): {
   throw new Error("Expected a refusal, and nothing was thrown");
 }
 
+/**
+ * Run `fn` in the #1462 layout: the temp root and the data dir are both the
+ * checkout root, so the data dir contains the real `.paypal-emulator` and
+ * only the guard's reading of the file's own path stands between them.
+ */
+function inCheckoutLayout(fn: () => void): void {
+  const originalTmp = process.env.TMPDIR;
+  const originalDir = process.env.PAYPAL_EMULATOR_DATA_DIR;
+  process.env.TMPDIR = process.cwd();
+  process.env.PAYPAL_EMULATOR_DATA_DIR = process.cwd();
+  try {
+    fn();
+  } finally {
+    if (originalTmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = originalTmp;
+    process.env.PAYPAL_EMULATOR_DATA_DIR = originalDir;
+  }
+}
+
 describe("the data dir a static import chain saw", () => {
   it("is not the one the module resolves from", () => {
     // The paypal-api import is the chain from #285, kept alive by being
@@ -288,14 +307,9 @@ describe("the libSQL guard", () => {
   );
 
   it("refuses a %2E url that decodes to the real data directory", () => {
-    // The #1462 layout, where the data dir is the checkout root and so
-    // contains the real directory: `%2Epaypal-emulator` is a name inside the
-    // data dir as written and the real directory once decoded.
-    const originalTmp = process.env.TMPDIR;
-    const originalDir = process.env.PAYPAL_EMULATOR_DATA_DIR;
-    process.env.TMPDIR = process.cwd();
-    process.env.PAYPAL_EMULATOR_DATA_DIR = process.cwd();
-    try {
+    // `%2Epaypal-emulator` is a name inside the data dir as written and the
+    // real directory once decoded.
+    inCheckoutLayout(() => {
       const target = join("guard-must-fail-before-open", "offline.db");
       const { head } = refusalParts(() =>
         createClient({
@@ -303,17 +317,37 @@ describe("the libSQL guard", () => {
         }),
       );
 
-      expect(head).toContain("real data directory");
+      // The reason refuse() gives after reading the decoded path, not the
+      // data-dir check's, which also says "real data directory" and never
+      // reads the path at all (review of #1478).
+      expect(head).toContain(
+        "it is inside the repository's real data directory",
+      );
       expect(head).toBe(
         refusalParts(() =>
           createClient({ url: `file:${join(REAL_DATA_DIR, target)}` }),
         ).head,
       );
-    } finally {
-      if (originalTmp === undefined) delete process.env.TMPDIR;
-      else process.env.TMPDIR = originalTmp;
-      process.env.PAYPAL_EMULATOR_DATA_DIR = originalDir;
-    }
+    });
+  });
+
+  it("refuses a path that is itself a file: url", () => {
+    // libSQL's native handle opens with SQLite URI filenames on, so it reads
+    // the path `file:<real dir>/...` as a second url and opens the real
+    // directory, while resolve() reads it as `<cwd>/file:<real dir>/...`,
+    // a name inside the data dir (review of #1478).
+    inCheckoutLayout(() => {
+      const target = join(
+        REAL_DATA_DIR,
+        "guard-must-fail-before-open",
+        "offline.db",
+      );
+      const { head } = refusalParts(() =>
+        createClient({ url: `file:file:${target}` }),
+      );
+
+      expect(head).toContain("its path is itself a file: url");
+    });
   });
 
   it("refuses one with no temp data dir set at all", () => {
