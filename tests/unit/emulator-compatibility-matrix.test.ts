@@ -58,28 +58,42 @@ import { ScenarioContext } from "../contract/support/scenario";
 import type { ScenarioStep } from "../contract/support/scenario";
 
 /**
- * Whether `commit` is in the history every clone downloads: reachable from
- * HEAD, or from a tag under `refs/tags/evidence/`, which the "Protect evidence
- * tags" ruleset keeps from being deleted or moved. An object that is merely
- * present is not enough. A squash-merged branch's commit survives in the
- * clone that made it and in no other, so `git cat-file -e` passed on the
- * maintainer's machine and failed in every fresh clone and in CI (#1447).
+ * The history a squash merge keeps. Not HEAD: on a pull request branch, and
+ * on CI's merge commit, HEAD reaches the branch's own commits, which the
+ * squash merge drops. That is how c2971cc got in: #421 cited a commit on its
+ * own branch, which passed every gate and then broke main (review of #1472).
+ * The pre-push gate fetches and verifies this ref, and ci.yml's checkout has
+ * it from the same full fetch that brings the tags.
+ */
+const CITATION_BASE = "refs/remotes/origin/main";
+
+/**
+ * Whether `commit` is in the history every clone of `main` downloads:
+ * reachable from `base` (CITATION_BASE unless a test names another), or from a
+ * tag matching `refs/tags/evidence/*`, the pattern the "Protect evidence tags"
+ * ruleset keeps from being deleted or moved. `*` stops at a slash in both
+ * for-each-ref and the ruleset, so a nested `evidence/a/b` tag, which the
+ * ruleset does not protect, does not count. An object that is merely present
+ * is not enough. A squash-merged branch's commit survives in the clone that
+ * made it and in no other, so `git cat-file -e` passed on the maintainer's
+ * machine and failed in every fresh clone and in CI (#1447).
  */
 function citable(
   commit: string,
-  options: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; base?: string } = {},
 ): boolean {
+  const { base = CITATION_BASE, ...spawn } = options;
   const git = (...args: string[]) =>
-    spawnSync("git", args, { ...options, encoding: "utf8" });
+    spawnSync("git", args, { ...spawn, encoding: "utf8" });
   const target = `${commit}^{commit}`;
-  if (git("merge-base", "--is-ancestor", target, "HEAD").status === 0)
+  if (git("merge-base", "--is-ancestor", target, base).status === 0)
     return true;
   const tags = git(
     "for-each-ref",
     "--contains",
     target,
     "--format=%(refname)",
-    "refs/tags/evidence/",
+    "refs/tags/evidence/*",
   );
   return tags.status === 0 && tags.stdout.trim() !== "";
 }
@@ -441,8 +455,10 @@ describe("the sandbox comparison column", () => {
     // The cell's CONTENT is a human's reading of a transcript and nothing can
     // check it, but whether a clone can reach the commit is checkable, and a
     // record nobody can go and read is the first way this column rots. A
-    // shallow clone would answer "missing" for every commit, so it is refused
-    // by name rather than allowed to pass as evidence.
+    // shallow clone would answer "missing" for every commit, and a clone with
+    // no origin/main has no base to ask, so both are refused by name rather
+    // than allowed to pass as evidence. The pre-push gate refuses a missing
+    // origin/main the same way.
     const shallow = execFileSync("git", [
       "rev-parse",
       "--is-shallow-repository",
@@ -454,6 +470,12 @@ describe("the sandbox comparison column", () => {
       "this check needs full history: clone without --depth, or set " +
         "fetch-depth: 0 the way ci.yml's checks and coverage jobs do",
     ).toBe("false");
+    expect(
+      spawnSync("git", ["rev-parse", "--verify", "--quiet", CITATION_BASE])
+        .status,
+      `this check needs ${CITATION_BASE}: run ` +
+        "`git fetch origin +refs/heads/main:refs/remotes/origin/main`",
+    ).toBe(0);
 
     const cited = new Set(
       COMPATIBILITY_MATRIX.filter((row) => row.sandbox.kind === "compared").map(
@@ -464,26 +486,30 @@ describe("the sandbox comparison column", () => {
     for (const commit of cited) {
       expect(
         citable(commit),
-        `${commit} is not reachable from HEAD or an evidence/* tag, so a ` +
-          `fresh clone does not have it. Tag it evidence/${commit} (see ` +
-          `"Citing a run's commit" in CONTRIBUTING.md), or run ` +
-          "`git fetch --tags` if that tag is on GitHub and this clone " +
-          "predates it",
+        `${commit} is not reachable from origin/main or an evidence/* tag, ` +
+          "so a clone of main does not have it. A commit on this pull " +
+          "request's own branch is dropped by the squash merge: tag it " +
+          `evidence/${commit} (see "Citing a run's commit" in ` +
+          "CONTRIBUTING.md). If that tag is already on GitHub, run " +
+          "`git fetch --tags origin`; if origin/main is stale, " +
+          "`git fetch origin`",
       ).toBe(true);
     }
   });
 
-  it("refuses a commit only an unreachable object or another tag holds (#1447)", () => {
-    // The rule above, against a scratch repository whose four commits sit
-    // exactly where the rule draws its lines. The deleted branch's commit is
-    // the #1447 case: its object is still there, which the old existence
-    // check accepted, and no clone would download it.
+  it("refuses a commit only an unreachable object, its own branch or another tag holds (#1447)", () => {
+    // The rule above, against a scratch repository whose commits sit exactly
+    // where the rule draws its lines, with the scratch `main` as the base.
+    // The deleted branch's commit is the #1447 case: its object is still
+    // there, which the old existence check accepted, and no clone would
+    // download it. The checked-out branch's commit is the case a HEAD rule
+    // cannot state: HEAD reaches it, and the squash merge would drop it.
     const dir = mkdtempSync(join(tmpdir(), "paypal-emulator-citable-"));
     const env = gitSandboxEnv();
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: dir, env, encoding: "utf8" }).trim();
-    const commitOn = (branch: string) => {
-      git("checkout", "--quiet", "-b", branch);
+    const commitOn = (branch: string, from = "main") => {
+      git("checkout", "--quiet", "-b", branch, from);
       git("commit", "--quiet", "--allow-empty", "-m", branch);
       const sha = git("rev-parse", "--short", "HEAD");
       git("checkout", "--quiet", "main");
@@ -502,9 +528,26 @@ describe("the sandbox comparison column", () => {
       const otherTag = commitOn("other");
       git("tag", `other/${otherTag}`, otherTag);
       git("branch", "--quiet", "-D", "other");
+      // A commit on top of the tagged one: the tag does not reach it.
+      const pastTheTag = commitOn("past-the-tag", evidence);
+      git("branch", "--quiet", "-D", "past-the-tag");
+      // A nested tag name, which the ruleset's `evidence/*` does not protect.
+      const nested = commitOn("nested");
+      git("tag", "-a", `evidence/2026/${nested}`, nested, "-m", "nested");
+      git("branch", "--quiet", "-D", "nested");
+      // main moves on, so no tag reaches its tip.
+      git("commit", "--quiet", "--allow-empty", "-m", "main again");
+      const laterOnMain = git("rev-parse", "--short", "HEAD");
+      // A pull request's own commit, checked out and not deleted.
+      git("checkout", "--quiet", "-b", "pull-request");
+      git("commit", "--quiet", "--allow-empty", "-m", "pull request");
+      const ownBranch = git("rev-parse", "--short", "HEAD");
 
-      const at = { cwd: dir, env };
-      expect(citable(onMain, at), "a commit on HEAD's history").toBe(true);
+      const at = { cwd: dir, env, base: "main" };
+      expect(citable(onMain, at), "a commit on main's history").toBe(true);
+      expect(citable(laterOnMain, at), "main's tip, which no tag reaches").toBe(
+        true,
+      );
       expect(
         citable(evidence, at),
         "a commit only an evidence/ tag reaches",
@@ -521,6 +564,27 @@ describe("the sandbox comparison column", () => {
       expect(
         citable(otherTag, at),
         "a commit only a tag outside evidence/ reaches",
+      ).toBe(false);
+      expect(
+        citable(pastTheTag, at),
+        "a commit on top of an evidence/ tag",
+      ).toBe(false);
+      expect(
+        citable(nested, at),
+        "a commit only a nested evidence/a/b tag reaches",
+      ).toBe(false);
+      // The precondition that makes the next line the review of #1472's case.
+      expect(
+        spawnSync(
+          "git",
+          ["merge-base", "--is-ancestor", `${ownBranch}^{commit}`, "HEAD"],
+          at,
+        ).status,
+        "HEAD reaches the pull request's own commit",
+      ).toBe(0);
+      expect(
+        citable(ownBranch, at),
+        "a commit only the checked-out branch holds",
       ).toBe(false);
       expect(citable("0000000", at), "a commit that does not exist").toBe(
         false,

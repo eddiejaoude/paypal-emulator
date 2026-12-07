@@ -1591,15 +1591,17 @@ identifiers are a different matter: neither gate masks `merchant_id` or
 
 A row in `lib/emulator/compatibility-matrix.ts` that records a sandbox
 comparison names the commit the run executed, and
-`tests/unit/emulator-compatibility-matrix.test.ts` requires every clone to
-have that commit: on `main`'s history, or reached by a tag under `evidence/`.
-A commit on a branch that was squash merged and deleted fails the check. A
-clone downloads branches and tags, not GitHub's copy of a pull request, so the
-commit is gone from every clone but the one that made it, even though GitHub
-still shows it on the web.
+`tests/unit/emulator-compatibility-matrix.test.ts` requires every clone of
+`main` to have that commit: on `origin/main`'s history, or reached by a tag
+matching `evidence/*`. A commit on a branch that was squash merged and deleted
+fails the check. A clone downloads branches and tags, not GitHub's copy of a
+pull request, so the commit is gone from every clone but the one that made it,
+even though GitHub still shows it on the web. A commit on your pull request's
+own branch fails too, before the merge rather than after it: the squash merge
+drops it, so citing it would pass on the branch and break `main`.
 
-So when the run's commit is not on `main`, tag it before citing it, named
-after the short sha the row cites:
+So when the run's commit is not on `main`, tag it before citing it, one level
+under `evidence/` and named after the short sha the row cites:
 
 ```bash
 git tag -a evidence/<sha> <sha> -m "evidence: <what the run compared> (#<issue>)"
@@ -1607,15 +1609,23 @@ git push origin refs/tags/evidence/<sha>
 ```
 
 The repository's "Protect evidence tags" ruleset blocks deleting, moving or
-force-pushing any `evidence/*` tag, so a tag pushed once stays. Pushing a tag
-needs write access: without it, cite a commit on `main`, or ask in the pull
-request for a maintainer to push the tag. `evidence/c2971cc`, for the
-subscription patch rows, is the first one (#1447).
+force-pushing any tag matching `evidence/*`. Its `*` stops at a slash, so a
+nested name such as `evidence/2026/<sha>` is not protected, and the check does
+not count it. Pushing a tag needs write access: without it, cite a commit on
+`main`, or ask in the pull request for a maintainer to push the tag.
+`evidence/c2971cc`, for the subscription patch rows, is the first one (#1447).
 
 A clone made before a tag existed does not have it, because `git pull` only
 fetches the tags that point into the history it downloads. When the check
-names a commit whose `evidence/` tag is on GitHub, run `git fetch --tags`
-once.
+names a commit whose `evidence/` tag is on GitHub, fetch the tags from this
+repository by name, once: `git fetch --tags origin`. Name the remote even on
+a branch you push to your fork, because a bare `git fetch --tags` fetches from
+the branch's upstream, which is the fork. In a clone of the fork, where
+`origin` is the fork and a fork sync updates branches but not tags, name this
+repository instead:
+`git fetch --tags https://github.com/eddiejaoude/paypal-emulator.git`. When the
+check names a commit that is on GitHub's `main`, your `origin/main` is stale:
+`git fetch origin`.
 
 ### Cost, residue, the money path and drift failures
 
