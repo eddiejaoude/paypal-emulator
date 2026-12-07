@@ -46,7 +46,7 @@ import { open as openFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { createClient } from "@libsql/client";
 import { createClient as createNodeClient } from "@libsql/client/node";
 import { createClient as createSqlite3Client } from "@libsql/client/sqlite3";
@@ -69,6 +69,46 @@ const dir = tempDataDir("data-dir-isolation", {
 
 /** The file the frozen constants used to name, whatever this machine holds. */
 const REAL_DATA_DIR = join(process.cwd(), ".paypal-emulator");
+
+/**
+ * Run something a guard must refuse, and split the refusal at its
+ * `Reached from` line. `head` is the subject and the reason, `reachedFrom`
+ * names the test and its file. Asserting on the halves apart matters because
+ * `reachedFrom` echoes the test's title, so a title that repeats the reason
+ * passes a whole-message check whatever the reason was (#1465).
+ */
+function refusalParts(run: () => unknown): {
+  head: string;
+  reachedFrom: string;
+} {
+  try {
+    run();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const [head = "", reachedFrom = ""] = message.split(".\n  Reached from: ");
+    return { head, reachedFrom };
+  }
+  throw new Error("Expected a refusal, and nothing was thrown");
+}
+
+/**
+ * Run `fn` in the #1462 layout: the temp root and the data dir are both the
+ * checkout root, so the data dir contains the real `.paypal-emulator` and
+ * only the guard's reading of the file's own path stands between them.
+ */
+function inCheckoutLayout(fn: () => void): void {
+  const originalTmp = process.env.TMPDIR;
+  const originalDir = process.env.PAYPAL_EMULATOR_DATA_DIR;
+  process.env.TMPDIR = process.cwd();
+  process.env.PAYPAL_EMULATOR_DATA_DIR = process.cwd();
+  try {
+    fn();
+  } finally {
+    if (originalTmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = originalTmp;
+    process.env.PAYPAL_EMULATOR_DATA_DIR = originalDir;
+  }
+}
 
 describe("the data dir a static import chain saw", () => {
   it("is not the one the module resolves from", () => {
@@ -205,19 +245,24 @@ describe("a data dir that moves after the first read", () => {
 
 describe("the libSQL guard", () => {
   it("refuses a database outside the test's data directory", () => {
-    const outside = join(REAL_DATA_DIR, "offline.db");
-    let message = "";
-    try {
-      createClient({ url: `file:${outside}` });
-    } catch (err) {
-      message = err instanceof Error ? err.message : String(err);
-    }
+    // The parent directory stays absent, so an inert guard fails on libSQL's
+    // own error and cannot open or create anything in the real directory
+    // (#1467).
+    const outside = join(
+      REAL_DATA_DIR,
+      "guard-must-fail-before-open",
+      "offline.db",
+    );
+    const { head, reachedFrom } = refusalParts(() =>
+      createClient({ url: `file:${outside}` }),
+    );
 
     // The path AND the test, because a guard that only throws leaves the
-    // developer hunting for which of 174 files did it.
-    expect(message).toContain(outside);
-    expect(message).toContain("outside the test's data directory");
-    expect(message).toContain("refuses a database outside");
+    // developer hunting for which of 174 files did it. The reason is read
+    // from the head alone: this title repeats it (#1465).
+    expect(head).toContain(outside);
+    expect(head).toContain("outside the test's data directory");
+    expect(reachedFrom).toContain("refuses a database outside");
   });
 
   it("refuses one beside the data directory, by containment alone", () => {
@@ -231,6 +276,78 @@ describe("the libSQL guard", () => {
     expect(() => createClient({ url: `file:${beside}` })).toThrow(
       `it is outside the test's data directory ${dir}`,
     );
+  });
+
+  // libSQL reads a url before it opens anything: `expandConfig` in
+  // @libsql/core lowercases the scheme and percent-decodes the path. So each
+  // spelling below opens exactly what its decoded form opens and must be
+  // refused for the same reason, path included (#1466). Every parent stays
+  // absent, so an inert guard fails on libSQL's own error and creates nothing.
+  it.each([
+    {
+      spelling: "%2E%2E",
+      written: `file:${dir}/%2E%2E/${basename(dir)}-beside/offline.db`,
+      decoded: `file:${dir}/../${basename(dir)}-beside/offline.db`,
+    },
+    {
+      spelling: "FILE:",
+      written: `FILE:${dir}-beside/offline.db`,
+      decoded: `file:${dir}-beside/offline.db`,
+    },
+  ])(
+    "refuses a $spelling url for the same reason as its decoded form",
+    ({ written, decoded }) => {
+      const { head } = refusalParts(() => createClient({ url: written }));
+
+      expect(head).toContain(`it is outside the test's data directory ${dir}`);
+      expect(head).toBe(
+        refusalParts(() => createClient({ url: decoded })).head,
+      );
+    },
+  );
+
+  it("refuses a %2E url that decodes to the real data directory", () => {
+    // `%2Epaypal-emulator` is a name inside the data dir as written and the
+    // real directory once decoded.
+    inCheckoutLayout(() => {
+      const target = join("guard-must-fail-before-open", "offline.db");
+      const { head } = refusalParts(() =>
+        createClient({
+          url: `file:${process.cwd()}/%2Epaypal-emulator/${target}`,
+        }),
+      );
+
+      // The reason refuse() gives after reading the decoded path, not the
+      // data-dir check's, which also says "real data directory" and never
+      // reads the path at all (review of #1478).
+      expect(head).toContain(
+        "it is inside the repository's real data directory",
+      );
+      expect(head).toBe(
+        refusalParts(() =>
+          createClient({ url: `file:${join(REAL_DATA_DIR, target)}` }),
+        ).head,
+      );
+    });
+  });
+
+  it("refuses a path that is itself a file: url", () => {
+    // libSQL's native handle opens with SQLite URI filenames on, so it reads
+    // the path `file:<real dir>/...` as a second url and opens the real
+    // directory, while resolve() reads it as `<cwd>/file:<real dir>/...`,
+    // a name inside the data dir (review of #1478).
+    inCheckoutLayout(() => {
+      const target = join(
+        REAL_DATA_DIR,
+        "guard-must-fail-before-open",
+        "offline.db",
+      );
+      const { head } = refusalParts(() =>
+        createClient({ url: `file:file:${target}` }),
+      );
+
+      expect(head).toContain("its path is itself a file: url");
+    });
   });
 
   it("refuses one with no temp data dir set at all", () => {
@@ -262,8 +379,13 @@ describe("the libSQL guard", () => {
     // The entrypoint `.` and `/node` hand a `file:` url to. It opens the
     // database through libSQL's own native handle, so neither the filesystem
     // guard nor `dataDir()` ever sees the path: an import of it used to be
-    // the one local open nothing in this suite checked.
-    const outside = join(REAL_DATA_DIR, "guard-must-fail-before-sqlite3.db");
+    // the one local open nothing in this suite checked. The parent directory
+    // stays absent, so an inert guard cannot create a file (#1467).
+    const outside = join(
+      REAL_DATA_DIR,
+      "guard-must-fail-before-sqlite3",
+      "offline.db",
+    );
 
     expect(() => createSqlite3Client({ url: `file:${outside}` })).toThrow(
       outside,
@@ -410,7 +532,9 @@ describe("the data-dir guard", () => {
     // directory, which the rule above answers by name, so without this case
     // deleting the temp-root check fails nothing (review of #1463). TMPDIR is
     // pinned so the answer does not depend on where this machine's temp root
-    // or the checkout is.
+    // or the checkout is. The refused directory is named after the temp root,
+    // so the prefix test keeps its separator: without `+ sep`,
+    // `temp-root-elsewhere` would pass as under `temp-root` (#1468).
     const originalTmp = process.env.TMPDIR;
     const originalDir = process.env.PAYPAL_EMULATOR_DATA_DIR;
     process.env.TMPDIR = join(dir, "temp-root");

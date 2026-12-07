@@ -45,25 +45,50 @@ import {
   type Client,
   type Config,
 } from "../../node_modules/@libsql/client/lib-esm/node.js";
+import {
+  expandConfig,
+  isInMemoryConfig,
+} from "../../node_modules/@libsql/core/lib-esm/config.js";
 import { refusal, refuse } from "./data-dir-check";
 
 export * from "../../node_modules/@libsql/client/lib-esm/node.js";
 
 /**
- * The local file a libSQL url names, or null when it names no file at all
+ * The local file a libSQL config names, or null when it names no file at all
  * (`:memory:`, and the http/ws transports nothing local uses).
+ *
+ * Read through libSQL's own `expandConfig`, the call every entrypoint makes
+ * before it opens anything, not from the url as written: it lowercases the
+ * scheme and percent-decodes the path, so `file:<dir>/%2E%2E/x.db` opens
+ * `<dir>/../x.db` and `FILE:` opens a file too. Reading the raw string judged
+ * a path libSQL never opened (#1466). It also takes both spellings lib/db.ts
+ * and the tests use, `file:/abs/path` and `file:///abs/path`.
  */
-function localFile(url: string): string | null {
-  if (!url.startsWith("file:")) return null;
-  const rest = url.slice("file:".length);
-  // Both spellings reach libSQL: `file:/abs/path` (what lib/db.ts builds by
-  // concatenation) and the url form `file:///abs/path`.
-  return rest.startsWith("//") ? rest.replace(/^\/\/[^/]*/, "") : rest;
+function localFile(config: Config): string | null {
+  const expanded = expandConfig(config, true);
+  if (expanded.scheme !== "file" || isInMemoryConfig(expanded)) return null;
+  return expanded.path;
+}
+
+/**
+ * Why this guard refuses `file`, or null when it may be opened. A path that
+ * is itself a `file:` url is refused by its spelling: libSQL's native handle
+ * opens with SQLite URI filenames on (which is how `file::memory:?cache=shared`
+ * works as a path), so it reads that path as a second url and decodes it
+ * again, while `refuse()` would resolve it as a relative name under the cwd
+ * (review of #1478). Nothing in the tree needs the spelling: lib/db.ts and the
+ * tests build `file:/abs/path` and `file:///abs/path`.
+ */
+function refuseFile(file: string): string | null {
+  if (/^file:/i.test(file)) {
+    return "its path is itself a file: url, which SQLite would read as a second url";
+  }
+  return refuse(file);
 }
 
 export function createClient(config: Config): Client {
-  const file = localFile(config.url);
-  const reason = file === null ? null : refuse(file);
+  const file = localFile(config);
+  const reason = file === null ? null : refuseFile(file);
   if (reason !== null) {
     throw refusal(`Refusing to open the database ${file}`, reason);
   }
