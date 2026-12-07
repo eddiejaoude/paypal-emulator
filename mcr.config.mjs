@@ -89,6 +89,42 @@ const touchesOurSource = (url) => {
   );
 };
 
+/** The placeholder source `acceptGapSections` names; no measured path matches it. */
+const GAP_SOURCE = "[next-index-map-gap]";
+
+/**
+ * Make Next 16.5's gap sections acceptable to monocart, in place.
+ *
+ * Between two modules, an index map has a section with no sources whose
+ * mappings are a single unmapped segment, `"A"` (3526 of the 4534 sourceless
+ * sections in a COVERAGE=1 build). That segment stops the previous module's
+ * last mapping at the glue that follows it: module ids and the wrappers Next
+ * puts around externals. The source map spec allows a map like that, but
+ * monocart 3.3.1 refuses one with no sources and a non-empty `mappings`
+ * (`isValidBasicMap` in lib/converter/collect-source-maps.js), and one refused
+ * section refuses the whole map. 783 of 907 maps were refused, so their
+ * chunks reached lcov.info as `.next/…` files instead of our sources (#1496).
+ *
+ * Naming one placeholder source with empty content makes the section valid,
+ * and its unmapped segment, which references no source, stays where it is.
+ * Dropping the section instead would hand the glue's functions to the
+ * previous module's last line. `isMeasuredSource` drops the placeholder.
+ */
+const acceptGapSections = (map) => {
+  if (!Array.isArray(map?.sections)) return map;
+  for (const { map: section } of map.sections) {
+    if (
+      Array.isArray(section?.sources) &&
+      section.sources.length === 0 &&
+      section.mappings
+    ) {
+      section.sources = [GAP_SOURCE];
+      section.sourcesContent = [""];
+    }
+  }
+  return map;
+};
+
 /**
  * Resolve a chunk's source map from disk instead of over HTTP.
  *
@@ -99,10 +135,10 @@ const touchesOurSource = (url) => {
  * test, and the browser half no longer depends on Next choosing to serve
  * `.map` files (#93).
  */
-const sourceMapResolver = async (url, defaultResolver) => {
-  const map = readJsonIfExists(diskPathFor(url));
-  return map ?? defaultResolver(url);
-};
+const sourceMapResolver = async (url, defaultResolver) =>
+  acceptGapSections(
+    readJsonIfExists(diskPathFor(url)) ?? (await defaultResolver(url)),
+  );
 
 /**
  * Keep only the production chunks Next emits for our code:

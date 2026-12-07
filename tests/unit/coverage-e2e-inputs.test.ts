@@ -22,12 +22,17 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { pathToFileURL } from "node:url";
-import { CoverageReport } from "monocart-coverage-reports";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  CoverageReport,
+  type CoverageReportOptions,
+} from "monocart-coverage-reports";
+import { parseLcov } from "../../scripts/coverage-common.mjs";
 import path from "node:path";
 import CoverageInputsReset from "@/e2e/support/coverage-inputs-reset";
 import {
@@ -742,11 +747,12 @@ describe("the reset reporter's place in the config", () => {
   );
 });
 
-describe("the entry filter's reading of a chunk's source map", () => {
-  // Every input can arrive whole and the report still be empty when the
-  // filter keeps no chunk. Next 16.5 writes index maps, a top-level
-  // `sources: []` beside `sections`, and a filter reading only the top level
-  // dropped every chunk: 1022 tests passed and lcov.info held no line (#1496).
+describe("a Next 16.5 index map", () => {
+  // Every input can arrive whole and the report still miss our sources. Next
+  // 16.5 writes index maps: a top-level `sources: []` beside `sections`, with
+  // a sourceless gap section between modules. A filter reading only the top
+  // level dropped every chunk, and monocart refused every map holding a gap
+  // section, so 1022 tests passed and lcov.info named no source file (#1496).
   let root = "";
 
   beforeEach(() => {
@@ -758,11 +764,15 @@ describe("the entry filter's reading of a chunk's source map", () => {
   });
 
   /** A server chunk with `map` beside it, as the file url V8 reports it by. */
-  const serverChunk = (name: string, map: object) => {
+  const serverChunk = (
+    name: string,
+    map: object,
+    code = "module.exports = 1;\n",
+  ) => {
     const dir = path.join(root, ".next", "server", "chunks");
     mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${name}.js`);
-    writeFileSync(file, "module.exports = 1;\n");
+    writeFileSync(file, code);
     writeFileSync(`${file}.map`, JSON.stringify(map));
     return pathToFileURL(file).href;
   };
@@ -810,5 +820,84 @@ describe("the entry filter's reading of a chunk's source map", () => {
     });
 
     expect(keeps(url)).toBe(true);
+  });
+
+  const PROBE = "export const probe = () => 1;\n";
+
+  /**
+   * One module and the glue after it, mapped as Next 16.5 maps them: the
+   * module's section, then a gap section whose one unmapped segment ends it.
+   */
+  const gapChunk = () =>
+    serverChunk(
+      "gap",
+      {
+        version: 3,
+        sources: [],
+        sections: [
+          {
+            offset: { line: 0, column: 0 },
+            map: {
+              version: 3,
+              sources: ["../../../lib/gap-probe.ts"],
+              sourcesContent: [PROBE],
+              names: [],
+              mappings: "AAAA",
+            },
+          },
+          {
+            offset: { line: 0, column: 12 },
+            map: { version: 3, sources: [], names: [], mappings: "A" },
+          },
+        ],
+      },
+      "var a=()=>1;var b=2;\n//# sourceMappingURL=gap.js.map\n",
+    );
+
+  /** The files an lcov written from one run of `url` under `options` names. */
+  async function reported(options: CoverageReportOptions, url: string) {
+    const outputDir = path.join(root, "report");
+    const report = new CoverageReport({
+      ...options,
+      // The config's own baseDir, the repository: monocart resolves the
+      // chunk's `../../../lib/…` sources against it, as the real run does.
+      outputDir,
+      logging: "error",
+      reports: ["lcovonly"],
+    });
+    await report.add([
+      {
+        url,
+        // `add` needs the text; `addFromDir` reads it for a server dump.
+        source: readFileSync(fileURLToPath(url), "utf8"),
+        functions: [
+          {
+            functionName: "",
+            isBlockCoverage: true,
+            ranges: [{ startOffset: 0, endOffset: 20, count: 1 }],
+          },
+        ],
+      },
+    ]);
+    await report.generate();
+    const lcov = readFileSync(path.join(outputDir, "lcov.info"), "utf8");
+    return [...parseLcov(lcov).keys()];
+  }
+
+  it("reports the module a chunk with a gap section maps to", async () => {
+    expect(await reported(coverageOptions, gapChunk())).toEqual([
+      "lib/gap-probe.ts",
+    ]);
+  });
+
+  it("boundary: monocart's own resolver reports the chunk itself", async () => {
+    // What the e2e report did on Next 16.5 before the config's resolver
+    // accepted gap sections. Should monocart ever accept them itself, this
+    // fails, and `acceptGapSections` in mcr.config.mjs can go.
+    const { sourceMapResolver: _ours, ...monocartOwn } = coverageOptions;
+    // The chunk sits outside the repository, so its key keeps the temp path.
+    expect(await reported(monocartOwn, gapChunk())).toEqual([
+      expect.stringMatching(/\/\.next\/server\/chunks\/gap\.js$/),
+    ]);
   });
 });
