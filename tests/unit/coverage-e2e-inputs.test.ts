@@ -26,6 +26,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { CoverageReport } from "monocart-coverage-reports";
 import path from "node:path";
 import CoverageInputsReset from "@/e2e/support/coverage-inputs-reset";
@@ -739,4 +740,75 @@ describe("the reset reporter's place in the config", () => {
       expect(reporters[reset]?.[1]).toEqual({ root: REPO_ROOT });
     },
   );
+});
+
+describe("the entry filter's reading of a chunk's source map", () => {
+  // Every input can arrive whole and the report still be empty when the
+  // filter keeps no chunk. Next 16.5 writes index maps, a top-level
+  // `sources: []` beside `sections`, and a filter reading only the top level
+  // dropped every chunk: 1022 tests passed and lcov.info held no line (#1496).
+  let root = "";
+
+  beforeEach(() => {
+    root = mkdtempSync(path.join(tmpdir(), "paypal-emulator-coverage-maps-"));
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** A server chunk with `map` beside it, as the file url V8 reports it by. */
+  const serverChunk = (name: string, map: object) => {
+    const dir = path.join(root, ".next", "server", "chunks");
+    mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${name}.js`);
+    writeFileSync(file, "module.exports = 1;\n");
+    writeFileSync(`${file}.map`, JSON.stringify(map));
+    return pathToFileURL(file).href;
+  };
+
+  const keeps = (url: string) => {
+    const filter = coverageOptions.entryFilter;
+    if (typeof filter !== "function") {
+      throw new Error("mcr.config.mjs's entryFilter is not a function");
+    }
+    return filter({ url });
+  };
+
+  /** One section of an index map, as Next 16.5 writes it. */
+  const section = (sources: string[]) => ({
+    offset: { line: 0, column: 0 },
+    map: { version: 3, sources, names: [], mappings: "AAAA" },
+  });
+
+  it("keeps a chunk whose index map names our source only inside a section", () => {
+    const url = serverChunk("index-ours", {
+      version: 3,
+      sources: [],
+      sections: [section([]), section(["../../../lib/api-error.ts"])],
+    });
+
+    expect(keeps(url)).toBe(true);
+  });
+
+  it("drops a chunk whose index map names only third-party sources", () => {
+    const url = serverChunk("index-theirs", {
+      version: 3,
+      sources: [],
+      sections: [section(["../../../node_modules/next/dist/server/base.js"])],
+    });
+
+    expect(keeps(url)).toBe(false);
+  });
+
+  it("still keeps a chunk whose flat map names our source, as Next 16.4 wrote it", () => {
+    const url = serverChunk("flat-ours", {
+      version: 3,
+      sources: ["../../../app/api/health/route.ts"],
+      names: [],
+      mappings: "AAAA",
+    });
+
+    expect(keeps(url)).toBe(true);
+  });
 });

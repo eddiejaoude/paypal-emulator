@@ -55,8 +55,24 @@ const mapPathFor = (url) => {
 };
 
 /**
+ * Every source a map names, its index-map sections included. Next 16.5 writes
+ * an index map for nearly every chunk (907 of 911 in a COVERAGE=1 build): a
+ * top-level `sources: []` beside `sections[].map`, which hold the real
+ * sources. Reading the top level alone matched no chunk, so the entry filter
+ * dropped all of them and the e2e report came out empty (#1496). monocart
+ * flattens the sections itself, so the filter is the only reader that has to
+ * know about them.
+ */
+const mapSources = (map) => [
+  ...(Array.isArray(map?.sources) ? map.sources : []),
+  ...(Array.isArray(map?.sections)
+    ? map.sections.flatMap((section) => mapSources(section?.map))
+    : []),
+];
+
+/**
  * True when a chunk's source map names at least one of our own files. Turbopack
- * emits barrel/stub chunks whose map has `sources: []` (or only externals); with
+ * emits barrel/stub chunks whose map names no source (or only externals); with
  * nothing to unpack, monocart would otherwise keep the minified dist chunk as a
  * bogus ".next/server/chunks/*.js" entry. Reading the map here (sync, at filter
  * time) drops exactly those without losing any real chunk. #73 §1.6 spike.
@@ -68,11 +84,8 @@ const touchesOurSource = (url) => {
     // dropped real one.
     return true;
   }
-  return (
-    Array.isArray(map.sources) &&
-    map.sources.some((s) =>
-      /(^|\/|\[project\]\/)(lib|app|components)\//.test(String(s)),
-    )
+  return mapSources(map).some((s) =>
+    /(^|\/|\[project\]\/)(lib|app|components)\//.test(String(s)),
   );
 };
 
