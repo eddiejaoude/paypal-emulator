@@ -23,7 +23,10 @@
  *                and every variable .env.example offers has a row.
  *   links        Internal Markdown/MDX links resolve — relative files exist,
  *                app routes exist, and `http://localhost:2999/...` examples
- *                point at a real route.
+ *                and links to the hosted docs site (DOCS_SITE_URL in
+ *                lib/docs-site.mjs) point at a real route. A hosted link must
+ *                name a page the site publishes, with the trailing slash its
+ *                static export serves (#1451).
  *   routes       Literal `/...` hrefs in app/, components/ and lib/, and page
  *                routes named in Markdown prose, resolve to a real App Router
  *                page, route handler or metadata route (this is what covers
@@ -56,10 +59,11 @@
  * reported as a stale-exception warning (not a failure, so removing the last
  * placeholder in a file never breaks an unrelated PR) and should be deleted.
  *
- * Deliberately NOT checked: external URLs (a link checker that needs the
- * network is a flaky test), and `localhost` ports other than PayPal Emulator's own
- * 2999 — `http://localhost:3000/api/webhooks/paypal` is the reader's app, not
- * a route of ours.
+ * Deliberately NOT checked: external URLs other than the hosted docs site (a
+ * link checker that needs the network is a flaky test), and `localhost`
+ * ports other than PayPal Emulator's own 2999 —
+ * `http://localhost:3000/api/webhooks/paypal` is the reader's app, not a
+ * route of ours.
  *
  * This file is also a LIBRARY, on purpose and in two directions. `checkDocs`
  * is what tests/unit/check-docs.test.ts drives, and `staticPageRoutes` is
@@ -82,6 +86,11 @@ import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { headingSlug } from "../lib/heading-slug.mjs";
+import {
+  DOCS_SITE_URL,
+  docsSiteFromUrl,
+  isPublishedPath,
+} from "../lib/docs-site.mjs";
 
 // ─── Configuration ──────────────────────────────────────────────────────────
 
@@ -224,11 +233,23 @@ const PLACEHOLDERS = ["OWNER/REPO", "<your-repo-url>", "<repo-url>"];
 const ARCHITECTURE_SPEC = /\.architecture\.json$/;
 const CITATIONS_SUFFIX = ".citations.json";
 
-/** PayPal Emulator's own dev origins — a path here is one of our routes. */
+/**
+ * The hosted docs site without its trailing slash (#1451). Its pages are this
+ * tree's own app/docs routes, exported as static files, so a link there is
+ * checked against app/ like a localhost one, without the network. Any base
+ * path a fork's address carries is part of it, so what follows is the route.
+ */
+const DOCS_SITE_ORIGIN = docsSiteFromUrl(DOCS_SITE_URL).url.slice(0, -1);
+
+/**
+ * PayPal Emulator's own origins — a path here is one of our routes: the dev
+ * servers, and the hosted docs site.
+ */
 const SELF_ORIGINS = [
   "http://localhost:2999",
   "http://127.0.0.1:2999",
   "http://localhost:3999",
+  DOCS_SITE_ORIGIN,
 ];
 
 /**
@@ -1205,6 +1226,34 @@ export function checkDocs({ root = process.cwd() } = {}) {
           `${pathPart} is not a route: no page or route handler under app/ answers it.`,
         );
         return;
+      }
+      if (origin === DOCS_SITE_ORIGIN) {
+        // The docs site publishes the landing page and /docs only, so a
+        // route of the local app (the dashboard, setup) is a 404 there.
+        if (!isPublishedPath(routePart)) {
+          fail(
+            "routes",
+            abs,
+            lineNo,
+            `${raw}: the docs site publishes only the landing page and /docs, so ${routePart} is not on it.`,
+          );
+          return;
+        }
+        // The export writes each page as a directory index
+        // (`trailingSlash: true` in next.config.ts), so the slashless URL
+        // answers 301. A metadata route (`/sitemap.xml`) is a file and keeps
+        // its bare name.
+        if (
+          routePart !== "/" &&
+          !routePart.endsWith("/") &&
+          basename(match.file).startsWith("page.")
+        )
+          fail(
+            "links",
+            abs,
+            lineNo,
+            `${raw} answers 301 on the docs site: end the path with a slash (${routePart}/).`,
+          );
       }
       if (anchor && DOC_EXT.has(extname(match.file))) {
         if (!anchorsFor(match.file).has(anchor))

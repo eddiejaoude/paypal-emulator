@@ -637,6 +637,52 @@ describe("check:docs — links, routes and anchors", () => {
     expect(problemsOf(broken)[0].check).toBe("routes");
   });
 
+  it("checks a README link to the hosted docs site against app/, offline", () => {
+    // The README links the hosted docs so a reader on GitHub can open them
+    // (#1451). Those pages are this tree's app/docs routes, so a renamed page
+    // or heading has to fail here, as the localhost links it replaced did.
+    const site = "https://paypal-emulator.eddiejaoude.io";
+    const pages = {
+      "app/page.tsx": "export default function P() {}",
+      "app/docs/modes/page.mdx": docsPage(
+        "# Modes\n\n## What leaves your machine\n",
+      ),
+      "app/dashboard/page.tsx": "export default function P() {}",
+    };
+    const root = repo({
+      ...pages,
+      "README.md": readme(
+        [
+          `Read [the docs](${site}/) online.`,
+          `See [what leaves](${site}/docs/modes/#what-leaves-your-machine).`,
+        ].join("\n\n"),
+      ),
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+
+    const broken = repo({
+      ...pages,
+      "README.md": readme(
+        [
+          `See [a page](${site}/docs/gone/).`,
+          `See [a heading](${site}/docs/modes/#gone).`,
+          `See [no slash](${site}/docs/modes).`,
+          `See [the dashboard](${site}/dashboard/).`,
+        ].join("\n\n"),
+      ),
+    });
+
+    expect(
+      problemsOf(broken).map((p) => ({ check: p.check, line: p.line })),
+    ).toEqual([
+      { check: "routes", line: 11 },
+      { check: "anchors", line: 13 },
+      { check: "links", line: 15 },
+      { check: "routes", line: 17 },
+    ]);
+  });
+
   it("resolves a route that carries a query, and audits the rest of the target anyway", () => {
     // The Settings tabs put the selected tab in `?tab=`, which made the
     // header's chaos chip the first href in the repo to carry a query. The
