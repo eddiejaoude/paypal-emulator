@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -318,6 +318,80 @@ describe("subscription webhook handler", () => {
     expect(console.info).toHaveBeenCalledWith(
       expect.objectContaining({ reason: "unknown_subscription" }),
     );
+  });
+
+  describe("a subscription id of __proto__", () => {
+    // A regression writes onto Object.prototype, which every later test in
+    // this file would inherit, so undo it whatever the outcome.
+    afterEach(() => {
+      Reflect.deleteProperty(Object.prototype, "access");
+      Reflect.deleteProperty(Object.prototype, "ended");
+    });
+
+    it.each([
+      ["BILLING.SUBSCRIPTION.ACTIVATED", { id: "__proto__" }],
+      ["BILLING.SUBSCRIPTION.CANCELLED", { id: "__proto__" }],
+      [
+        "PAYMENT.SALE.COMPLETED",
+        {
+          id: "SALE-PROTO",
+          amount: { total: "20.00", currency: "USD" },
+          billing_agreement_id: "__proto__",
+        },
+      ],
+    ])(
+      "finds no subscription on a verified %s, and writes nothing to Object.prototype",
+      async (eventType, resource) => {
+        verifier();
+        const before = await loadStore();
+
+        expect(
+          await deliver({ id: "WH-PROTO", event_type: eventType, resource }),
+        ).toBe(204);
+
+        expect(await loadStore()).toEqual(before);
+        expect(console.info).toHaveBeenCalledWith(
+          expect.objectContaining({ reason: "unknown_subscription" }),
+        );
+        const plain: Record<string, unknown> = {};
+        expect(plain.access).toBeUndefined();
+        expect(plain.ended).toBeUndefined();
+      },
+    );
+
+    it("is stored as an ordinary key when PayPal returns it as a new subscription's id", async () => {
+      verifier();
+      await recordNewSubscription({
+        id: "__proto__",
+        planId: "P-OFFLINE-PRO_MONTHLY-USD",
+      });
+
+      // The file on disk keeps its shape: one entry per subscription id.
+      const file = JSON.parse(
+        readFileSync(join(dataDir, "subscriptions.json"), "utf8"),
+      ) as { subscriptions: Record<string, unknown> };
+      expect(Object.keys(file.subscriptions)).toEqual([
+        SUBSCRIPTION_ID,
+        "__proto__",
+      ]);
+
+      expect(
+        await deliver(
+          subscriptionEvent("BILLING.SUBSCRIPTION.ACTIVATED", {
+            id: "__proto__",
+          }),
+        ),
+      ).toBe(204);
+
+      const store = await loadStore();
+      expect(Object.hasOwn(store.subscriptions, "__proto__")).toBe(true);
+      expect(store.subscriptions["__proto__"]).toMatchObject({
+        id: "__proto__",
+        access: "granted",
+      });
+      expect(store.currentSubscriptionId).toBe("__proto__");
+      expect(({} as Record<string, unknown>).access).toBeUndefined();
+    });
   });
 
   it("answers 401 and changes nothing when the signature does not verify", async () => {

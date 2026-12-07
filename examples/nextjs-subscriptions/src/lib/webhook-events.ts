@@ -58,7 +58,14 @@ function subscriptionFor(
   const reference = SUBSCRIPTION_REFERENCE[eventType];
   const id = text(resource[reference]);
   if (!id) return undefined;
-  if (reference !== "sale_id") return data.subscriptions[id];
+  if (reference !== "sale_id") {
+    // Own keys only: on a plain object, `__proto__` finds Object.prototype
+    // and every write below would land on it. The store's map has no
+    // prototype, but a handler copied from this one may keep a plain object.
+    return Object.hasOwn(data.subscriptions, id)
+      ? data.subscriptions[id]
+      : undefined;
+  }
   return Object.values(data.subscriptions).find((subscription) =>
     subscription.sales.some((sale) => sale.id === id),
   );
