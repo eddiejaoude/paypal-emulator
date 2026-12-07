@@ -106,7 +106,6 @@ test.describe("Row cursor", () => {
   }) => {
     await page.goto("/dashboard/webhooks");
 
-    // The cursor is live once the first row is in the tab order.
     const rows = feedRows(page);
     await expect(rows.first()).toBeVisible();
     await expect(page.locator('tbody tr[tabindex="0"]')).toHaveCount(1);
@@ -115,8 +114,17 @@ test.describe("Row cursor", () => {
     const thirdLabel = await rows.nth(2).getAttribute("aria-label");
     expect(thirdLabel).toBeTruthy();
 
-    // Cursor starts on row 1; two js reach row 3, Enter opens it.
-    await page.keyboard.press("j");
+    // Cursor starts on row 1; two js reach row 3, Enter opens it. The feed is
+    // server-rendered with its tabindex in place, so the tab order above says
+    // nothing about the cursor's window listener, which hydration installs.
+    // The first j is retried until React has hydrated: a keypress before then
+    // is swallowed, and both were on a hosted runner's first attempt (#1471).
+    // A handled j moves focus inside its own keydown, so a retry cannot
+    // overshoot to row 3.
+    await expect(async () => {
+      await page.keyboard.press("j");
+      await expect(rows.nth(1)).toBeFocused({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
     await page.keyboard.press("j");
     await expect(rows.nth(2)).toBeFocused();
 
