@@ -29,8 +29,12 @@
  * evidence reads `not verified`, and no backtick prints as text or marks an
  * empty span (#725).
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
 import { tempDataDir } from "../support/temp-data-dir";
 import {
   COMPATIBILITY_MATRIX,
@@ -52,6 +56,33 @@ import { KNOWN_DRIFT, knownDriftFor } from "@/lib/emulator/known-drift";
 import { CONTRACT_SCENARIOS } from "../contract/support/scenarios";
 import { ScenarioContext } from "../contract/support/scenario";
 import type { ScenarioStep } from "../contract/support/scenario";
+
+/**
+ * Whether `commit` is in the history every clone downloads: reachable from
+ * HEAD, or from a tag under `refs/tags/evidence/`, which the "Protect evidence
+ * tags" ruleset keeps from being deleted or moved. An object that is merely
+ * present is not enough. A squash-merged branch's commit survives in the
+ * clone that made it and in no other, so `git cat-file -e` passed on the
+ * maintainer's machine and failed in every fresh clone and in CI (#1447).
+ */
+function citable(
+  commit: string,
+  options: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
+): boolean {
+  const git = (...args: string[]) =>
+    spawnSync("git", args, { ...options, encoding: "utf8" });
+  const target = `${commit}^{commit}`;
+  if (git("merge-base", "--is-ancestor", target, "HEAD").status === 0)
+    return true;
+  const tags = git(
+    "for-each-ref",
+    "--contains",
+    target,
+    "--format=%(refname)",
+    "refs/tags/evidence/",
+  );
+  return tags.status === 0 && tags.stdout.trim() !== "";
+}
 
 // The dispatch sweep below reaches the store, so the file runs against a
 // throwaway data dir rather than the developer's own.
@@ -406,12 +437,12 @@ describe("the sandbox comparison column", () => {
     expect(MATRIX_TALLY.compared).toBeGreaterThan(0);
   });
 
-  it("cites runs this repository still contains", () => {
+  it("cites runs every clone of this repository has", () => {
     // The cell's CONTENT is a human's reading of a transcript and nothing can
-    // check it, but a commit that does not exist is checkable, and a record
-    // nobody can go and read is the first way this column rots. A shallow
-    // clone would answer "missing" for every commit, so it is refused by name
-    // rather than allowed to pass as evidence.
+    // check it, but whether a clone can reach the commit is checkable, and a
+    // record nobody can go and read is the first way this column rots. A
+    // shallow clone would answer "missing" for every commit, so it is refused
+    // by name rather than allowed to pass as evidence.
     const shallow = execFileSync("git", [
       "rev-parse",
       "--is-shallow-repository",
@@ -431,15 +462,71 @@ describe("the sandbox comparison column", () => {
     );
     expect(cited.size).toBeGreaterThan(0);
     for (const commit of cited) {
-      let exists = true;
-      try {
-        execFileSync("git", ["cat-file", "-e", `${commit}^{commit}`], {
-          stdio: "ignore",
-        });
-      } catch {
-        exists = false;
-      }
-      expect(exists, `no commit ${commit} in this repository`).toBe(true);
+      expect(
+        citable(commit),
+        `${commit} is not reachable from HEAD or an evidence/* tag, so a ` +
+          `fresh clone does not have it. Tag it evidence/${commit} (see ` +
+          `"Citing a run's commit" in CONTRIBUTING.md), or run ` +
+          "`git fetch --tags` if that tag is on GitHub and this clone " +
+          "predates it",
+      ).toBe(true);
+    }
+  });
+
+  it("refuses a commit only an unreachable object or another tag holds (#1447)", () => {
+    // The rule above, against a scratch repository whose four commits sit
+    // exactly where the rule draws its lines. The deleted branch's commit is
+    // the #1447 case: its object is still there, which the old existence
+    // check accepted, and no clone would download it.
+    const dir = mkdtempSync(join(tmpdir(), "paypal-emulator-citable-"));
+    const env = gitSandboxEnv();
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: dir, env, encoding: "utf8" }).trim();
+    const commitOn = (branch: string) => {
+      git("checkout", "--quiet", "-b", branch);
+      git("commit", "--quiet", "--allow-empty", "-m", branch);
+      const sha = git("rev-parse", "--short", "HEAD");
+      git("checkout", "--quiet", "main");
+      return sha;
+    };
+    try {
+      initSandboxRepo(dir, env);
+      git("commit", "--quiet", "--allow-empty", "-m", "main");
+      const onMain = git("rev-parse", "--short", "HEAD");
+
+      const squashed = commitOn("squashed");
+      git("branch", "--quiet", "-D", "squashed");
+      const evidence = commitOn("run");
+      git("tag", "-a", `evidence/${evidence}`, evidence, "-m", "evidence");
+      git("branch", "--quiet", "-D", "run");
+      const otherTag = commitOn("other");
+      git("tag", `other/${otherTag}`, otherTag);
+      git("branch", "--quiet", "-D", "other");
+
+      const at = { cwd: dir, env };
+      expect(citable(onMain, at), "a commit on HEAD's history").toBe(true);
+      expect(
+        citable(evidence, at),
+        "a commit only an evidence/ tag reaches",
+      ).toBe(true);
+      // The precondition that makes the next line the #1447 case.
+      expect(
+        spawnSync("git", ["cat-file", "-e", `${squashed}^{commit}`], at).status,
+        "the deleted branch's commit object is still present",
+      ).toBe(0);
+      expect(
+        citable(squashed, at),
+        "a commit only an unreachable object holds",
+      ).toBe(false);
+      expect(
+        citable(otherTag, at),
+        "a commit only a tag outside evidence/ reaches",
+      ).toBe(false);
+      expect(citable("0000000", at), "a commit that does not exist").toBe(
+        false,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

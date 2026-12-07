@@ -1587,6 +1587,36 @@ credential, no payer email, no payer name, no card number. Sandbox account
 identifiers are a different matter: neither gate masks `merchant_id` or
 `payer_id`, so a printed body may name the account the run used.
 
+### Citing a run's commit
+
+A row in `lib/emulator/compatibility-matrix.ts` that records a sandbox
+comparison names the commit the run executed, and
+`tests/unit/emulator-compatibility-matrix.test.ts` requires every clone to
+have that commit: on `main`'s history, or reached by a tag under `evidence/`.
+A commit on a branch that was squash merged and deleted fails the check. A
+clone downloads branches and tags, not GitHub's copy of a pull request, so the
+commit is gone from every clone but the one that made it, even though GitHub
+still shows it on the web.
+
+So when the run's commit is not on `main`, tag it before citing it, named
+after the short sha the row cites:
+
+```bash
+git tag -a evidence/<sha> <sha> -m "evidence: <what the run compared> (#<issue>)"
+git push origin refs/tags/evidence/<sha>
+```
+
+The repository's "Protect evidence tags" ruleset blocks deleting, moving or
+force-pushing any `evidence/*` tag, so a tag pushed once stays. Pushing a tag
+needs write access: without it, cite a commit on `main`, or ask in the pull
+request for a maintainer to push the tag. `evidence/c2971cc`, for the
+subscription patch rows, is the first one (#1447).
+
+A clone made before a tag existed does not have it, because `git pull` only
+fetches the tags that point into the history it downloads. When the check
+names a commit whose `evidence/` tag is on GitHub, run `git fetch --tags`
+once.
+
 ### Cost, residue, the money path and drift failures
 
 The suite runs against PayPal's sandbox host only, never prints a credential,
@@ -1813,7 +1843,8 @@ To add or move a citation:
    commit. When a citation points at code your pull request adds, no commit
    on `main` has it yet: commit the code first, set the revision to that
    branch commit, and regenerate in a later commit. GitHub keeps a pull
-   request's commits after a squash merge, so the links keep resolving.
+   request's commits after a squash merge, so the links keep resolving on the
+   web, though a clone does not download those commits.
    Point the revision back at `main` the next time the diagram changes.
 4. Regenerate the HTML and run the check:
 

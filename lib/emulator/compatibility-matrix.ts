@@ -31,7 +31,8 @@
  *
  * WHAT NOTHING HOLDS, written down because the first review of this file
  * found exactly this rot in two rows: the CONTENT of a sandbox comparison.
- * The guard checks that a comparison cites a commit that exists and a real
+ * The guard checks that a comparison cites a commit every clone has (on
+ * HEAD's history, or reached by an `evidence/*` tag) and a real
  * date that is not in the future. It checks nothing about whether that run is
  * the LATEST one, what the run actually compared, or whether a later run has
  * since disagreed with it. When the next credentialed run lands, every record
@@ -75,7 +76,11 @@ export interface UngatedValidation {
 /** A credentialed run that compared this operation against PayPal's sandbox. */
 export interface SandboxComparison {
   readonly kind: "compared";
-  /** Short sha the run is evidence for. */
+  /**
+   * Short sha the run is evidence for. Every clone must have it: on `main`,
+   * or reached by an `evidence/<sha>` tag (CONTRIBUTING.md, "Citing a run's
+   * commit").
+   */
   readonly commit: string;
   /** ISO date, Europe/London, as the run recorded it. */
   readonly date: string;
