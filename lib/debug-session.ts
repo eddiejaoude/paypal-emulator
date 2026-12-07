@@ -639,7 +639,12 @@ const REDACTION_RULES: readonly string[] = [
 
 /** One Markdown table cell: no pipe and no line break may escape it. */
 function cell(text: string): string {
-  return text.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
+  /* Backslashes first: a value's own `\` before a `|` would otherwise
+     pair with the pipe's escape and leave the pipe bare. */
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/\|/g, "\\|")
+    .replace(/\s*\n\s*/g, " ");
 }
 
 interface TraceRow {

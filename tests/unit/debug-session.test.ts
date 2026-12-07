@@ -703,3 +703,34 @@ describe("a cold copy of the archive", () => {
     );
   });
 });
+
+describe("the README trace table", () => {
+  it("keeps a backslash before a pipe inside its cell (#1487)", () => {
+    const evidence = checkoutEvidence();
+    const session = buildDebugSession(
+      sources({
+        evidence: {
+          ...evidence,
+          calls: evidence.calls.map((logged) =>
+            logged.id === "log-create"
+              ? { ...logged, path: "/v2/checkout/orders?note=a\\|b" }
+              : logged,
+          ),
+        },
+      }),
+    );
+    const row = file(session, "README.md")
+      .split("\n")
+      .find((line) => line.startsWith("|") && line.includes("note="));
+    if (!row) throw new Error("no trace row for the create call");
+    /* Markdown splits a row on every pipe no backslash escapes; the escapes
+       pair up from the left, so `\\` is a literal backslash. */
+    const cells = row
+      .slice(1, -1)
+      .split(/(?<!\\)((?:\\\\)*)\|/)
+      .filter((_, index) => index % 2 === 0);
+    expect(cells).toHaveLength(6);
+    const request = cells[3]?.trim().replace(/\\(.)/g, "$1");
+    expect(request).toBe("POST /v2/checkout/orders?note=a\\|b");
+  });
+});
