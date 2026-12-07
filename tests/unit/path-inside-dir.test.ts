@@ -17,9 +17,10 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type * as Db from "@/lib/db";
+import { pathInsideDir } from "@/lib/env-flags";
 import { tempDataDir } from "../support/temp-data-dir";
 
-const dir = tempDataDir("db-path-guard", { environment: "offline" });
+const dir = tempDataDir("path-inside-dir", { environment: "offline" });
 
 let db: typeof Db;
 
@@ -32,7 +33,7 @@ describe("pathInsideDir", () => {
   it.each(["offline.db", "sandbox.acme.db", "wf-0123456789ab.json"])(
     "resolves the bare name %j inside the directory",
     (name) => {
-      expect(db.pathInsideDir(dir, name)).toBe(join(dir, name));
+      expect(pathInsideDir(dir, name)).toBe(join(dir, name));
     },
   );
 
@@ -45,7 +46,7 @@ describe("pathInsideDir", () => {
     ["the empty name", ""],
     ["the parent directory", ".."],
   ])("refuses %s (%j)", (_boundary, name) => {
-    expect(() => db.pathInsideDir(dir, name)).toThrow(
+    expect(() => pathInsideDir(dir, name)).toThrow(
       /refused the file name .*does not resolve to a file inside/,
     );
   });

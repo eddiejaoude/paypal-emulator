@@ -9,16 +9,9 @@ import {
   renameSync,
   rmSync,
 } from "node:fs";
-import {
-  basename,
-  dirname,
-  isAbsolute,
-  join,
-  relative,
-  resolve,
-} from "node:path";
+import { basename, dirname, join } from "node:path";
 import { RESET_BACKUPS_KEPT, RESET_TABLES } from "@/lib/data-reset";
-import { dataDir } from "@/lib/env-flags";
+import { dataDir, pathInsideDir } from "@/lib/env-flags";
 import {
   type DbEnv,
   PROFILE_ID_SHAPE,
@@ -129,31 +122,6 @@ function envDbFile(env: DbEnv): string {
     );
   }
   return `sandbox.${env.sandbox}.db`;
-}
-
-/**
- * `name` resolved inside `dir`, or a refusal when it would land anywhere
- * else (#1483).
- *
- * Every name that reaches this was shape-checked by its caller first: a
- * profile id against PROFILE_ID_SHAPE in `envDbFile`, a workflow id against
- * `isWorkflowId` in lib/workflow-store.ts. This is the second line, at the
- * path the file call receives, so a future caller that skips the shape check
- * still cannot reach outside the directory, and so code scanning sees the
- * containment where it flags the path (js/path-injection). Resolved, then
- * made relative to the directory: a parent step, an absolute path, another
- * drive and the directory itself all come back as something other than a
- * plain name below it.
- */
-export function pathInsideDir(dir: string, name: string): string {
-  const path = resolve(dir, name);
-  const rel = relative(dir, path);
-  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
-    throw new Error(
-      `PayPal Emulator refused the file name ${JSON.stringify(name)}: it does not resolve to a file inside ${dir}, so nothing was read or written. Pass a bare file name with no ".." and no leading "/".`,
-    );
-  }
-  return path;
 }
 
 /** Absolute path to an environment's SQLite file. */
