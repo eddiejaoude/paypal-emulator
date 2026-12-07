@@ -50,7 +50,7 @@ describe("pathInsideDir", () => {
     ["a Windows separator", "sub\\x.json"],
   ])("refuses %s (%j)", (_boundary, name) => {
     expect(() => pathInsideDir(dir, name)).toThrow(
-      /refused the file name .*does not name a file directly inside/,
+      /refused the file name .*does not name a file directly inside .*, so no file was touched\. Pass a bare file name with no "\.\." and no directory separators\.$/,
     );
   });
 });

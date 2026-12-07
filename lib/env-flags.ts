@@ -179,7 +179,7 @@ export function pathInsideDir(dir: string, name: string): string {
     /[/\\]/.test(rel)
   ) {
     throw new Error(
-      `PayPal Emulator refused the file name ${JSON.stringify(name)}: it does not name a file directly inside ${dir}, so nothing was read or written. Pass a bare file name with no ".." and no leading "/".`,
+      `PayPal Emulator refused the file name ${JSON.stringify(name)}: it does not name a file directly inside ${dir}, so no file was touched. Pass a bare file name with no ".." and no directory separators.`,
     );
   }
   return path;
