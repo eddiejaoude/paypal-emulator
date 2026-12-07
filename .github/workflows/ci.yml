@@ -112,7 +112,7 @@ jobs:
 
   e2e:
     name: Playwright
-    # PR-only. A push to main is a merge commit PR CI already ran this exact
+    # PR-only. A push to main is a squash commit PR CI already ran this exact
     # suite on, and at ~14 billable minutes it was buying a second opinion on
     # an identical tree. `checks` deliberately still runs on main: Actions
     # caches are branch-scoped, so only a default-branch run can seed the npm
