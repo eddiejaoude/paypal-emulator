@@ -54,15 +54,23 @@ import { toUtcIso } from "./payment-key";
 //
 // This IS on the query path, and the comment used to claim otherwise:
 // openDb() builds the file path BEFORE it looks in the client cache, so
-// every getDb() pays one dataDir(). Measured here at ~355ns (process.cwd()
-// 9ns, the env read 190ns, resolve() the rest) against the ~1.09µs statSync
-// that readState() performs on the same call. The containment check
-// envDbPath() now runs (pathInsideDir, #1483) adds ~490ns more, resolve()
-// plus relative() against a plain join() (153ns to 641ns, Node 24, 3M
-// calls), so there is still nothing to memoise — but a comment that
-// misdescribes a hot path is how the next person makes a bad decision about
-// it. lib/state-store.ts does memoise its half, keyed on BOTH inputs
-// dataDir() reads, so a changed PAYPAL_EMULATOR_DATA_DIR has to miss.
+// every getDb() pays one envDbPath(): dataDir() (process.cwd(), the env
+// read, resolve()) and then the containment check (pathInsideDir, #1483).
+// Measured on Node 24.20.0, 3M calls, on a machine running other jobs, so
+// read the ratios rather than the absolute figures: the whole path costs
+// about 1.8µs per getDb() (dataDir() about 0.5µs, a plain join() would add
+// 0.3µs, the check adds 1.0µs more). That is MORE than the 1.3µs statSync
+// readState() performs on the same call, not small against it.
+//
+// It is still not worth memoising, for a different reason: the two together
+// are about 3µs, and every getDb() is followed by at least one query, which
+// through libSQL costs 6µs for a bare SELECT 1 and 15µs for one indexed row
+// on the same machine. A memo keyed on both inputs dataDir() reads (it has
+// to be, or a changed PAYPAL_EMULATOR_DATA_DIR keeps the old answer, #285)
+// measured 0.2µs, so it would save about 1.6µs per getDb(), a fraction of
+// the cheapest query, at the price of one more cache that has to stay right.
+// lib/state-store.ts memoises its own path that way (`paths()`), which is
+// the pattern to copy if a query ever gets cheap enough for 1.6µs to matter.
 
 /** The offline environment's file. The one basename with no profile in it. */
 const OFFLINE_DB_FILE = "offline.db";
