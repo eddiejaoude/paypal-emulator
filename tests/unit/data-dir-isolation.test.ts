@@ -70,6 +70,27 @@ const dir = tempDataDir("data-dir-isolation", {
 /** The file the frozen constants used to name, whatever this machine holds. */
 const REAL_DATA_DIR = join(process.cwd(), ".paypal-emulator");
 
+/**
+ * Run something a guard must refuse, and split the refusal at its
+ * `Reached from` line. `head` is the subject and the reason, `reachedFrom`
+ * names the test and its file. Asserting on the halves apart matters because
+ * `reachedFrom` echoes the test's title, so a title that repeats the reason
+ * passes a whole-message check whatever the reason was (#1465).
+ */
+function refusalParts(run: () => unknown): {
+  head: string;
+  reachedFrom: string;
+} {
+  try {
+    run();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const [head = "", reachedFrom = ""] = message.split(".\n  Reached from: ");
+    return { head, reachedFrom };
+  }
+  throw new Error("Expected a refusal, and nothing was thrown");
+}
+
 describe("the data dir a static import chain saw", () => {
   it("is not the one the module resolves from", () => {
     // The paypal-api import is the chain from #285, kept alive by being
@@ -205,19 +226,24 @@ describe("a data dir that moves after the first read", () => {
 
 describe("the libSQL guard", () => {
   it("refuses a database outside the test's data directory", () => {
-    const outside = join(REAL_DATA_DIR, "offline.db");
-    let message = "";
-    try {
-      createClient({ url: `file:${outside}` });
-    } catch (err) {
-      message = err instanceof Error ? err.message : String(err);
-    }
+    // The parent directory stays absent, so an inert guard fails on libSQL's
+    // own error and cannot open or create anything in the real directory
+    // (#1467).
+    const outside = join(
+      REAL_DATA_DIR,
+      "guard-must-fail-before-open",
+      "offline.db",
+    );
+    const { head, reachedFrom } = refusalParts(() =>
+      createClient({ url: `file:${outside}` }),
+    );
 
     // The path AND the test, because a guard that only throws leaves the
-    // developer hunting for which of 174 files did it.
-    expect(message).toContain(outside);
-    expect(message).toContain("outside the test's data directory");
-    expect(message).toContain("refuses a database outside");
+    // developer hunting for which of 174 files did it. The reason is read
+    // from the head alone: this title repeats it (#1465).
+    expect(head).toContain(outside);
+    expect(head).toContain("outside the test's data directory");
+    expect(reachedFrom).toContain("refuses a database outside");
   });
 
   it("refuses one beside the data directory, by containment alone", () => {
