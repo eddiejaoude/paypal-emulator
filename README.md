@@ -1,5 +1,9 @@
 # PayPal Emulator
 
+[![CI status](https://github.com/eddiejaoude/paypal-emulator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eddiejaoude/paypal-emulator/actions/workflows/ci.yml?query=branch%3Amain)
+[![License: MIT](https://img.shields.io/github/license/eddiejaoude/paypal-emulator)](./LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/eddiejaoude/paypal-emulator?include_prereleases&filter=v*)](https://github.com/eddiejaoude/paypal-emulator/releases)
+
 A local developer dashboard for your PayPal integration. Run it alongside your
 app to inspect payments, subscriptions, webhooks, and customers, fire real API
 calls, and test your webhook handler without a deploy. PayPal's
@@ -20,7 +24,7 @@ verifies them on its own copy of that endpoint, and resends them.
 > authentication, so do not expose it to a network. There is no hosted
 > service, no account and no telemetry, and the database is a local SQLite
 > file. There is no live mode: declaring live intent refuses to start. See
-> [what leaves your machine](http://localhost:2999/docs/modes#what-leaves-your-machine)
+> [what leaves your machine](https://paypal-emulator.eddiejaoude.io/docs/modes/#what-leaves-your-machine)
 > for each API target.
 
 ## Contents
@@ -103,7 +107,7 @@ local emulator is stateful: an order must be approved before it can be
 captured, magic amounts trigger declines, 429s and 500s, and a capture fires a
 signed `PAYMENT.CAPTURE.COMPLETED` at the handler you name in **Connect**,
 step 2. Start with
-[point your app at it](http://localhost:2999/docs/guides/point-your-app), with
+[point your app at it](https://paypal-emulator.eddiejaoude.io/docs/guides/point-your-app/), with
 snippets for Node, Next.js, Python, PHP, Java, .NET and curl.
 
 ### Integrate with the PayPal sandbox
@@ -114,7 +118,7 @@ Apps & Credentials, Sandbox tab), switch the API target at the foot of the
 sidebar, and give your app the same sandbox pair: the base URL does not
 change. A Cloudflare tunnel or poll mode brings PayPal's webhooks to your
 handler. Start with
-[emulator to sandbox: the same code](http://localhost:2999/docs/modes#emulator-sandbox-the-same-code).
+[emulator to sandbox: the same code](https://paypal-emulator.eddiejaoude.io/docs/modes/#emulator-sandbox-the-same-code).
 
 ### Run in CI, or drive it from an agent
 
@@ -122,51 +126,58 @@ handler. Start with
 wizard. A test suite resets the store, waits until it is ready and reads
 webhook deliveries over HTTP routes under `/api/paypal-emulator/`, and
 `PAYPAL_EMULATOR_MCP=1` turns on the MCP endpoint for a coding agent. Start
-with [run in CI](http://localhost:2999/docs/guides/run-in-ci), one shell script
-for any runner. From a JavaScript test suite, the `@paypal-emulator/test`
-package starts an isolated PayPal Emulator and drives it:
-[use the emulator in your tests](http://localhost:2999/docs/guides/use-in-your-tests).
+with [run in CI](https://paypal-emulator.eddiejaoude.io/docs/guides/run-in-ci/),
+one shell script for any runner. From a JavaScript test suite, the
+`@paypal-emulator/test` package starts an isolated PayPal Emulator and drives
+it:
+[use the emulator in your tests](https://paypal-emulator.eddiejaoude.io/docs/guides/use-in-your-tests/).
 
 ## Documentation
 
-PayPal Emulator serves its own docs at
-[localhost:2999/docs](http://localhost:2999/docs); the sources are under
-[`app/docs/`](app/docs) if you are reading this on GitHub. The docs sidebar
-has four groups:
+The docs are online at
+[paypal-emulator.eddiejaoude.io/docs](https://paypal-emulator.eddiejaoude.io/docs/),
+and PayPal Emulator serves the same pages under `/docs` while it runs; the
+sources are under [`app/docs/`](app/docs). The docs sidebar has four groups:
 
-- **Get started**: the [quick start](http://localhost:2999/docs),
-  [modes](http://localhost:2999/docs/modes) (the local emulator, PayPal's
-  sandbox and what leaves your machine) and
-  [every feature](http://localhost:2999/docs/features).
+- **Get started**: the
+  [quick start](https://paypal-emulator.eddiejaoude.io/docs/),
+  [modes](https://paypal-emulator.eddiejaoude.io/docs/modes/) (the local
+  emulator, PayPal's sandbox and what leaves your machine) and
+  [every feature](https://paypal-emulator.eddiejaoude.io/docs/features/).
 - **Guides**: point your app at it,
-  [test your webhook handler](http://localhost:2999/docs/guides/test-your-webhook-handler),
-  [use the emulator in your tests](http://localhost:2999/docs/guides/use-in-your-tests),
+  [test your webhook handler](https://paypal-emulator.eddiejaoude.io/docs/guides/test-your-webhook-handler/),
+  [use the emulator in your tests](https://paypal-emulator.eddiejaoude.io/docs/guides/use-in-your-tests/),
   run in CI, a
-  [VS Code recipe](http://localhost:2999/docs/guides/vs-code) that starts both
-  dev servers, [troubleshooting](http://localhost:2999/docs/guides/troubleshooting),
+  [VS Code recipe](https://paypal-emulator.eddiejaoude.io/docs/guides/vs-code/)
+  that starts both dev servers,
+  [troubleshooting](https://paypal-emulator.eddiejaoude.io/docs/guides/troubleshooting/),
   phones and simulators, and the examples: the
-  [Next.js checkout](http://localhost:2999/docs/examples/nextjs-checkout)
+  [Next.js checkout](https://paypal-emulator.eddiejaoude.io/docs/examples/nextjs-checkout/)
   (`npm run demo` starts it beside PayPal Emulator),
-  [Next.js subscriptions](http://localhost:2999/docs/examples/nextjs-subscriptions),
-  [PayPal's v6 web SDK sample](http://localhost:2999/docs/examples/paypal-v6-sample),
-  a [Next.js login](http://localhost:2999/docs/examples/nextjs-login) app with
-  Better Auth, and
-  [Supabase login](http://localhost:2999/docs/examples/supabase-login) on
-  PayPal's sandbox.
-- **Reference**: [configuration](http://localhost:2999/docs/configuration)
+  [Next.js subscriptions](https://paypal-emulator.eddiejaoude.io/docs/examples/nextjs-subscriptions/),
+  [PayPal's v6 web SDK sample](https://paypal-emulator.eddiejaoude.io/docs/examples/paypal-v6-sample/),
+  a
+  [Next.js login](https://paypal-emulator.eddiejaoude.io/docs/examples/nextjs-login/)
+  app with Better Auth, and
+  [Supabase login](https://paypal-emulator.eddiejaoude.io/docs/examples/supabase-login/)
+  on PayPal's sandbox.
+- **Reference**:
+  [configuration](https://paypal-emulator.eddiejaoude.io/docs/configuration/)
   (every environment variable), the
-  [emulator's API coverage](http://localhost:2999/docs/emulator),
-  [failure simulation](http://localhost:2999/docs/failure-simulation),
-  [webhooks](http://localhost:2999/docs/webhooks),
-  [workflows](http://localhost:2999/docs/workflows),
-  [MCP server](http://localhost:2999/docs/mcp),
-  [control API](http://localhost:2999/docs/control-api), and a page for each
-  PayPal API beyond Orders: subscriptions, disputes, invoicing, payouts, the
-  mock [Log in with PayPal](http://localhost:2999/docs/log-in-with-paypal)
+  [emulator's API coverage](https://paypal-emulator.eddiejaoude.io/docs/emulator/),
+  [failure simulation](https://paypal-emulator.eddiejaoude.io/docs/failure-simulation/),
+  [webhooks](https://paypal-emulator.eddiejaoude.io/docs/webhooks/),
+  [workflows](https://paypal-emulator.eddiejaoude.io/docs/workflows/),
+  [MCP server](https://paypal-emulator.eddiejaoude.io/docs/mcp/),
+  [control API](https://paypal-emulator.eddiejaoude.io/docs/control-api/), and
+  a page for each PayPal API beyond Orders: subscriptions, disputes,
+  invoicing, payouts, the mock
+  [Log in with PayPal](https://paypal-emulator.eddiejaoude.io/docs/log-in-with-paypal/)
   provider and the vault.
 - **Internals**:
-  [compatibility evidence](http://localhost:2999/docs/compatibility) and the
-  [recording API proxy](http://localhost:2999/docs/api-proxy).
+  [compatibility evidence](https://paypal-emulator.eddiejaoude.io/docs/compatibility/)
+  and the
+  [recording API proxy](https://paypal-emulator.eddiejaoude.io/docs/api-proxy/).
 
 ## Contributing
 
