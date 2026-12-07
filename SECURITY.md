@@ -487,8 +487,11 @@ every pull request and every push to `main`, and its case `finds nothing in
 HEAD's history, merge resolutions included` scans the whole history of the
 checked-out commit with the same config. That scan runs after the commit has
 reached GitHub, so it finds a leak rather than preventing one, and the rotation
-rule below applies. It waits for a maintainer's approval on a first-time
-contributor's pull request, and no ruleset requires it to pass. GitHub
+rule below applies. The `main` ruleset requires the
+`Format, docs, lint, typecheck, build` job, which runs `npm run test:unit`, so
+a pull request whose history scan finds a leak cannot merge. On a first-time
+contributor's pull request that job waits for a maintainer's approval, and the
+pull request cannot merge until it has run and passed. GitHub
 recognizes no PayPal credential, so for a sandbox client secret or access token
 the hooks and the CI scan are the only automated controls. A secret that
 reaches a commit is treated as compromised and rotated, not just deleted,

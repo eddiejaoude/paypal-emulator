@@ -229,7 +229,9 @@ const SUBSCRIPTION_CAPTURE_RUN_FIVE: SandboxComparison = {
  * branch was cut from: the nearest commit `main` is sure to contain, though
  * it carries none of the steps the runs measured. The run-five records took
  * the other route (cite the head, merge with a merge commit, #391); that
- * choice belongs to the merge, not to this record.
+ * choice belonged to the merge, not to this record, and the squash-only
+ * ruleset on `main` (#1452) has since closed it: cite a commit `main`
+ * contains.
  */
 const ORDERS_RUN_624 = {
   commit: "0ac8d11",

@@ -94,11 +94,14 @@ example on a CI runner). Everything except the tunnel works without it.
 GitHub Actions runs `.github/workflows/ci.yml` on every pull request and on
 every push to `main`: the `checks` job on both, and the Playwright and
 coverage jobs on pull requests. A first-time contributor's run waits for a
-maintainer to approve it. The `main` ruleset requires a pull request but no
-status check, so a red run does not block a merge by itself: a pull request is
-ready for review once its run is green. This list is those gates plus the
-example apps' checks, which no workflow runs, and `.husky/pre-push` runs it on
-your machine first, so a push reaches CI already proven:
+maintainer to approve it. The `main` ruleset requires the
+`Format, docs, lint, typecheck, build` check (the `checks` job) to pass before
+a pull request can merge, and allows squash merges only. The Playwright and
+coverage jobs run on every pull request but are not required, so a red one
+does not block a merge by itself: a pull request is ready for review once its
+whole run is green. This list is those gates plus the example apps' checks,
+which no workflow runs, and `.husky/pre-push` runs it on your machine first,
+so a push reaches CI already proven:
 
 ```bash
 npm run format:check      # prettier
@@ -493,10 +496,9 @@ branch is merged is not evidence of live work: nothing removes one when its
 pull request merges, so a stale one looks exactly like a busy one. Check the
 pull request's state
 (`gh pr list -R eddiejaoude/paypal-emulator --head <branch> --state merged`),
-not `git branch --merged`: a pull request squash merged straight to `main`
-never shows as merged to git, and one that went through an integration
-branch shows only when that integration branch reached `main` with a merge
-commit.
+not `git branch --merged`: `main` takes squash merges only, so git does not
+show a branch merged that way as merged into it, including one that reached
+`main` through an integration branch.
 
 ## Project structure
 
@@ -2180,7 +2182,9 @@ issue of its own rather than joining the one you hold.
 **Pull requests.**
 
 - `main` changes only through a pull request: a repository ruleset refuses a
-  direct push, a force push and a deletion.
+  direct push, a force push and a deletion, requires the
+  `Format, docs, lint, typecheck, build` check to pass, and allows squash
+  merges only.
 - The title follows the commit subject format, because a squash merge makes it
   the subject on `main`.
 - The body has `Closes #NN` and an `Evidence` section: the commands you ran and
