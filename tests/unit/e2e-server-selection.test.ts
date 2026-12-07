@@ -35,6 +35,8 @@ const urlsFor = (...args: string[]) =>
     readTestSelection(["node", CLI, "test", ...args]),
   ).map((server) => server.url);
 const allUrls = all.map((server) => server.url);
+const escapeRegExp = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 describe("e2e web server selection", () => {
   it("starts all seventeen servers for a bare run, which is what the gate runs", () => {
@@ -95,7 +97,7 @@ describe("e2e web server selection", () => {
       // Anchored, so a sibling whose name ends the same way
       // (old-disputes.spec.ts) cannot lend this spec its servers.
       const started = new Set(
-        urlsFor(`/${spec.replace(/\./g, "\\.")}$`).map((url) => portOf(url)),
+        urlsFor(`/${escapeRegExp(spec)}$`).map((url) => portOf(url)),
       );
       for (const name of imported.filter(Boolean)) {
         const value = values[name];
