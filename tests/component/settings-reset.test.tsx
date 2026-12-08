@@ -9,7 +9,7 @@
  * names the copy the reset wrote.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ResetButton } from "@/components/dashboard/settings-reset";
 import { RESET_CATEGORIES, RESET_KEEPS } from "@/lib/data-reset";
@@ -123,7 +123,10 @@ describe("the done panel", () => {
     // note down must not vanish on a timer.
     expect(screen.getByRole("status").contains(done)).toBe(true);
     const dismiss = screen.getByRole("button", { name: "Dismiss" });
-    expect(document.activeElement).toBe(dismiss);
+    // The panel is set after the reset's await, outside the press's act, so
+    // it commits from a Scheduler task, and the effect that focuses Dismiss
+    // runs after that commit, in a task of its own (#1511).
+    await waitFor(() => expect(document.activeElement).toBe(dismiss));
 
     await user.click(dismiss);
 
