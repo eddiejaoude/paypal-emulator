@@ -5,7 +5,7 @@
  * `fetch` is stubbed so a render that reached the network would be caught.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { CheckPayPalStatusButton } from "@/components/dashboard/check-paypal-status";
@@ -43,6 +43,22 @@ async function press(report: PayPalStatusReport) {
   await user.click(screen.getByRole("button", { name: "Check PayPal status" }));
 }
 
+/**
+ * What the status line says once the check has answered. The answer and the
+ * end of pending are one transition commit, and outside act React renders a
+ * transition in 5 ms Scheduler slices. A click resolves after a zero-delay
+ * timer, which on an idle machine fires after that commit; under load a
+ * slice runs out, the render yields, the timer fires first, and a line read
+ * straight after the click is still empty (#1510). So wait for it to fill.
+ */
+function answer(): Promise<string> {
+  return waitFor(() => {
+    const text = result().textContent ?? "";
+    expect(text).not.toBe("");
+    return text;
+  });
+}
+
 describe("Check PayPal status", () => {
   it("asks nothing on render, and its result region is already on the page", () => {
     render(<CheckPayPalStatusButton />);
@@ -55,7 +71,7 @@ describe("Check PayPal status", () => {
     render(<CheckPayPalStatusButton />);
     await press({ state: "operational", problems: [], checkedAt: CHECKED_AT });
     expect(check).toHaveBeenCalledOnce();
-    expect(result().textContent).toBe(
+    expect(await answer()).toBe(
       `PayPal reports the sandbox as operational (checked at ${AT}). The problem is more likely this machine's network or the request.`,
     );
   });
@@ -70,7 +86,7 @@ describe("Check PayPal status", () => {
       ],
       checkedAt: CHECKED_AT,
     });
-    expect(result().textContent).toBe(
+    expect(await answer()).toBe(
       `PayPal reports a sandbox problem: REST APIs: Degraded Performance, Webhooks: Major Outage (checked at ${AT}). Retry later, or switch the API target to the local emulator or a cassette to keep working.`,
     );
   });
@@ -85,16 +101,15 @@ describe("Check PayPal status", () => {
       })),
       checkedAt: CHECKED_AT,
     });
-    expect(result().textContent).toContain(
-      "C10: Major Outage, and 2 more (checked at",
-    );
-    expect(result().textContent).not.toContain("C11");
+    const line = await answer();
+    expect(line).toContain("C10: Major Outage, and 2 more (checked at");
+    expect(line).not.toContain("C11");
   });
 
   it("boundary: an unreadable feed sends the developer to the page", async () => {
     render(<CheckPayPalStatusButton />);
     await press({ state: "unknown", problems: [], checkedAt: CHECKED_AT });
-    expect(result().textContent).toContain(
+    expect(await answer()).toContain(
       "PayPal Emulator could not read PayPal's status page. Open it to check.",
     );
     expect(
@@ -114,9 +129,7 @@ describe("Check PayPal status", () => {
     await user.click(
       screen.getByRole("button", { name: "Check PayPal status" }),
     );
-    expect(result().textContent).toContain(
-      "could not read PayPal's status page",
-    );
+    expect(await answer()).toContain("could not read PayPal's status page");
     expect(logged).toHaveBeenCalledOnce();
     logged.mockRestore();
   });
@@ -130,7 +143,7 @@ describe("Check PayPal status", () => {
     await user.click(
       screen.getByRole("button", { name: "Check PayPal status" }),
     );
-    expect(result().textContent).toContain(refusal);
+    expect(await answer()).toContain(refusal);
     expect(
       screen.getByRole("link", {
         name: "PayPal sandbox status (opens in a new tab)",
