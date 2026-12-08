@@ -146,9 +146,10 @@ function evictForRoom(store: Map<string, TokenRecord>, now: number): void {
  * the shape PayPal documents and is not stored: the refresh grant is out of
  * scope (#983), so there is nothing it could be exchanged for.
  *
- * Both come from the CSPRNG rather than `randomId` (Math.random): unlike a
- * merchant token, which offline guards nothing an attacker would want, a
- * login token reads a person's profile.
+ * Both are 32 bytes from the CSPRNG rather than `randomId`: `randomBytes(32)`
+ * is a fixed 256 bits, while a `randomId` value is only as strong as the
+ * length its caller picks (about 5.17 bits per character), and a login token
+ * reads a person's profile.
  */
 export function issueLoginTokens(
   grant: LoginGrant,

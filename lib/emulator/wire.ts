@@ -16,6 +16,7 @@
  * teaches an integration that production breaks.
  */
 
+import { randomInt } from "node:crypto";
 import { getMockPublicUrl } from "@/lib/env";
 import {
   roundMinorUnits,
@@ -72,11 +73,18 @@ export function asString(value: unknown): string {
 }
 
 const ID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+/** Lowercase base 36: the digits `0-9`, then `a-z`. */
+export const BASE36_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz";
 
-export function randomId(length: number): string {
+/**
+ * `length` characters drawn from `alphabet` by the CSPRNG. These ids only
+ * name fake resources, but an order id doubles as the approval token in
+ * PayPal's flow, so `Math.random` is the wrong source for them (#1484).
+ */
+export function randomId(length: number, alphabet = ID_CHARS): string {
   let out = "";
   for (let i = 0; i < length; i++) {
-    out += ID_CHARS[Math.floor(Math.random() * ID_CHARS.length)];
+    out += alphabet[randomInt(alphabet.length)];
   }
   return out;
 }

@@ -2,7 +2,11 @@ import "server-only";
 
 import { addApiLog } from "@/lib/api-log-store";
 import { type CallOrigin, currentCallOrigin } from "@/lib/call-origin";
-import type { EmulatorResponse } from "@/lib/emulator/wire";
+import {
+  BASE36_CHARS,
+  randomId,
+  type EmulatorResponse,
+} from "@/lib/emulator/wire";
 import { eventBus, emitTransfer, REFRESH_UI } from "@/lib/event-bus";
 import { apiHealthSamples } from "@/lib/health-history";
 import { recordHealthSamples } from "@/lib/health-history-store";
@@ -52,7 +56,7 @@ export function truncate(text: string, max: number): string {
 
 /** A fresh API Requests row id, in the proxy's `req-<ms>-<random>` format. */
 export function newApiLogId(): string {
-  return `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return `req-${Date.now()}-${randomId(6, BASE36_CHARS)}`;
 }
 
 /** The media type alone: "application/json; charset=utf-8" → "application/json". */
