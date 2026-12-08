@@ -55,8 +55,25 @@ const mapPathFor = (url) => {
 };
 
 /**
+ * Every source a map names, its index-map sections included. Next 16.5 writes
+ * an index map for nearly every chunk (907 of 911 in a COVERAGE=1 build): a
+ * top-level `sources: []` beside `sections[].map`, which hold the real
+ * sources. Reading the top level alone matched no chunk, so the entry filter
+ * dropped all of them and the e2e report came out empty (#1496). monocart
+ * flattens the sections of a map it accepts, but only after the filter has
+ * run, so the filter reads them for itself; `acceptGapSections` below handles
+ * the maps monocart would refuse.
+ */
+const mapSources = (map) => [
+  ...(Array.isArray(map?.sources) ? map.sources : []),
+  ...(Array.isArray(map?.sections)
+    ? map.sections.flatMap((section) => mapSources(section?.map))
+    : []),
+];
+
+/**
  * True when a chunk's source map names at least one of our own files. Turbopack
- * emits barrel/stub chunks whose map has `sources: []` (or only externals); with
+ * emits barrel/stub chunks whose map names no source (or only externals); with
  * nothing to unpack, monocart would otherwise keep the minified dist chunk as a
  * bogus ".next/server/chunks/*.js" entry. Reading the map here (sync, at filter
  * time) drops exactly those without losing any real chunk. #73 §1.6 spike.
@@ -68,12 +85,50 @@ const touchesOurSource = (url) => {
     // dropped real one.
     return true;
   }
-  return (
-    Array.isArray(map.sources) &&
-    map.sources.some((s) =>
-      /(^|\/|\[project\]\/)(lib|app|components)\//.test(String(s)),
-    )
+  return mapSources(map).some((s) =>
+    /(^|\/|\[project\]\/)(lib|app|components)\//.test(String(s)),
   );
+};
+
+/**
+ * Make Next 16.5's gap sections acceptable to monocart, in place.
+ *
+ * Between two modules, an index map has a section with no sources whose
+ * mappings are a single unmapped segment, `"A"` (3526 of the 4534 sourceless
+ * sections in a COVERAGE=1 build). monocart 3.3.1 refuses a map with no
+ * sources and a non-empty `mappings` (`isValidBasicMap` in
+ * node_modules/monocart-coverage-reports/lib/converter/collect-source-maps.js),
+ * and one refused section refuses the whole index map. 783 of 907 maps were
+ * refused, so their chunks reached lcov.info as `.next/…` files instead of our
+ * sources (#1496).
+ *
+ * An empty `mappings` is the sourceless shape monocart accepts, and emptying
+ * it loses nothing monocart reads: `decodeSourceMappings` (in
+ * node_modules/monocart-coverage-reports/lib/converter/converter.js) skips a
+ * segment with no source. Kept, the segment's one effect is to count as the
+ * last on its line, so the module that ends a line gets no end-of-line
+ * mapping, and the last module of a chunk loses every function that ends after
+ * its last mapping. Naming a placeholder source instead keeps the segment: on
+ * one 16.5.0 run that reported 40 fewer functions and 63 fewer lines. The
+ * cost: the end-of-line mapping also covers the glue after the last module of
+ * a line, so that run reported 37 more lines holding only closing brackets and
+ * 34 fewer branches than the placeholder.
+ *
+ * The section stays, because monocart stops each section's mappings at the
+ * next section's offset (`flatten` in the same package's
+ * lib/converter/flatten-source-maps.js), and a module's map can run past the
+ * gap into the glue after it (81 of that run's 858 chunks). Dropping the
+ * section would map that glue to the module. "reports every module of a chunk
+ * with gap sections" in tests/unit/coverage-e2e-inputs.test.ts pins both.
+ */
+const acceptGapSections = (map) => {
+  if (!Array.isArray(map?.sections)) return map;
+  for (const { map: section } of map.sections) {
+    if (Array.isArray(section?.sources) && section.sources.length === 0) {
+      section.mappings = "";
+    }
+  }
+  return map;
 };
 
 /**
@@ -86,10 +141,10 @@ const touchesOurSource = (url) => {
  * test, and the browser half no longer depends on Next choosing to serve
  * `.map` files (#93).
  */
-const sourceMapResolver = async (url, defaultResolver) => {
-  const map = readJsonIfExists(diskPathFor(url));
-  return map ?? defaultResolver(url);
-};
+const sourceMapResolver = async (url, defaultResolver) =>
+  acceptGapSections(
+    readJsonIfExists(diskPathFor(url)) ?? (await defaultResolver(url)),
+  );
 
 /**
  * Keep only the production chunks Next emits for our code:
