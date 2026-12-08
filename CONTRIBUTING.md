@@ -2190,6 +2190,10 @@ issue of its own rather than joining the one you hold.
 - The body has `Closes #NN` and an `Evidence` section: the commands you ran and
   what they printed, plus the before and after pair from
   [Pull request evidence](#pull-request-evidence) when a user sees the change.
+- The pull request carries its issue's type label, `enhancement`, `bug` or
+  `documentation`, because the release notes group pull requests by it (see
+  [Releases](#releases)). Labeling a pull request needs triage access, so on a
+  pull request from a fork a maintainer sets it.
 - The gate under [Before you open a PR](#before-you-open-a-pr) passes. The
   pre-push hook runs it for you.
 - Never rewrite history somebody else may have pulled. Push a follow-up commit
@@ -2253,6 +2257,26 @@ only the latest release receives fixes (see
 tagging `main` once the whole pre-push gate (the fourteen steps under
 [Before you open a PR](#before-you-open-a-pr)) is green on the commit being
 tagged.
+
+Release notes live in
+[GitHub Releases](https://github.com/eddiejaoude/paypal-emulator/releases),
+and nowhere else: there is no CHANGELOG.md, so there is one record to keep
+true rather than two to keep in step. A release's notes start from GitHub's
+"Generate release notes" button, which groups the pull requests merged since the
+previous tag by their labels as `.github/release.yml` sets out: `enhancement`
+under Features, `bug` under Fixes, `documentation` under Docs, `dependencies`
+under Dependencies, and anything else under Other changes. A pull request
+lands under the first heading whose label it carries, so one labeled both
+`bug` and `enhancement` is listed under Features only. Who sets the label is
+under [Pull requests](#commits-pull-requests-and-copy). Edit the generated
+text into prose where a release needs it.
+
+The Releases page also lists "Pull request evidence (not a product
+release)", a pre-release on the `pr-evidence` tag. It holds the screenshots,
+videos and traces that older pull request bodies link to, not a version of
+PayPal Emulator, and it stays so those links keep working. New evidence is
+attached to the pull request itself: see
+[Pull request evidence](#pull-request-evidence).
 
 ## Code of Conduct
 
