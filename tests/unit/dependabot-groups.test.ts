@@ -84,6 +84,12 @@ function update(ecosystem: "npm" | "github-actions"): {
     const type = rules["dependency-type"];
     if (type !== undefined && type !== "production" && type !== "development")
       throw new Error(`group ${name} has dependency-type ${String(type)}`);
+    // The github-actions checks below pass no dependency type, a reading of
+    // the test's own (dependabot-core asks the dependency whether it is a
+    // production one, for every ecosystem), so a type there is refused
+    // rather than modeled.
+    if (ecosystem !== "npm" && type !== undefined)
+      throw new Error(`${ecosystem} group ${name} sets dependency-type`);
     // dependabot-core's DependencyGroup defaults a missing applies-to to
     // version-updates.
     const appliesTo = rules["applies-to"] ?? "version-updates";
@@ -133,8 +139,9 @@ function matches(pattern: string, name: string): boolean {
 /**
  * `DependencyGroup#contains?`: an exclusion wins outright, then the patterns
  * (none means every name) and the dependency type must both match. A
- * `type` of undefined is an ecosystem with no dependency types, such as
- * github-actions, which only a group without `dependency-type` can claim.
+ * `type` of undefined stands for an entry `update` refuses `dependency-type`
+ * in, so every group there passes the type check, as one without
+ * `dependency-type` does in dependabot-core.
  * https://github.com/dependabot/dependabot-core/blob/fda701f49c7d6ba5807e98a06549fdb935e3bd2e/common/lib/dependabot/dependency_group.rb
  */
 function contains(
@@ -288,7 +295,8 @@ describe("dependabot-groups: .github/dependabot.yml", () => {
   );
 
   // The check above from the other side: the security group claims every
-  // name too, and must not hide a real duplicate among the version groups.
+  // name too, so the split must not hide a real duplicate among the version
+  // groups.
   it("reports a package two version-update groups claim", () => {
     const duplicate: Group = {
       name: "duplicate",
@@ -297,9 +305,9 @@ describe("dependabot-groups: .github/dependabot.yml", () => {
       excludePatterns: [],
       dependencyType: undefined,
     };
-    expect(misgrouped(["/"], [...versionGroups, duplicate])).toContain(
-      "/ next (production): next, duplicate",
-    );
+    expect(
+      misgrouped(["/"], groupsFor([...groups, duplicate], "version-updates")),
+    ).toContain("/ next (production): next, duplicate");
   });
 
   it.each([

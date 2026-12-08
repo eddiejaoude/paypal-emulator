@@ -94,11 +94,19 @@ updates:
       # applies-to defaults to version-updates, and dependabot-core hands a
       # security run only the groups that say security-updates
       # (updater/lib/dependabot/dependency_group_engine.rb). Without this
-      # one, each advisory opened its own PR per package and per directory,
-      # off the Monday schedule: #1473 and #1474 on 2026-12-07 each fixed one
-      # lockfile of the four (#1495). A catch-all, because advisories mostly
-      # land on transitive packages no manifest names (cross-spawn,
-      # minimatch), so a run's fixes for all four directories share one PR.
+      # one, each advisory opened its own PR per package and per directory:
+      # #1473 and #1474 on 2026-12-07 each fixed one lockfile of the four
+      # (#1495). A catch-all, because advisories mostly land on transitive
+      # packages no manifest names (cross-spawn, minimatch), so a run's fixes
+      # for all four directories share one PR. It groups, it does not
+      # schedule: a security run still starts when an advisory lands, not on
+      # Monday.
+      #
+      # The update-types ignores below do not reach this group. A security
+      # run keeps only an ignore's versions and drops its update-types
+      # (common/lib/dependabot/config/ignore_condition.rb, ignored_versions),
+      # so an advisory whose lowest fix is a major of eslint, typescript,
+      # vitest or another package below arrives here, in the grouped PR.
       npm-security:
         applies-to: security-updates
         patterns:
@@ -113,9 +121,10 @@ updates:
       - dependency-name: typescript
         update-types:
           - version-update:semver-major
-      # Spans all four directories, so Dependabot proposes a vitest major for
-      # none of them: a major moves by hand in PayPal Emulator and in every
-      # example, as vitest 5 did in #1002 and #1387.
+      # Spans all four directories, so Dependabot proposes a vitest major as
+      # a version update for none of them: a major moves by hand in PayPal
+      # Emulator and in every example, as vitest 5 did in #1002 and #1387. A
+      # security fix that needs one still arrives in npm-security above.
       - dependency-name: vitest
         update-types:
           - version-update:semver-major
