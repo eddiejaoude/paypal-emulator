@@ -130,6 +130,9 @@ const eslintConfig = defineConfig([
   // Node's console reads the first argument as a `util.format` string, so a
   // `%s` in a path, name or id interpolated there consumes the error passed
   // after it, and the terminal line splices the stack into the value (#1485).
+  // `console.warn(...args)` hands its first element over as the format string
+  // too. Only the formatting methods are matched: `table`, `dir` and `assert`
+  // never read a format string from their first argument.
   // A multi-argument call starts with a string literal, `"%s"` when the
   // message is built from values, so a value is only ever an argument.
   {
@@ -139,7 +142,7 @@ const eslintConfig = defineConfig([
         "error",
         {
           selector:
-            "CallExpression[callee.object.name='console'][arguments.length>1]:not([arguments.0.type='Literal'])",
+            "CallExpression[callee.object.name='console'][callee.property.name=/^(log|info|warn|error|debug|trace)$/]:matches([arguments.length>1]:not([arguments.0.type='Literal']), [arguments.0.type='SpreadElement'])",
           message:
             'Start a multi-argument console call with a string literal, "%s" when the message is built from values, so a value in the message is never read as a format directive (#1485).',
         },
