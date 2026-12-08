@@ -106,10 +106,13 @@ const touchesOurSource = (url) => {
  * it loses nothing monocart reads: `decodeSourceMappings` (in
  * node_modules/monocart-coverage-reports/lib/converter/converter.js) skips a
  * segment with no source. Kept, the segment's one effect is to count as the
- * last on its line, so the module before it gets no end-of-line mapping, and
- * the last module of a chunk loses every function that ends after its last
- * mapping. Naming a placeholder source instead keeps the segment: on one
- * 16.5.0 run that reported 40 fewer functions and 63 fewer lines.
+ * last on its line, so the module that ends a line gets no end-of-line
+ * mapping, and the last module of a chunk loses every function that ends after
+ * its last mapping. Naming a placeholder source instead keeps the segment: on
+ * one 16.5.0 run that reported 40 fewer functions and 63 fewer lines. The
+ * cost: the end-of-line mapping also covers the glue after the last module of
+ * a line, so that run reported 37 more lines holding only closing brackets and
+ * 34 fewer branches than the placeholder.
  *
  * The section stays, because monocart stops each section's mappings at the
  * next section's offset (`flatten` in the same package's
