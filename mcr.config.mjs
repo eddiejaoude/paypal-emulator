@@ -90,37 +90,39 @@ const touchesOurSource = (url) => {
   );
 };
 
-/** The placeholder source `acceptGapSections` names; no measured path matches it. */
-const GAP_SOURCE = "[next-index-map-gap]";
-
 /**
  * Make Next 16.5's gap sections acceptable to monocart, in place.
  *
  * Between two modules, an index map has a section with no sources whose
  * mappings are a single unmapped segment, `"A"` (3526 of the 4534 sourceless
- * sections in a COVERAGE=1 build). That segment stops the previous module's
- * last mapping at the glue that follows it: module ids and the wrappers Next
- * puts around externals. The source map spec allows a map like that, but
- * monocart 3.3.1 refuses one with no sources and a non-empty `mappings`
- * (`isValidBasicMap` in lib/converter/collect-source-maps.js), and one refused
- * section refuses the whole map. 783 of 907 maps were refused, so their
- * chunks reached lcov.info as `.next/…` files instead of our sources (#1496).
+ * sections in a COVERAGE=1 build). monocart 3.3.1 refuses a map with no
+ * sources and a non-empty `mappings` (`isValidBasicMap` in
+ * node_modules/monocart-coverage-reports/lib/converter/collect-source-maps.js),
+ * and one refused section refuses the whole index map. 783 of 907 maps were
+ * refused, so their chunks reached lcov.info as `.next/…` files instead of our
+ * sources (#1496).
  *
- * Naming one placeholder source with empty content makes the section valid,
- * and its unmapped segment, which references no source, stays where it is.
- * Dropping the section instead would hand the glue's functions to the
- * previous module's last line. `isMeasuredSource` drops the placeholder.
+ * An empty `mappings` is the sourceless shape monocart accepts, and emptying
+ * it loses nothing monocart reads: `decodeSourceMappings` (in
+ * node_modules/monocart-coverage-reports/lib/converter/converter.js) skips a
+ * segment with no source. Kept, the segment's one effect is to count as the
+ * last on its line, so the module before it gets no end-of-line mapping, and
+ * the last module of a chunk loses every function that ends after its last
+ * mapping. Naming a placeholder source instead keeps the segment: on one
+ * 16.5.0 run that reported 40 fewer functions and 63 fewer lines.
+ *
+ * The section stays, because monocart stops each section's mappings at the
+ * next section's offset (`flatten` in the same package's
+ * lib/converter/flatten-source-maps.js), and a module's map can run past the
+ * gap into the glue after it (81 of that run's 858 chunks). Dropping the
+ * section would map that glue to the module. "reports every module of a chunk
+ * with gap sections" in tests/unit/coverage-e2e-inputs.test.ts pins both.
  */
 const acceptGapSections = (map) => {
   if (!Array.isArray(map?.sections)) return map;
   for (const { map: section } of map.sections) {
-    if (
-      Array.isArray(section?.sources) &&
-      section.sources.length === 0 &&
-      section.mappings
-    ) {
-      section.sources = [GAP_SOURCE];
-      section.sourcesContent = [""];
+    if (Array.isArray(section?.sources) && section.sources.length === 0) {
+      section.mappings = "";
     }
   }
   return map;

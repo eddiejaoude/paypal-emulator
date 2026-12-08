@@ -32,7 +32,6 @@ import {
   CoverageReport,
   type CoverageReportOptions,
 } from "monocart-coverage-reports";
-import { parseLcov } from "../../scripts/coverage-common.mjs";
 import path from "node:path";
 import CoverageInputsReset from "@/e2e/support/coverage-inputs-reset";
 import {
@@ -785,17 +784,34 @@ describe("a Next 16.5 index map", () => {
     return filter({ url });
   };
 
-  /** One section of an index map, as Next 16.5 writes it. */
-  const section = (sources: string[]) => ({
-    offset: { line: 0, column: 0 },
-    map: { version: 3, sources, names: [], mappings: "AAAA" },
+  /** A sourceless section's map as Next 16.5 writes it: one unmapped segment. */
+  const GAP = { version: 3, sources: [], names: [], mappings: "A" };
+
+  /** One section of an index map, at `column` of the chunk's first line. */
+  const section = (column: number, map: object) => ({
+    offset: { line: 0, column },
+    map,
   });
+
+  /** One module's map, naming `sources`. */
+  const moduleMap = (sources: string[]) => ({
+    version: 3,
+    sources,
+    names: [],
+    mappings: "AAAA",
+  });
+
+  const THEIRS = "../../../node_modules/next/dist/server/base.js";
 
   it("keeps a chunk whose index map names our source only inside a section", () => {
     const url = serverChunk("index-ours", {
       version: 3,
       sources: [],
-      sections: [section([]), section(["../../../lib/api-error.ts"])],
+      sections: [
+        section(0, moduleMap([THEIRS])),
+        section(20, GAP),
+        section(27, moduleMap(["../../../lib/api-error.ts"])),
+      ],
     });
 
     expect(keeps(url)).toBe(true);
@@ -805,7 +821,7 @@ describe("a Next 16.5 index map", () => {
     const url = serverChunk("index-theirs", {
       version: 3,
       sources: [],
-      sections: [section(["../../../node_modules/next/dist/server/base.js"])],
+      sections: [section(0, moduleMap([THEIRS])), section(20, GAP)],
     });
 
     expect(keeps(url)).toBe(false);
@@ -823,38 +839,69 @@ describe("a Next 16.5 index map", () => {
   });
 
   const PROBE = "export const probe = () => 1;\n";
+  const OTHER = "export const other = 2;\n";
 
   /**
-   * One module and the glue after it, mapped as Next 16.5 maps them: the
-   * module's section, then a gap section whose one unmapped segment ends it.
+   * Two modules and the glue around them, on one line, as Next 16.5 writes a
+   * server chunk: `module.exports=[<id>,<factory>,<id>,<factory>];`.
    */
-  const gapChunk = () =>
+  const CHUNK =
+    "module.exports=[7,a=>{a.v(()=>1)},8,b=>{b.v(2)}];\n" +
+    "//# sourceMappingURL=gap.js.map\n";
+
+  /** What V8 reports for CHUNK: both factories ran, `()=>1` never did. */
+  const CHUNK_FUNCTIONS = (
+    [
+      [0, 49, 1], // the chunk
+      [18, 33, 1], // a=>{…}
+      [26, 31, 0], // ()=>1
+      [36, 47, 1], // b=>{…}
+    ] as const
+  ).map(([startOffset, endOffset, count]) => ({
+    functionName: "",
+    isBlockCoverage: true,
+    ranges: [{ startOffset, endOffset, count }],
+  }));
+
+  /**
+   * CHUNK and its index map: a section per module and, with `gaps`, the gap
+   * section Next 16.5 puts after each. gap-probe's map ends with a segment
+   * at column 36, past its gap at 33, as a module's map did in 81 of the 858
+   * chunks of a 16.5.0 run.
+   */
+  const gapChunk = (gaps = true) =>
     serverChunk(
       "gap",
       {
         version: 3,
         sources: [],
         sections: [
-          {
-            offset: { line: 0, column: 0 },
-            map: {
-              version: 3,
-              sources: ["../../../lib/gap-probe.ts"],
-              sourcesContent: [PROBE],
-              names: [],
-              mappings: "AAAA",
-            },
-          },
-          {
-            offset: { line: 0, column: 12 },
-            map: { version: 3, sources: [], names: [], mappings: "A" },
-          },
+          section(0, {
+            version: 3,
+            sources: ["../../../lib/gap-probe.ts"],
+            sourcesContent: [PROBE],
+            names: [],
+            // Columns 18, 26 and 36 to 1:0, 1:21 and 1:28 of gap-probe.ts.
+            mappings: "kBAAA,QAAqB,UAAO",
+          }),
+          ...(gaps ? [section(33, GAP)] : []),
+          section(40, {
+            version: 3,
+            sources: ["../../../lib/gap-other.ts"],
+            sourcesContent: [OTHER],
+            names: [],
+            mappings: "AAAA",
+          }),
+          ...(gaps ? [section(47, GAP)] : []),
         ],
       },
-      "var a=()=>1;var b=2;\n//# sourceMappingURL=gap.js.map\n",
+      CHUNK,
     );
 
-  /** The files an lcov written from one run of `url` under `options` names. */
+  /**
+   * The `FN`, `FNDA` and `DA` records of each file in an lcov written from
+   * one run of `url` under `options`.
+   */
   async function reported(options: CoverageReportOptions, url: string) {
     const outputDir = path.join(root, "report");
     const report = new CoverageReport({
@@ -870,33 +917,54 @@ describe("a Next 16.5 index map", () => {
         url,
         // `add` needs the text; `addFromDir` reads it for a server dump.
         source: readFileSync(fileURLToPath(url), "utf8"),
-        functions: [
-          {
-            functionName: "",
-            isBlockCoverage: true,
-            ranges: [{ startOffset: 0, endOffset: 20, count: 1 }],
-          },
-        ],
+        functions: CHUNK_FUNCTIONS,
       },
     ]);
     await report.generate();
     const lcov = readFileSync(path.join(outputDir, "lcov.info"), "utf8");
-    return [...parseLcov(lcov).keys()];
+    const records: Record<string, string[]> = {};
+    let file: string[] = [];
+    for (const line of lcov.split("\n")) {
+      if (line.startsWith("SF:")) {
+        file = [];
+        records[line.slice(3)] = file;
+      } else if (/^(FN|FNDA|DA):/.test(line)) {
+        file.push(line);
+      }
+    }
+    return records;
   }
 
-  it("reports the module a chunk with a gap section maps to", async () => {
-    expect(await reported(coverageOptions, gapChunk())).toEqual([
-      "lib/gap-probe.ts",
-    ]);
+  it("reports every module of a chunk with gap sections", async () => {
+    // The function records pin how the config accepts gap sections. Naming
+    // a placeholder source loses `b=>{…}`, which ends after gap-other's last
+    // mapping; dropping the sections lets gap-probe's segment at column 36
+    // claim its start. Either way gap-other.ts reports no function.
+    expect(await reported(coverageOptions, gapChunk())).toEqual({
+      "lib/gap-other.ts": [
+        "FN:1,(anonymous_0)",
+        "FNDA:1,(anonymous_0)",
+        "DA:1,1",
+      ],
+      "lib/gap-probe.ts": [
+        "FN:1,(anonymous_0)",
+        "FN:1,(anonymous_1)",
+        "FNDA:1,(anonymous_0)",
+        "FNDA:0,(anonymous_1)",
+        "DA:1,1",
+      ],
+    });
   });
 
-  it("boundary: monocart's own resolver reports the chunk itself", async () => {
+  // monocart's own resolver, without the config's.
+  const { sourceMapResolver: _ours, ...monocartOwn } = coverageOptions;
+
+  it("boundary: monocart's own resolver reports a chunk with gap sections as the chunk itself", async () => {
     // What the e2e report did on Next 16.5 before the config's resolver
     // accepted gap sections. Should monocart ever accept them itself, this
     // fails, and `acceptGapSections` in mcr.config.mjs can go.
-    const { sourceMapResolver: _ours, ...monocartOwn } = coverageOptions;
     // The chunk sits outside the repository, so its key keeps the temp path.
-    expect(await reported(monocartOwn, gapChunk())).toEqual([
+    expect(Object.keys(await reported(monocartOwn, gapChunk()))).toEqual([
       expect.stringMatching(/\/\.next\/server\/chunks\/gap\.js$/),
     ]);
   });
