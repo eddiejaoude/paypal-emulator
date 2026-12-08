@@ -46,6 +46,13 @@ export type StoredSubscription = {
 export type StoreData = {
   /** The subscription the account page shows: the last one created here. */
   currentSubscriptionId: string | null;
+  /**
+   * Keyed by PayPal's subscription id, in an object with no prototype. The id
+   * arrives from PayPal, a webhook or a form field, and on a plain object the
+   * id `__proto__` reads Object.prototype, so a write through it would change
+   * every object in the process. With no prototype it is an ordinary key, and
+   * JSON.stringify writes it exactly as it writes a plain object.
+   */
   subscriptions: Record<string, StoredSubscription>;
   /** Webhook event ids already applied, newest last, so a retry is a no-op. */
   processedEventIds: string[];
@@ -58,7 +65,7 @@ const MAX_PROCESSED_EVENT_IDS = 1_000;
 function emptyStore(): StoreData {
   return {
     currentSubscriptionId: null,
-    subscriptions: {},
+    subscriptions: Object.create(null) as Record<string, StoredSubscription>,
     processedEventIds: [],
   };
 }
@@ -91,7 +98,14 @@ async function readStore(): Promise<StoreData> {
       `${storePath()} is not this app's subscription store. Move it aside and restart the app to start an empty one.`,
     );
   }
-  return value as StoreData;
+  const data = value as StoreData;
+  // JSON.parse makes a stored `__proto__` entry an own key, and
+  // Object.assign keeps it one on a target with no prototype.
+  data.subscriptions = Object.assign(
+    Object.create(null) as Record<string, StoredSubscription>,
+    data.subscriptions,
+  );
+  return data;
 }
 
 // The write queue lives on globalThis, like the token cache in
