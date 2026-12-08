@@ -103,8 +103,16 @@ describe("Show credentials", () => {
       }),
     ).toBeTruthy();
 
+    // The pair commits a render ahead of the end of pending: `onSuccess` sets
+    // it after the action's await, outside the transition
+    // (components/ui/use-server-action.ts), and the toggle stays disabled
+    // until pending ends. A press that lands between the two commits does
+    // nothing and the pair stays up, which is the failure on #1292, so wait
+    // for the toggle to come back. The hide itself commits inside the press.
+    const hide = screen.getByRole("button", { name: HIDE });
+    await waitFor(() => expect(hide).toHaveProperty("disabled", false));
     // The toggle carries the state, so focus stays where it was put.
-    await user.click(screen.getByRole("button", { name: HIDE }));
+    await user.click(hide);
     expect(
       screen.queryByText("EMarketplaceSecret000000000000000000001234"),
     ).toBeNull();
@@ -130,18 +138,19 @@ describe("Show credentials", () => {
     });
 
     // The pair on screen is a commit; the hide is armed by the effect that
-    // runs after it, one macrotask later. On a loaded machine that macrotask
-    // lands after the jumps below, so the minute gets counted from a clock
-    // the test had already moved and the pair never goes away (#409). Drain
-    // the effect first, and prove the hide is scheduled rather than assuming
-    // it: this is the whole fix.
-    await act(async () => {});
-    expect(vi.getTimerCount()).toBe(1);
+    // runs after it, in a Scheduler task of its own. On a loaded machine that
+    // task lands after the jumps below, so the minute gets counted from a
+    // clock the test had already moved and the pair never goes away (#409).
+    // So wait until the hide is scheduled rather than assuming it: draining
+    // one macrotask with `act` missed a task that ran later still (#1511).
+    // `vi.waitFor` polls on real timers, so its own are not in the count.
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
 
     // Just short of the minute it promises, then past it. Safe from here: the
     // deadline is `T_armed + 60_000` and the arm is proven above, so the only
-    // slack is `shouldAdvanceTime`'s creep, bounded at 20 ms per tick against
-    // a 1 s margin.
+    // slack is `shouldAdvanceTime`'s creep, bounded at 20 ms per tick, and
+    // the 50 ms `vi.waitFor` moves the fake clock on the check that saw the
+    // arm, against a 1 s margin.
     await act(async () => {
       vi.advanceTimersByTime(59_000);
     });
