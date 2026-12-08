@@ -508,7 +508,8 @@ than opening a public issue:
 
 - Use GitHub's **"Report a vulnerability"** (Security → Advisories) on this
   repository, or
-- Email the maintainer listed in the repository profile.
+- Email the maintainer at
+  [eddie@jaoudestudios.com](mailto:eddie@jaoudestudios.com).
 
 Please include reproduction steps. You should get an acknowledgement within
 a few days. Fixes ship in the next release with credit unless you prefer
