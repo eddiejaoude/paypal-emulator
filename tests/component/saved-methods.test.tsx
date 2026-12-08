@@ -143,7 +143,10 @@ describe("Forget on a saved payment method", () => {
         screen.getByRole("alert", { name: "Action errors" }).textContent,
       ).toContain("PayPal Emulator could not find that payment token."),
     );
-    expect(document.activeElement).toBe(keep);
+    // The question reopens in a commit made after the action's await, and
+    // the effect that focuses Keep runs after that commit, in a Scheduler
+    // task of its own (#1511).
+    await waitFor(() => expect(document.activeElement).toBe(keep));
     await waitFor(() =>
       expect(
         screen

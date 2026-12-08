@@ -8,7 +8,7 @@
  * approves, and a failed approval offers the reload its sentence asks for.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApproveButtons } from "@/components/approval/approve-buttons";
 
@@ -86,7 +86,12 @@ describe("ApproveButtons names the choice and announces its result", () => {
         name: approved,
         level: 2,
       });
-      expect(document.activeElement).toBe(heading);
+      // The card is set after the action's await, outside the press's act, so
+      // React commits it from a Scheduler task, and the effect that focuses
+      // its heading runs after that commit, in a Scheduler task of its own.
+      // findByRole resolves on the commit, and on a loaded machine the
+      // effect's task can run after it has (#1511): wait for the focus too.
+      await waitFor(() => expect(document.activeElement).toBe(heading));
       expect(screen.queryByRole("button")).toBeNull();
     },
   );
@@ -120,7 +125,7 @@ describe("ApproveButtons names the choice and announces its result", () => {
     const title = within(alert).getByRole("heading", {
       name: "Approval failed",
     });
-    expect(document.activeElement).toBe(title);
+    await waitFor(() => expect(document.activeElement).toBe(title));
     expect(within(alert).getByText("Order TOKEN-865 not found")).toBeTruthy();
 
     await userEvent.click(
@@ -184,6 +189,6 @@ describe("ApproveButtons names the choice and announces its result", () => {
       name: "Order approved",
     });
     expect(heading.tagName).toBe("H3");
-    expect(document.activeElement).toBe(heading);
+    await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 });

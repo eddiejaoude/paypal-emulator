@@ -9,7 +9,7 @@
  * opening and approving is e2e/sandbox.spec.ts's.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SandboxResult } from "@/app/actions/sandbox";
 import { OrdersSection } from "@/components/dashboard/test-lab/orders-panel";
@@ -100,6 +100,15 @@ describe("Orders panel on the emulator", () => {
   it("puts the approve control on an ORDER_NOT_APPROVED refusal, for the order that was refused", async () => {
     renderOrders("emulator");
     await createOrder("ORD-NEW2", "http://localhost:2999/api/mock/approve");
+    // The created order's id fills Order ID in a commit made after the
+    // action's await, outside the press's act. A capture pressed before that
+    // commit submits the field empty, the required field stops the submit,
+    // and nothing is captured (#1511).
+    await waitFor(() =>
+      expect(screen.getByLabelText<HTMLInputElement>("Order ID").value).toBe(
+        "ORD-NEW2",
+      ),
+    );
     actions.sandboxCaptureOrder.mockResolvedValueOnce(
       refused(["ORDER_NOT_APPROVED", "UNPROCESSABLE_ENTITY"]),
     );

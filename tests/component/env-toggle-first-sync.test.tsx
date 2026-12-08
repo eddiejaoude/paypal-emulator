@@ -106,7 +106,10 @@ describe("API target switch to a never-synced sandbox (#962)", () => {
     // The assertion today's code fails: the badge named the emulator until
     // the sync below resolved.
     await waitFor(() => expect(badge()).toBe("PayPal sandbox"));
-    expect(actions.syncAll).toHaveBeenCalledWith("auto");
+    // The first sync starts from an effect of the commit that brought the
+    // badge to the sandbox (components/layout/env-toggle.tsx), and that effect
+    // runs after the commit, in a Scheduler task of its own (#1511).
+    await waitFor(() => expect(actions.syncAll).toHaveBeenCalledWith("auto"));
     expect(screen.getByTestId("env-toggle").textContent).toContain(
       "First sync…",
     );

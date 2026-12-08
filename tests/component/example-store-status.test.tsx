@@ -16,7 +16,7 @@ import {
   vi,
   type MockInstance,
 } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
 import { NavigationProgressProvider } from "@/components/layout/navigation-progress";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -88,15 +88,22 @@ async function checksRead(
         delay === EXAMPLE_STORE_RECHECK_MS || delay === EXAMPLE_STORE_POLL_MS,
     );
   await vi.waitFor(() => expect(scheduled().length).toBe(count));
-  // Flush the render the verdict queued before anything is asserted on it.
+  // Drain one macrotask. The verdict's render can commit after it on a loaded
+  // machine (#1511), so a check of what the verdict renders waits for it, or
+  // renders the tree again first when the verdict renders nothing.
   await act(async () => {});
   const [callback, delayMs] = scheduled()[count - 1] ?? [];
   if (typeof callback !== "function") throw new Error("no check scheduled");
   return { next: () => callback(), delayMs };
 }
 
+/**
+ * Render the rail, and hand back a way to render the same tree again: React
+ * renders any update still waiting for its Scheduler task with it, so what
+ * follows reads the hook's verdict even when that verdict changes nothing.
+ */
 function renderRail() {
-  render(
+  const tree = (
     <ToastProvider>
       <NavDrawerProvider>
         <NavigationProgressProvider>
@@ -110,16 +117,20 @@ function renderRail() {
           />
         </NavigationProgressProvider>
       </NavDrawerProvider>
-    </ToastProvider>,
+    </ToastProvider>
   );
-  return within(screen.getByRole("complementary"));
+  const { rerender } = render(tree);
+  return {
+    rail: within(screen.getByRole("complementary")),
+    renderAgain: () => rerender(tree),
+  };
 }
 
 const STATUS = /^Not running\. Stop PayPal Emulator, then run npm run demo\.$/;
 
 describe("the example store status", () => {
   it("says the store is not running, as the link's description", async () => {
-    const rail = renderRail();
+    const { rail } = renderRail();
 
     const status = await rail.findByText(
       (_text, node) =>
@@ -133,9 +144,12 @@ describe("the example store status", () => {
   });
 
   it("drops the line at the next check once the store answers, and then checks less often", async () => {
-    const rail = renderRail();
+    const { rail } = renderRail();
     const first = await checksRead(1);
-    expect(rail.queryByText(/Not running/)).not.toBeNull();
+    // The hook sets its verdict after awaiting the answer, outside act, so
+    // React commits it from a Scheduler task, which on a loaded machine runs
+    // after the one macrotask `checksRead` drains (#1511): wait for the line.
+    await waitFor(() => expect(rail.queryByText(/Not running/)).not.toBeNull());
     // While the store is down the next check comes soon, so a store that was
     // still compiling when the dashboard loaded is not reported for long.
     expect(first.delayMs).toBe(EXAMPLE_STORE_RECHECK_MS);
@@ -144,7 +158,7 @@ describe("the example store status", () => {
     await act(async () => first.next());
     const second = await checksRead(2);
 
-    expect(rail.queryByText(/Not running/)).toBeNull();
+    await waitFor(() => expect(rail.queryByText(/Not running/)).toBeNull());
     expect(
       rail
         .getByRole("link", { name: /^Open example store/ })
@@ -161,11 +175,14 @@ describe("the example store status", () => {
     "claims nothing when PayPal Emulator answers with %s",
     async (_case, answer) => {
       store = answer;
-      const rail = renderRail();
+      const { rail, renderAgain } = renderRail();
 
-      // Asserted only once the hook has read this answer, so a hook that
-      // mishandled it could not render the line a tick after the check.
+      // Asserted only once the hook has read this answer and its verdict has
+      // rendered. The right verdict renders nothing, so there is no line to
+      // wait for, and `checksRead`'s drain can end before a wrong one commits
+      // (#1511): render the tree again so React renders the verdict first.
       const read = await checksRead(1);
+      renderAgain();
       expect(rail.queryByText(/Not running/)).toBeNull();
       expect(read.delayMs).toBe(EXAMPLE_STORE_RECHECK_MS);
     },

@@ -38,9 +38,14 @@ function panel() {
 
 async function pressTest(outcome: TestCredentialsResult) {
   testCredentials.mockResolvedValueOnce(outcome);
-  await userEvent
-    .setup()
-    .click(screen.getByRole("button", { name: "Test credentials" }));
+  // The button reads "Test credentials" only while no test is pending. A
+  // result commits a render ahead of the end of pending (`setResult` runs
+  // after the action's await, outside the transition), so a press straight
+  // after one can find it still reading "Testing…" (#1511).
+  const button = await screen.findByRole("button", {
+    name: "Test credentials",
+  });
+  await userEvent.setup().click(button);
 }
 
 describe("Test credentials result announcement (#1171)", () => {
