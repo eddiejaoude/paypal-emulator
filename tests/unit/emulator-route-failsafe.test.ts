@@ -12,10 +12,10 @@
  * but that any failure still answers JSON, and there is no legitimate input
  * that makes a fixed handler explode.
  */
-import { format } from "node:util";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import { loopbackRequest } from "../support/loopback-request";
+import { printed } from "../support/printed";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as RouteModule from "@/app/api/mock/[...path]/route";
 
@@ -51,11 +51,6 @@ beforeAll(async () => {
 });
 
 const PATH = "v1/notifications/webhooks-events/WH-MOCK-1";
-
-/** The line Node's console prints for one call: `util.format` over its arguments. */
-function printed(args: readonly unknown[]): string {
-  return format(...args);
-}
 
 /** GET `path` through the route, and the one line it logged for the throw. */
 async function throwOn(path: string) {

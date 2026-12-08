@@ -53,6 +53,7 @@ import {
   TEST_PROFILE_ID,
   TEST_PROFILE_LABEL,
 } from "../support/temp-data-dir";
+import { printed } from "../support/printed";
 import type * as PayPalHttp from "@/lib/paypal-http";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 
@@ -283,10 +284,10 @@ describe("a refused credential test, in the reader's words (#914)", () => {
     return reference ?? "";
   }
 
-  /** Every line written to the terminal that names a reference. */
+  /** Every line printed to the terminal that names a reference. */
   function referenceLines(): string[] {
     return reported.mock.calls
-      .map((call) => String(call[0]))
+      .map(printed)
       .filter((line) => line.includes("reference "));
   }
 
