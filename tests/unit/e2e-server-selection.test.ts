@@ -6,6 +6,7 @@ import config, { CROSS_SERVER_SPECS } from "@/playwright.config";
 import * as ports from "@/e2e/support/ports";
 import {
   TEST_OPTION_ARITY,
+  escapeRegExp,
   fileSelected,
   readTestSelection,
   selectWebServers,
@@ -35,8 +36,6 @@ const urlsFor = (...args: string[]) =>
     readTestSelection(["node", CLI, "test", ...args]),
   ).map((server) => server.url);
 const allUrls = all.map((server) => server.url);
-const escapeRegExp = (text: string) =>
-  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 describe("e2e web server selection", () => {
   it("starts all seventeen servers for a bare run, which is what the gate runs", () => {
