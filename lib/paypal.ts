@@ -1948,6 +1948,7 @@ async function apiAuthCheck(): Promise<HealthCheck> {
     let reference = "";
     if (unanswered) {
       console.error(
+        "%s",
         `[paypal-emulator] Health's token exchange for ${app} got no response.`,
         failure,
       );

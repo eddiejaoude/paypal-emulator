@@ -497,6 +497,7 @@ describe("what a developer reads when a run stops", () => {
     // And the terminal gets what the sentence left out: which scenario, how
     // far it got, and the cause.
     expect(logged).toHaveBeenCalledWith(
+      "%s",
       "[paypal-emulator] the purchase-refund scenario stopped after 2 step(s), " +
         "last: Payment captured.",
       expect.any(Error),

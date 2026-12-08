@@ -31,6 +31,7 @@ import type * as StateStore from "@/lib/state-store";
 import { tempDataDir } from "../support/temp-data-dir";
 import { clearStoredProfiles } from "../support/credential-profiles";
 import { at } from "../support/at";
+import { printed } from "../support/printed";
 
 /**
  * Narrows a listing to the readable summary an assertion is about, failing
@@ -1332,8 +1333,8 @@ describe("cassette filesystem read errors", () => {
     expect(error).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
     const call = at(warn.mock.calls, 0);
-    expect(String(call[0])).toContain(NAME);
-    expect(call[1]).toBe(boom);
+    expect(printed(call)).toContain(NAME);
+    expect(call.at(-1)).toBe(boom);
     expect(store.findRecording("GET /v1/anything")).toBe(null);
     expect(warn).toHaveBeenCalledTimes(1);
   });
@@ -1586,8 +1587,10 @@ describe("unreadable entries in the cassette directory", () => {
       expect(error).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledTimes(1);
       const call = at(warn.mock.calls, 0);
-      expect(String(call[0])).toContain(linkName);
-      expect((call[1] as { code?: string } | undefined)?.code).toBe("ENOENT");
+      expect(printed(call)).toContain(linkName);
+      expect((call.at(-1) as { code?: string } | undefined)?.code).toBe(
+        "ENOENT",
+      );
     } finally {
       warn.mockRestore();
       error.mockRestore();
@@ -1612,8 +1615,8 @@ describe("unreadable entries in the cassette directory", () => {
       expect(warn).not.toHaveBeenCalled();
       expect(error).toHaveBeenCalledTimes(1);
       const call = at(error.mock.calls, 0);
-      expect(String(call[0])).toContain("2026-09-18T09-00-00-000Z.json");
-      expect(call[1]).toBe(boom);
+      expect(printed(call)).toContain("2026-09-18T09-00-00-000Z.json");
+      expect(call.at(-1)).toBe(boom);
     } finally {
       warn.mockRestore();
       error.mockRestore();

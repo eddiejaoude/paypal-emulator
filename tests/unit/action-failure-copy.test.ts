@@ -596,6 +596,7 @@ describe("a throw with no message in it names the surface that failed", () => {
     // Two audiences: the reader got one sentence, the terminal keeps the
     // value, which is the only surviving record of what was thrown.
     expect(logged).toHaveBeenCalledWith(
+      "%s",
       expect.stringContaining("update that invoice"),
       "the store exploded",
     );
@@ -631,6 +632,7 @@ describe("a throw out of the emulator handler is a fault, not the reader's messa
       // cause itself, which is the only record of what was thrown.
       expect(logged).toHaveBeenCalledTimes(1);
       expect(logged).toHaveBeenCalledWith(
+        "%s",
         expect.stringContaining(
           `reference ${String(reference)}: could not ${surface}`,
         ),
@@ -648,6 +650,7 @@ describe("a throw out of the emulator handler is a fault, not the reader's messa
 
     expect(referenceIn(result.error)).not.toBeNull();
     expect(logged).toHaveBeenCalledWith(
+      "%s",
       expect.stringContaining("forget that payment method"),
       "the store exploded",
     );

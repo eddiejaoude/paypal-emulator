@@ -132,6 +132,7 @@ async function expectStoreFault(
     expect(reference).toBeDefined();
     expect(logged).toHaveBeenCalledTimes(1);
     expect(logged).toHaveBeenCalledWith(
+      "%s",
       expect.stringContaining(`reference ${String(reference)}`),
       new Error("SQLITE_BUSY: database is locked"),
     );

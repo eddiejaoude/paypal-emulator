@@ -605,6 +605,7 @@ async function recordPayPalCall(
     announceSentCall(origin, outcome.status);
   } catch (error) {
     console.warn(
+      "%s",
       `[paypal-emulator] could not record ${init.method ?? "GET"} ${path} on the API Requests page.`,
       error,
     );

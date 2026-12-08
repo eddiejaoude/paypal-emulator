@@ -53,6 +53,7 @@ async function readDeepLinkedEvent(id: string): Promise<WebhookEvent | null> {
     return await getWebhookEventDetail(id);
   } catch (err) {
     console.warn(
+      "%s",
       `[paypal-emulator] could not read webhook event ${id} for the ?event= deep link; the drawer says it could not be loaded.`,
       err,
     );

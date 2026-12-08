@@ -110,6 +110,7 @@ export function thrownMessage(
     // refusal it translated, so one grep of the terminal finds both.
     const reference = randomUUID().slice(0, 8);
     console.error(
+      "%s",
       `[paypal-emulator] reference ${reference}: could not ${surface}: the emulator handler threw.`,
       cause.cause,
     );
@@ -122,6 +123,7 @@ export function thrownMessage(
   // Two audiences: the reader gets one sentence and a next step, the log
   // gets the value that was thrown.
   console.error(
+    "%s",
     `[paypal-emulator] could not ${surface}: the failure carried no message.`,
     cause,
   );
@@ -227,6 +229,7 @@ export async function failMint(
   // Two audiences: the reader gets one sentence and a next step, the log gets
   // the transport's own words so a timeout and a DNS failure stay apart.
   console.error(
+    "%s",
     `[paypal-emulator] the token mint for ${surface} got no response.`,
     cause,
   );

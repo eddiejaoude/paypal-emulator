@@ -17,6 +17,7 @@ import WebhooksPage from "@/app/dashboard/webhooks/page";
 import type { WebhooksClient } from "@/components/dashboard/webhooks";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 import { tempDataDir } from "../support/temp-data-dir";
+import { printed } from "../support/printed";
 
 tempDataDir("webhooks-deep-link", {
   environment: "offline",
@@ -95,8 +96,9 @@ describe("the ?event= deep link", () => {
       expect(props.initialEventId).toBe(SEEDED);
       expect(props.initialEvent).toBeNull();
       expect(warn).toHaveBeenCalledOnce();
-      expect(String(warn.mock.calls[0]?.[0])).toContain(SEEDED);
-      expect(warn.mock.calls[0]?.[1]).toBeInstanceOf(Error);
+      const call = warn.mock.calls[0] ?? [];
+      expect(printed(call)).toContain(SEEDED);
+      expect(call.at(-1)).toBeInstanceOf(Error);
     } finally {
       warn.mockRestore();
     }

@@ -20,6 +20,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import { loopbackRequest } from "../support/loopback-request";
+import { printed } from "../support/printed";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type * as RouteModule from "@/app/api/mock/[...path]/route";
 
@@ -247,10 +248,10 @@ describe("emulator handlers when the store read fails", () => {
       expect(debugId).toMatch(/^mock-/);
       // The cause is in the server log under the debug_id the caller holds.
       const logged = warn.mock.calls.filter((args) =>
-        String(args[0]).includes(debugId),
+        printed(args).includes(debugId),
       );
       expect(logged).toHaveLength(1);
-      expect(logged[0]?.[1]).toBeInstanceOf(Error);
+      expect(logged[0]?.at(-1)).toBeInstanceOf(Error);
     },
   );
 
