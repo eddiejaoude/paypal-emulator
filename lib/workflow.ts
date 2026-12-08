@@ -685,14 +685,20 @@ const SCHEMA_TYPES = [
  * js/regex-injection).
  *
  * A heuristic, knowingly. It misses overlapping alternation such as
- * `(a|a)*`, and refuses a few nestings that cannot backtrack, such as
- * `(?:\.\w+)*`, where every pass has to start with a dot; those can be
- * written another way. A linear-time engine closes the whole class, and it
- * is a native dependency, which the decision on #1486 turned down.
+ * `(a|a)*`, and quantifiers side by side with no repeated group around them,
+ * such as `^.*.*.*.*.*.*.*.*!$`, which took 43.7 seconds to fail 60
+ * characters in review: polynomial rather than exponential, with the degree
+ * set by how many sit side by side (#1507 decides whether to cap them). It
+ * also refuses a few nestings that cannot backtrack, such as `(?:\.\w+)*`,
+ * where every pass has to start with a dot; those can be written another
+ * way. A linear-time engine closes the whole class, and it is a native
+ * dependency, which the decision on #1486 turned down.
  *
- * Only a quantifier that can repeat counts on the outside (`*`, `+`, `{n,}`,
- * or `{n,m}` with m above 1), so the optional group in `(\.\d+)?` stays
- * legal. Any quantifier that varies the length counts on the inside, `?`
+ * On the outside, any quantifier whose count can exceed 1 counts: `*`, `+`,
+ * `{n,}`, `{n,m}` with m above 1, and an exact `{n}` with n above 1, so
+ * `(a+){2}` is refused (`^(a+){8}$` took 2.8 seconds on 40 characters).
+ * `?`, `{1}` and `{0,1}` do not, so the optional group in `(\.\d+)?` stays
+ * legal. On the inside, any quantifier that varies the length counts, `?`
  * included, while an exact count such as `{2}` does not: it gives the engine
  * no choice to backtrack into.
  *

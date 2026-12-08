@@ -286,6 +286,16 @@ describe("parseWorkflowDefinition", () => {
       );
     });
 
+    it("counts an outer quantifier only when its maximum is above 1: (a+){2} is refused, (a+){1} and (a+){0,1} are not", () => {
+      const errors = patternErrors("^(a+){2}$");
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain(
+        "repeats a group that itself repeats: (a+){2}.",
+      );
+      expect(patternErrors("^(a+){1}$")).toEqual([]);
+      expect(patternErrors("^(a+){0,1}$")).toEqual([]);
+    });
+
     it("refuses a pattern over MAX_PATTERN_CHARS, and holds the cap at its edge", () => {
       const atCap = `^${"a".repeat(MAX_PATTERN_CHARS - 2)}$`;
       expect(atCap).toHaveLength(MAX_PATTERN_CHARS);
