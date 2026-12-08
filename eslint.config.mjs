@@ -127,6 +127,25 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // Node's console reads the first argument as a `util.format` string, so a
+  // `%s` in a path, name or id interpolated there consumes the error passed
+  // after it, and the terminal line splices the stack into the value (#1485).
+  // A multi-argument call starts with a string literal, `"%s"` when the
+  // message is built from values, so a value is only ever an argument.
+  {
+    files: ["{app,lib}/**/*.{ts,tsx,mjs}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.object.name='console'][arguments.length>1]:not([arguments.0.type='Literal'])",
+          message:
+            'Start a multi-argument console call with a string literal, "%s" when the message is built from values, so a value in the message is never read as a format directive (#1485).',
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

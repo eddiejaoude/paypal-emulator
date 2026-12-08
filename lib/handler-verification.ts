@@ -99,6 +99,7 @@ export async function explainVerificationFailure(
     );
   } catch (error) {
     console.warn(
+      "%s",
       "[paypal-emulator] could not work out why a verify-webhook-signature " +
         "call answered FAILURE; it was answered without a reason",
       { eventId, transmissionId: postback.transmissionId },
@@ -128,6 +129,7 @@ export async function stampHandlerVerdict(
     });
   } catch (error) {
     console.warn(
+      "%s",
       "[paypal-emulator] could not record the handler's verify-webhook-signature " +
         "verdict on its delivery",
       { eventId, transmissionId: postback.transmissionId, verdict },
