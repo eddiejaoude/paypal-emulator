@@ -13,7 +13,7 @@
  *   PayPal appends for it.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApproveButtons } from "@/components/approval/approve-buttons";
 import {
@@ -106,7 +106,11 @@ describe("a custom-scheme redirect is followed and settles the card", () => {
     const heading = within(status).getByRole("heading", {
       name: "Subscription approved",
     });
-    expect(document.activeElement).toBe(heading);
+    // The approved card is set after the action's await, so it commits from a
+    // Scheduler task, and the effect that focuses its heading runs in a later
+    // one: findByRole can resolve between the two on a loaded machine
+    // (#1511).
+    await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(status.textContent).toContain(
       `PayPal Emulator sent the buyer to ${returnUrl}. If no app opened, nothing on this device is registered for myapp:.`,
     );
