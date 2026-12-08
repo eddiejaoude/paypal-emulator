@@ -50,6 +50,9 @@ async function press(report: PayPalStatusReport) {
  * timer, which on an idle machine fires after that commit; under load a
  * slice runs out, the render yields, the timer fires first, and a line read
  * straight after the click is still empty (#1510). So wait for it to fill.
+ * It reads only the first answer of a render: the component never clears the
+ * status line, so after a second press it would return the earlier answer at
+ * once.
  */
 function answer(): Promise<string> {
   return waitFor(() => {
