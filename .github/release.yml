@@ -1,9 +1,11 @@
 # Categories for GitHub's generated release notes (#1458). GitHub Releases is
 # the changelog, so these headings are what a reader of a release sees.
 # A pull request lands in the FIRST category whose labels it carries, so a
-# fix that also bumps a dependency reads as a fix. "Other changes" catches
-# every pull request none of the labels above matches, so nothing merged is
-# left out of the notes.
+# fix that also bumps a dependency reads as a fix. The order costs one case,
+# on purpose: a pull request labeled both `bug` and `enhancement` is listed
+# under Features only, never under Fixes, because Features comes first.
+# "Other changes" catches every pull request none of the labels above
+# matches, so nothing merged is left out of the notes.
 # https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes
 changelog:
   categories:
