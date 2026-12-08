@@ -843,8 +843,10 @@ function schemaProblem(value: unknown, at: string, depth = 0): string | null {
       return (
         `${at}.pattern repeats a group that itself repeats: ${nested}. ` +
         `Matching a response against that can stall PayPal Emulator. Rewrite ` +
-        `it so the repeated group has no quantifier of its own, for example ` +
-        `[\\w\\s]* in place of (\\w+\\s?)*.`
+        `it so the repeated group has no quantifier of its own, with a looser ` +
+        `pattern such as [\\w\\s]* in place of (\\w+\\s?)*. That accepts any ` +
+        `mix of those characters, so where their order matters, check the ` +
+        `parts separately.`
       );
     }
   }
