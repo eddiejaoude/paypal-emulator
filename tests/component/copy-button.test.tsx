@@ -15,7 +15,13 @@
  * installed AFTER it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   COPY_FAILED_LABEL,
@@ -61,6 +67,22 @@ function execCommandThat(answer: boolean) {
 
 const button = () => screen.getByRole("button");
 
+/**
+ * What the button says once a click's copy has settled. The handler sets the
+ * outcome after awaiting the clipboard, outside the click's act, so React
+ * commits it from a Scheduler task, and on a loaded machine that task can
+ * run after the zero-delay timer that ends `user.click` (#1511). So wait for
+ * the label to leave the idle one, and hand back the first outcome it shows:
+ * a wrong outcome fails rather than being waited past.
+ */
+function outcome(idle = "Copy ID"): Promise<string> {
+  return waitFor(() => {
+    const label = button().textContent ?? "";
+    expect(label).not.toBe(idle);
+    return label;
+  });
+}
+
 /** Click and let the copy promise settle — the handler is async. */
 async function clickCopy() {
   await act(async () => {
@@ -84,7 +106,7 @@ describe("CopyButton", () => {
     await user.click(button());
 
     expect(writeText).toHaveBeenCalledWith("PAY-123");
-    expect(button().textContent).toContain("Copied");
+    expect(await outcome()).toContain("Copied");
   });
 
   it("falls back to execCommand on an insecure origin, where navigator.clipboard does not exist", async () => {
@@ -98,7 +120,7 @@ describe("CopyButton", () => {
     await user.click(button());
 
     expect(execCommand).toHaveBeenCalledWith("copy");
-    expect(button().textContent).toContain("Copied");
+    expect(await outcome()).toContain("Copied");
     // The textarea it copied from is a means, not a leftover.
     expect(document.querySelector("textarea")).toBeNull();
   });
@@ -113,7 +135,7 @@ describe("CopyButton", () => {
 
     expect(writeText).toHaveBeenCalledOnce();
     expect(execCommand).toHaveBeenCalledWith("copy");
-    expect(button().textContent).toContain("Copied");
+    expect(await outcome()).toContain("Copied");
   });
 
   it("tells the user how to copy by hand when every route refuses", async () => {
@@ -125,7 +147,7 @@ describe("CopyButton", () => {
     await user.click(button());
 
     expect(execCommand).toHaveBeenCalledWith("copy");
-    expect(button().textContent).toContain(COPY_FAILED_LABEL);
+    expect(await outcome()).toContain(COPY_FAILED_LABEL);
     // The outcome is announced, not just recoloured.
     expect(button().getAttribute("aria-live")).toBe("polite");
     expect(document.querySelector("textarea")).toBeNull();
@@ -167,7 +189,7 @@ describe("CopyButton", () => {
 
     await user.click(button());
 
-    expect(button().textContent).toContain("Copied");
+    expect(await outcome()).toContain("Copied");
     expect(button().getAttribute("aria-live")).toBe("polite");
     expect(button().className).toContain("text-green-300");
   });
