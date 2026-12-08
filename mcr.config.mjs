@@ -60,8 +60,9 @@ const mapPathFor = (url) => {
  * top-level `sources: []` beside `sections[].map`, which hold the real
  * sources. Reading the top level alone matched no chunk, so the entry filter
  * dropped all of them and the e2e report came out empty (#1496). monocart
- * flattens the sections itself, so the filter is the only reader that has to
- * know about them.
+ * flattens the sections of a map it accepts, but only after the filter has
+ * run, so the filter reads them for itself; `acceptGapSections` below handles
+ * the maps monocart would refuse.
  */
 const mapSources = (map) => [
   ...(Array.isArray(map?.sources) ? map.sources : []),
