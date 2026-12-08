@@ -968,4 +968,14 @@ describe("a Next 16.5 index map", () => {
       expect.stringMatching(/\/\.next\/server\/chunks\/gap\.js$/),
     ]);
   });
+
+  it("control: monocart's own resolver reports the same chunk's modules once its gap sections are gone", async () => {
+    // The boundary above also goes green when monocart cannot read the map
+    // at all. Here the same map path and loader produce our modules, so the
+    // gap sections are what it refuses.
+    expect(Object.keys(await reported(monocartOwn, gapChunk(false)))).toEqual([
+      "lib/gap-other.ts",
+      "lib/gap-probe.ts",
+    ]);
+  });
 });
