@@ -51,11 +51,11 @@ an individual is officially representing the community in public spaces.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported privately to the maintainer at
-[eddie@jaoudestudios.com](mailto:eddie@jaoudestudios.com). Please do not use
-the repository's security advisories for conduct reports; they are for
-vulnerabilities. All complaints will be reviewed and investigated promptly and
-fairly.
+reported to the community leaders responsible for enforcement at
+[eddie@jaoudestudios.com](mailto:eddie@jaoudestudios.com). All complaints will
+be reviewed and investigated promptly and fairly. Please do not use the
+repository's security advisories for conduct reports; they are for
+vulnerabilities.
 
 All community leaders are obligated to respect the privacy and security of the
 reporter of any incident.
