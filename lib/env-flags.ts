@@ -50,7 +50,7 @@
  * ALLOWLIST.envAtLoad (#286).
  */
 
-import { resolve } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 
 /**
  * The directory every piece of PayPal Emulator's local state lives in — the
@@ -137,6 +137,52 @@ export function resolvePathOverride(
     );
   }
   return resolve(/*turbopackIgnore: true*/ process.cwd(), value ?? fallback);
+}
+
+/**
+ * `name` resolved inside `dir`, or a refusal unless it is a bare file name
+ * directly in it (#1483).
+ *
+ * Every name that reaches this was shape-checked by its caller first: a
+ * profile id against PROFILE_ID_SHAPE in `envDbFile` (lib/db.ts), a workflow
+ * id against `isWorkflowId` in lib/workflow-store.ts. This is the second
+ * line, at the path the file call receives, so a future caller that skips
+ * the shape check still cannot reach outside the directory, and so code
+ * scanning sees the containment where it flags the path (js/path-injection).
+ *
+ * Resolved, then made relative to the directory, and the result has to be
+ * the name it was given. A parent step, an absolute path, another drive and
+ * the directory itself all come back as something else, and so does any
+ * name that normalizes to a different one (`./x`, `a/../b`, a trailing
+ * separator, `sandbox./../offline.db`). A name that still holds a separator
+ * after that is a subpath (`sub/x.json`), refused too. Both separators are
+ * checked, `/` and `\`, so a Windows form stays refused on POSIX, where `\`
+ * would otherwise be a literal character in the name.
+ *
+ * The parent check is `rel.startsWith("..")`, not `..` followed by a
+ * separator, on purpose: it also refuses a harmless name such as `..x` or
+ * `...`, and it is the form js/path-injection recognizes as containment. No
+ * name the callers build starts with a dot.
+ *
+ * It lives here, beside `dataDir()`, because every directory it guards is
+ * under `dataDir()`, and a store that builds file paths from names should
+ * not have to import the libSQL client module to check one.
+ */
+export function pathInsideDir(dir: string, name: string): string {
+  const path = resolve(dir, name);
+  const rel = relative(dir, path);
+  if (
+    rel === "" ||
+    rel.startsWith("..") ||
+    isAbsolute(rel) ||
+    rel !== name ||
+    /[/\\]/.test(rel)
+  ) {
+    throw new Error(
+      `PayPal Emulator refused the file name ${JSON.stringify(name)}: it does not name a file directly inside ${dir}, so no file was touched. Pass a bare file name with no ".." and no directory separators.`,
+    );
+  }
+  return path;
 }
 
 /**

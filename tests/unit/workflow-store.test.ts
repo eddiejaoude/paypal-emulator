@@ -6,7 +6,13 @@
  * directory, because what matters there is what is on disk: an unreadable
  * file is named rather than hidden, and a path is never trusted from the id.
  */
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+  existsSync,
+} from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type * as Store from "@/lib/workflow-store";
@@ -153,6 +159,38 @@ describe("workflow definitions on disk", () => {
       store.writeWorkflow(stored("../escape", "2026-09-02T00:00:00.000Z")),
     ).toThrow(/not a workflow id/);
   });
+
+  /**
+   * Each of read, write and delete refuses the id itself, at the file call
+   * (#1483), rather than trusting every caller to have checked it. A valid
+   * workflow sits one level up as `escape.json`, where every id below
+   * resolves when joined unchecked, so a read that got through would return
+   * it, a write would replace it and a delete would remove it.
+   */
+  it.each([
+    ["a parent step", "../escape"],
+    ["a slash after a valid id", "wf-aaaaaaaaaaaa/../../escape"],
+    ["an absolute path", join(dir, "escape")],
+  ])(
+    "refuses %s at read, write and delete and leaves the file outside alone",
+    async (_boundary, id) => {
+      const outside = join(dir, "escape.json");
+      const original = JSON.stringify(
+        stored("wf-ffffffffffff", "2026-09-04T00:00:00.000Z"),
+      );
+      writeFileSync(outside, original);
+      const before = readdirSync(dir).sort();
+
+      expect(store.getWorkflow(id)).toEqual({ kind: "absent" });
+      expect(() =>
+        store.writeWorkflow(stored(id, "2026-09-05T00:00:00.000Z")),
+      ).toThrow(/not a workflow id/);
+      expect(await store.deleteWorkflow(id)).toBe(false);
+
+      expect(readFileSync(outside, "utf8")).toBe(original);
+      expect(readdirSync(dir).sort()).toEqual(before);
+    },
+  );
 });
 
 describe("workflow runs", () => {

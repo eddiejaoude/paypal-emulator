@@ -29,7 +29,7 @@ import { randomUUID } from "node:crypto";
 import type { Row } from "@libsql/client";
 import { join } from "node:path";
 import { getDb } from "@/lib/db";
-import { dataDir } from "@/lib/env-flags";
+import { dataDir, pathInsideDir } from "@/lib/env-flags";
 import { parseEnum, parseJson } from "@/lib/row-parse";
 import {
   parseWorkflowDefinition,
@@ -92,10 +92,18 @@ function errorCode(err: unknown): string | null {
     : null;
 }
 
+/**
+ * The one read of a definition file. It checks the id itself rather than
+ * trusting its callers to have (#1483): an id this store could not have
+ * minted names no workflow, and `pathInsideDir` refuses anything that would
+ * resolve outside the directory even so.
+ */
 function readWorkflowFile(id: string, options: ParseOptions): ReadResult {
+  if (!isWorkflowId(id)) return { kind: "absent" };
+  const file = pathInsideDir(workflowDir(), `${id}.json`);
   let source: string;
   try {
-    source = readFileSync(join(workflowDir(), `${id}.json`), "utf8");
+    source = readFileSync(file, "utf8");
   } catch (err) {
     if (errorCode(err) === "ENOENT") return { kind: "absent" };
     return {
@@ -171,7 +179,6 @@ export function getWorkflow(
   id: string,
   options: ParseOptions = {},
 ): GetWorkflowResult {
-  if (!isWorkflowId(id)) return { kind: "absent" };
   return readWorkflowFile(id, options);
 }
 
@@ -186,8 +193,11 @@ export function writeWorkflow(workflow: StoredWorkflow): void {
   }
   const dir = workflowDir();
   mkdirSync(dir, { recursive: true });
-  const target = join(dir, `${workflow.id}.json`);
-  const tmp = `${target}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+  const target = pathInsideDir(dir, `${workflow.id}.json`);
+  const tmp = pathInsideDir(
+    dir,
+    `${workflow.id}.json.${process.pid}.${randomUUID().slice(0, 8)}.tmp`,
+  );
   const definition = JSON.parse(workflowText(workflow)) as WorkflowDefinition;
   const file = {
     ...definition,
@@ -219,7 +229,7 @@ export function countWorkflows(): number {
  */
 export async function deleteWorkflow(id: string): Promise<boolean> {
   if (!isWorkflowId(id)) return false;
-  const target = join(workflowDir(), `${id}.json`);
+  const target = pathInsideDir(workflowDir(), `${id}.json`);
   try {
     rmSync(target);
   } catch (err) {
