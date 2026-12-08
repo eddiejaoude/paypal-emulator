@@ -407,7 +407,14 @@ describe("the Advance to date… picker", () => {
     expect(
       await screen.findByText(/4 renewals billed through 2027-02-01/),
     ).toBeTruthy();
-    expect(screen.queryByLabelText("Advance billing to")).toBeNull();
+    // The toast commits on its own, at default priority. The picker closes
+    // in the transition that ends pending, which React renders outside act
+    // in 5 ms Scheduler slices: under load a slice runs out between the two
+    // commits, and the toast is on screen while the picker is still open
+    // (#1510).
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Advance billing to")).toBeNull(),
+    );
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole("button", { name: /Simulate/ }),
