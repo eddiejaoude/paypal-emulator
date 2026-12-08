@@ -103,6 +103,15 @@ Values are read from the answer after PayPal Emulator's redaction, the same text
 
 A webhook assertion also says what your own handler must have answered: `"handler": "any"` accepts any delivery, `"accepted"` needs your forward target to have answered it with a 2xx, and `"rejected"` needs a delivery attempt your handler did not accept. The event type must be one PayPal Emulator tracks, so a typo is refused at save instead of waiting out every run.
 
+A schema's `pattern` is matched against PayPal's answer on PayPal Emulator's own server, so a pattern that can take minutes to match would stall every request until it gave up. Saving or importing a workflow therefore refuses two shapes, and names the field that holds them:
+
+- **A pattern longer than 256 characters.** The longest pattern in PayPal's own API documents that is not an email or host address validator is 144 characters, so a check on an id, a date or a code fits with room to spare.
+- **A repeated group that repeats inside**, such as `(a+)+`, `(a*)*`, `(\w+\s?)*` or `(a+){2}`. Each multiplies the ways the matcher can fail as the answer grows. Write the group without its own quantifier, knowing the result is looser than the original: `[\w\s]*` in place of `(\w+\s?)*` accepts any mix of those characters, so a leading space or two spaces in a row now pass. Where the order matters, check the parts separately, with a second `pattern` on a narrower field, an `enum`, or a `field` assertion. A group that is only optional, such as the fraction in `^\d+(\.\d{1,2})?$`, and a group repeated around an exact count, such as `(?:[A-F0-9]{2})+`, are fine.
+
+The check is deliberately simple, so it can refuse a nested group that could never be slow, such as `(?:\.\w+)*`, where every repeat starts with a dot. Rewrite those the same way, with the same caveat: `[.\w]*` is looser, and accepts `abc`, `..` and `a.`, which the original refuses.
+
+The same check runs when PayPal Emulator reads a saved workflow, so a workflow saved before this check with a pattern it now refuses stops loading. The workflows list shows it under **Files PayPal Emulator could not read as workflows**, with the same reason, and its own page says it cannot be read. To fix it, edit the pattern in `workflows/<id>.json` in PayPal Emulator's data directory.
+
 ## Running
 
 **Run workflow** starts a run against the current API target, and the page shows it as it stands.

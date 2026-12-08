@@ -66,6 +66,17 @@ export const MAX_ASSERTIONS = 20;
  */
 export const MAX_DEFINITION_CHARS = 200_000;
 
+/**
+ * The longest `pattern` a response schema may carry (#1486). A bound on what
+ * a shared workflow can ask the server to match, not a budget a real check
+ * approaches: of the patterns in PayPal's own documents
+ * (lib/emulator/openapi/specs), the longest that is not an email or host
+ * address validator is an RFC 3339 date-time at 144 characters, and the four
+ * longer ones are those validators, each built from the nested repetition
+ * `repeatedRepetition` refuses anyway.
+ */
+export const MAX_PATTERN_CHARS = 256;
+
 /** The longest wait a webhook assertion may ask for. */
 export const MAX_WEBHOOK_WAIT_MS = 60_000;
 /** What a webhook assertion waits when it does not say. */
@@ -663,6 +674,107 @@ const SCHEMA_TYPES = [
   "boolean",
 ];
 
+/**
+ * The first group that repeats while something inside it repeats too, such
+ * as `(a+)+`, `(a*)*` or `(\w+\s?)*`, as written, or null. That nesting gives
+ * a backtracking engine exponentially many ways to fail a match, and V8's is
+ * one: a run matches the pattern against PayPal's answer on the server's
+ * only thread (`compilePattern` in lib/emulator/openapi/schema.ts), so
+ * `^(a+)+$` against 28 `a`s and a `!` held it for 1.3 seconds, measured,
+ * doubling with every character after that (#1486, CodeQL alert 30,
+ * js/regex-injection).
+ *
+ * A heuristic, knowingly. It misses overlapping alternation such as
+ * `(a|a)*`, and quantifiers side by side with no repeated group around them,
+ * such as `^.*.*.*.*.*.*.*.*!$`, which took 43.7 seconds to fail 60
+ * characters in review: polynomial rather than exponential, with the degree
+ * set by how many sit side by side (#1507 decides whether to cap them). It
+ * also refuses a few nestings that cannot backtrack, such as `(?:\.\w+)*`,
+ * where every pass has to start with a dot; those can be written another
+ * way. A linear-time engine closes the whole class, and it is a native
+ * dependency, which the decision on #1486 turned down.
+ *
+ * On the outside, any quantifier whose count can exceed 1 counts: `*`, `+`,
+ * `{n,}`, `{n,m}` with m above 1, and an exact `{n}` with n above 1, so
+ * `(a+){2}` is refused (`^(a+){8}$` took 2.8 seconds on 40 characters).
+ * `?`, `{1}` and `{0,1}` do not, so the optional group in `(\.\d+)?` stays
+ * legal. On the inside, any quantifier that varies the length counts, `?`
+ * included, while an exact count such as `{2}` does not: it gives the engine
+ * no choice to backtrack into.
+ *
+ * Reads a pattern that already compiled with the `u` flag, which is what
+ * keeps the scan this small: in unicode mode every group closes, and a `{`
+ * outside a class or an escape is always a quantifier.
+ */
+function repeatedRepetition(pattern: string): string | null {
+  interface Group {
+    start: number;
+    /** Whether anything inside the group varies in length. */
+    varies: boolean;
+    parent: Group | null;
+  }
+  let open: Group = { start: 0, varies: false, parent: null };
+  // The group a quantifier right here would apply to, if one just closed.
+  let closed: Group | null = null;
+  let i = 0;
+  while (i < pattern.length) {
+    const char = pattern[i];
+    if (char === "\\") {
+      // `\p{…}`, `\P{…}` and `\u{…}` carry braces that are not a quantifier.
+      const next = pattern[i + 1];
+      i =
+        (next === "p" || next === "P" || next === "u") && pattern[i + 2] === "{"
+          ? pattern.indexOf("}", i) + 1
+          : i + 2;
+      closed = null;
+    } else if (char === "[") {
+      // One atom; inside a class, `(`, `)`, `{` and `*` are literal.
+      i += 1;
+      while (i < pattern.length && pattern[i] !== "]") {
+        i += pattern[i] === "\\" ? 2 : 1;
+      }
+      i += 1;
+      closed = null;
+    } else if (char === "(") {
+      open = { start: i, varies: false, parent: open };
+      i += 1;
+      if (pattern[i] === "?") {
+        // Past the group's kind: `?:`, `?=`, `?!`, `?<=`, `?<!` or `?<name>`.
+        const kind = pattern.slice(i, i + 3);
+        if (kind === "?<=" || kind === "?<!") i += 3;
+        else if (kind.startsWith("?<")) i = pattern.indexOf(">", i) + 1;
+        else i += 2;
+      }
+      closed = null;
+    } else if (char === ")") {
+      closed = open;
+      open = open.parent ?? open;
+      if (closed.varies) open.varies = true;
+      i += 1;
+    } else if (char === "*" || char === "+" || char === "?" || char === "{") {
+      let end = i + 1;
+      let min = char === "+" ? 1 : 0;
+      let max = char === "?" ? 1 : Infinity;
+      if (char === "{") {
+        end = pattern.indexOf("}", i) + 1;
+        const [low = "", high] = pattern.slice(i + 1, end - 1).split(",");
+        min = Number(low);
+        max = high === undefined ? min : high === "" ? Infinity : Number(high);
+      }
+      // A lazy quantifier (`+?`) repeats exactly as the greedy one does.
+      if (pattern[end] === "?") end += 1;
+      if (closed?.varies && max > 1) return pattern.slice(closed.start, end);
+      if (min !== max) open.varies = true;
+      closed = null;
+      i = end;
+    } else {
+      closed = null;
+      i += 1;
+    }
+  }
+  return null;
+}
+
 /** A response schema in the keyword subset, or the first reason it is not. */
 function schemaProblem(value: unknown, at: string, depth = 0): string | null {
   if (depth > 16) return `${at} nests deeper than 16 levels.`;
@@ -714,10 +826,28 @@ function schemaProblem(value: unknown, at: string, depth = 0): string | null {
     if (typeof value.pattern !== "string") {
       return `${at}.pattern must be a regular expression string.`;
     }
+    if (value.pattern.length > MAX_PATTERN_CHARS) {
+      return (
+        `${at}.pattern is ${value.pattern.length} characters long, over the ` +
+        `${MAX_PATTERN_CHARS} a response pattern may have. Shorten it, or ` +
+        `check the value with enum or a field assertion instead.`
+      );
+    }
     try {
       new RegExp(value.pattern, "u");
     } catch {
       return `${at}.pattern is not a regular expression.`;
+    }
+    const nested = repeatedRepetition(value.pattern);
+    if (nested !== null) {
+      return (
+        `${at}.pattern repeats a group that itself repeats: ${nested}. ` +
+        `Matching a response against that can stall PayPal Emulator. Rewrite ` +
+        `it so the repeated group has no quantifier of its own, with a looser ` +
+        `pattern such as [\\w\\s]* in place of (\\w+\\s?)*. That accepts any ` +
+        `mix of those characters, so where their order matters, check the ` +
+        `parts separately.`
+      );
     }
   }
   if (

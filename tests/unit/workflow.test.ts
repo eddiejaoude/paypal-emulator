@@ -15,6 +15,7 @@ import {
   extractValue,
   jsonEqual,
   MAX_DEFINITION_CHARS,
+  MAX_PATTERN_CHARS,
   MAX_STEPS,
   parseResponseJson,
   parseWorkflowDefinition,
@@ -242,6 +243,117 @@ describe("parseWorkflowDefinition", () => {
         }),
       ).join(" "),
     ).toMatch(/not a regular expression/);
+  });
+
+  describe("a response pattern that could stall the server (#1486)", () => {
+    // Nested inside `properties`, where a real check carries one, so the
+    // field the refusal names is the full path to it.
+    const patternErrors = (pattern: string) =>
+      errorsOf(
+        withStep({
+          assert: [
+            {
+              kind: "schema",
+              schema: {
+                type: "object",
+                properties: { id: { type: "string", pattern } },
+              },
+            },
+          ],
+        }),
+      );
+    const field =
+      "Step 1 (Create order).assert[0].schema.properties.id.pattern";
+
+    it.each([
+      ["(a+)+", "^(a+)+$"],
+      ["(a*)*", "(a*)*"],
+      ["(\\w+\\s?)*", "^(\\w+\\s?)*$"],
+      ["(a?)+", "^(a?)+b$"],
+      ["(?:[A-Z]+-)*", "^(?:[A-Z]+-)*$"],
+      ["(?<word>\\w+){2,}", "^(?<word>\\w+){2,}$"],
+      ["(a+){1,5}", "(a+){1,5}"],
+      ["(a+?)+?", "(a+?)+?"],
+      // The inner repetition is two groups down: it still nests.
+      ["((a+)b)*", "^((a+)b)*$"],
+      ["(\\p{L}{1,2})+", "^(\\p{L}{1,2})+$"],
+    ])("refuses %s, naming the field and the group", (group, pattern) => {
+      const errors = patternErrors(pattern);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain(field);
+      expect(errors[0]).toContain(
+        `repeats a group that itself repeats: ${group}.`,
+      );
+    });
+
+    it("counts an outer quantifier only when its maximum is above 1: (a+){2} is refused, (a+){1} and (a+){0,1} are not", () => {
+      const errors = patternErrors("^(a+){2}$");
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain(
+        "repeats a group that itself repeats: (a+){2}.",
+      );
+      expect(patternErrors("^(a+){1}$")).toEqual([]);
+      expect(patternErrors("^(a+){0,1}$")).toEqual([]);
+    });
+
+    it("refuses a pattern over MAX_PATTERN_CHARS, and holds the cap at its edge", () => {
+      const atCap = `^${"a".repeat(MAX_PATTERN_CHARS - 2)}$`;
+      expect(atCap).toHaveLength(MAX_PATTERN_CHARS);
+      expect(patternErrors(atCap)).toEqual([]);
+      const errors = patternErrors(`${atCap}x`);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain(field);
+      expect(errors[0]).toContain(
+        `${MAX_PATTERN_CHARS + 1} characters long, over the ${MAX_PATTERN_CHARS}`,
+      );
+    });
+
+    it("still refuses a pattern that does not compile", () => {
+      expect(patternErrors("(").join(" ")).toMatch(/not a regular expression/);
+    });
+
+    it("refuses on import as well as on save, through the same parse", () => {
+      const parsed = parseWorkflowText(
+        JSON.stringify(
+          withStep({
+            assert: [{ kind: "schema", schema: { pattern: "^(a+)+$" } }],
+          }),
+        ),
+      );
+      expect(parsed.ok).toBe(false);
+      expect(parsed.ok ? [] : parsed.errors).toEqual([
+        expect.stringContaining(
+          "Step 1 (Create order).assert[0].schema.pattern",
+        ),
+      ]);
+    });
+
+    it.each([
+      // PayPal resource ids (order, capture, payer, product, plan)
+      ["an order id", "^[A-Z0-9]{17}$"],
+      ["a payer id", "^[2-9A-HJ-NP-Z]{13}$"],
+      ["a product id", "^PROD-[A-Z0-9]{17}$"],
+      ["a plan id", "^P-[A-Z0-9]{24}$"],
+      ["a webhook event id", "^WH-[0-9A-Z]{17}-[0-9A-Z]{17}$"],
+      // Dates, money and codes
+      ["an ISO date", "^\\d{4}-\\d{2}-\\d{2}$"],
+      [
+        "PayPal's RFC 3339 date-time",
+        "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])[T,t]([0-1][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)([.][0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})$",
+      ],
+      ["a currency code", "^[A-Z]{3}$"],
+      ["a money value", "^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$"],
+      ["an optional fraction", "^\\d+(\\.\\d{1,2})?$"],
+      ["a locale", "^[a-z]{2}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?$"],
+      ["a status", "^(CREATED|APPROVED|COMPLETED)$"],
+      ["a repeated alternation of atoms", "^(?:[A-Z]|_)+$"],
+      ["an exact-count group, repeated", "^(?:[A-F0-9]{2})+$"],
+      ["a class holding group syntax", "^[(a+)+]+$"],
+      ["escaped parentheses", "^\\(\\d+\\)+$"],
+      ["a lookahead", "^(?!\\d+$)\\w+$"],
+    ])("accepts %s", (_, pattern) => {
+      expect(patternErrors(pattern)).toEqual([]);
+    });
   });
 
   it("caps the steps at MAX_STEPS", () => {
