@@ -761,6 +761,14 @@ describe("buildWebhookEnvelope", () => {
     // A v1 resource: nothing documents a version for it, so none is invented.
     expect(envelope.resource_version).toBeUndefined();
   });
+
+  it("mints a WH-MOCK- id: the send time in ms, then 5 lowercase base 36 characters", () => {
+    const envelope = events.buildWebhookEnvelope(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      { id: "ORD-ENV003", type: "order", amount: 10, currency: "USD" },
+    );
+    expect(envelope.id).toMatch(/^WH-MOCK-\d+-[0-9a-z]{5}$/);
+  });
 });
 
 // ─── applyLifecycleTransition ────────────────────────────────────────────────
