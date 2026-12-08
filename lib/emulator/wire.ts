@@ -73,7 +73,7 @@ export function asString(value: unknown): string {
 }
 
 const ID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-/** Lowercase base 36, the alphabet of the `req-` and `WH-MOCK-` id suffixes. */
+/** Lowercase base 36: the digits `0-9`, then `a-z`. */
 export const BASE36_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz";
 
 /**

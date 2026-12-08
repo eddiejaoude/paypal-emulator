@@ -642,9 +642,10 @@ function prune<V extends { expiresAt: number }>(
  * Mint a code for `userId`, bound to everything the token exchange must
  * check: client, redirect URI, identity, scopes and any PKCE challenge.
  *
- * 32 bytes from the CSPRNG, not lib/emulator/wire.ts `randomId`: that is
- * Math.random, and RFC 6749 section 10.10 requires a code an attacker cannot
- * guess.
+ * 32 bytes from the CSPRNG, not lib/emulator/wire.ts `randomId`: RFC 6749
+ * section 10.10 requires a code an attacker cannot guess, and `randomBytes(32)`
+ * is a fixed 256 bits, while a `randomId` value is only as strong as the length
+ * its caller picks (about 5.17 bits per character).
  */
 export function issueAuthorizationCode(
   request: AuthorizationRequest,
