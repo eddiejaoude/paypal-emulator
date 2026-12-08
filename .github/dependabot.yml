@@ -90,6 +90,19 @@ updates:
           - next
           - "@next/*"
           - eslint-config-next
+      # Every group above is for version updates only: a group without
+      # applies-to defaults to version-updates, and dependabot-core hands a
+      # security run only the groups that say security-updates
+      # (updater/lib/dependabot/dependency_group_engine.rb). Without this
+      # one, each advisory opened its own PR per package and per directory,
+      # off the Monday schedule: #1473 and #1474 on 2026-12-07 each fixed one
+      # lockfile of the four (#1495). A catch-all, because advisories mostly
+      # land on transitive packages no manifest names (cross-spawn,
+      # minimatch), so a run's fixes for all four directories share one PR.
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
     ignore:
       - dependency-name: "@vitest/coverage-v8"
         update-types:
@@ -127,5 +140,11 @@ updates:
       include: scope
     groups:
       actions:
+        patterns:
+          - "*"
+      # The group above covers version updates only, so security updates for
+      # an action need their own group, as in the npm entry (#1495).
+      actions-security:
+        applies-to: security-updates
         patterns:
           - "*"
