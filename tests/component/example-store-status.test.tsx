@@ -16,7 +16,7 @@ import {
   vi,
   type MockInstance,
 } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
 import { NavigationProgressProvider } from "@/components/layout/navigation-progress";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -135,7 +135,10 @@ describe("the example store status", () => {
   it("drops the line at the next check once the store answers, and then checks less often", async () => {
     const rail = renderRail();
     const first = await checksRead(1);
-    expect(rail.queryByText(/Not running/)).not.toBeNull();
+    // The hook sets its verdict after awaiting the answer, outside act, so
+    // React commits it from a Scheduler task, which on a loaded machine runs
+    // after the one macrotask `checksRead` drains (#1511): wait for the line.
+    await waitFor(() => expect(rail.queryByText(/Not running/)).not.toBeNull());
     // While the store is down the next check comes soon, so a store that was
     // still compiling when the dashboard loaded is not reported for long.
     expect(first.delayMs).toBe(EXAMPLE_STORE_RECHECK_MS);
@@ -144,7 +147,7 @@ describe("the example store status", () => {
     await act(async () => first.next());
     const second = await checksRead(2);
 
-    expect(rail.queryByText(/Not running/)).toBeNull();
+    await waitFor(() => expect(rail.queryByText(/Not running/)).toBeNull());
     expect(
       rail
         .getByRole("link", { name: /^Open example store/ })
