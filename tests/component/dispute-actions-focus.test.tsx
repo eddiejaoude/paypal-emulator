@@ -329,7 +329,10 @@ describe("dispute inline form focus", () => {
     const note = screen.getByLabelText("Offer note");
     expect((amount as HTMLInputElement).value).toBe("5.00");
     expect((note as HTMLInputElement).value).toBe("Five back?");
-    expect(document.activeElement).toBe(amount);
+    // The form reopens in a commit made after the action's await, outside the
+    // press's act, and the effect that focuses its first field runs after
+    // that commit, in a Scheduler task of its own (#1511).
+    await waitFor(() => expect(document.activeElement).toBe(amount));
     expect(
       screen.getByRole("alert", { name: "Action errors" }).textContent,
     ).toContain("PayPal Emulator refused that offer.");
@@ -350,7 +353,13 @@ describe("dispute inline form focus", () => {
       ).not.toBe(""),
     );
 
-    await user.click(screen.getByRole("button", { name: "Accept claim" }));
+    // The toast commits a render ahead of the end of pending: `onSuccess`
+    // runs after the action's await, outside the transition. Every trigger
+    // stays disabled until pending ends, so a press that lands between the
+    // two commits opens nothing (#1511).
+    const accept = screen.getByRole("button", { name: "Accept claim" });
+    await waitFor(() => expect(accept.matches(":disabled")).toBe(false));
+    await user.click(accept);
     await user.click(screen.getByRole("button", { name: "Keep" }));
 
     expect(document.activeElement).toBe(
@@ -461,12 +470,17 @@ describe("dispute inline form focus", () => {
     expect(
       screen.getByRole("alert", { name: "Action errors" }).textContent,
     ).toContain("PayPal Emulator could not adjudicate PP-D-FOCUS.");
-    expect(document.activeElement).toBe(keep);
-    // Backing out returns the row, every action enabled.
+    // The reopened question takes focus in an effect that runs after the
+    // commit findByRole resolved on, in a Scheduler task of its own (#1511).
+    await waitFor(() => expect(document.activeElement).toBe(keep));
+    // Backing out returns the row, every action enabled once pending ends,
+    // which is a later commit than the refusal's.
     await user.click(keep);
-    expect(
-      screen.getByRole("button", { name: "Buyer wins" }).matches(":disabled"),
-    ).toBe(false);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Buyer wins" }).matches(":disabled"),
+      ).toBe(false),
+    );
   });
 });
 
@@ -509,12 +523,15 @@ describe("a settled dispute action after focus moved on (#577)", () => {
         screen.getByRole("button", { name: "Message" }).matches(":disabled"),
       ).toBe(false),
     );
-    // That commit can reach the DOM before its passive effects run: on a
-    // busy machine waitFor resolved first, so the settle effect had not yet
-    // seen focus on Elsewhere, and the rerender below flushed it with focus
-    // on the body instead (#743). Flush it here, while focus is still
-    // Elsewhere, so both assertions check the effect's real decision.
-    await act(async () => {});
+    // That commit can reach the DOM before its passive effects run, and they
+    // run in a Scheduler task of their own, which on a busy machine can come
+    // later than any fixed drain: the settle effect had not yet seen focus on
+    // Elsewhere, and the rerender below flushed it with focus on the body
+    // instead (#743, #1511). Its decision leaves nothing in the DOM to wait
+    // for, but React runs a commit's effects before it starts the next
+    // render, so render once more here, while focus is still Elsewhere: both
+    // assertions then check the effect's real decision.
+    view.rerender(beside());
     expect(document.activeElement).toBe(elsewhere);
 
     // The destination must be cleared even though it was not taken: once
