@@ -193,7 +193,7 @@ test.describe("Content Security Policy", () => {
     );
 
     const html = await first.text();
-    const scripts = html.match(/<script\b[^>]*>/g) ?? [];
+    const scripts = html.match(/<script\b[^>]*>/gi) ?? [];
     expect(scripts.length).toBeGreaterThan(0);
     for (const tag of scripts) {
       expect(tag, "a script without this response's nonce").toContain(

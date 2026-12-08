@@ -185,6 +185,11 @@ export function readTestSelection(
   return { projects, testFilters };
 }
 
+/** Escapes every regular-expression metacharacter so `text` matches literally. */
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
  * Playwright's `--project` matching (runner `filterProjects`): case-insensitive,
  * whole name, with `*` as the only wildcard.
@@ -197,10 +202,7 @@ export function projectSelected(
   return filter.some((wanted) => {
     const pattern = wanted.toLocaleLowerCase();
     if (!pattern.includes("*")) return pattern === lower;
-    const source = pattern
-      .split("*")
-      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-      .join(".*");
+    const source = pattern.split("*").map(escapeRegExp).join(".*");
     return new RegExp(`^${source}$`, "i").test(lower);
   });
 }

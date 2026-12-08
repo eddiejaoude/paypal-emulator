@@ -6,6 +6,7 @@ import config, { CROSS_SERVER_SPECS } from "@/playwright.config";
 import * as ports from "@/e2e/support/ports";
 import {
   TEST_OPTION_ARITY,
+  escapeRegExp,
   fileSelected,
   readTestSelection,
   selectWebServers,
@@ -95,7 +96,7 @@ describe("e2e web server selection", () => {
       // Anchored, so a sibling whose name ends the same way
       // (old-disputes.spec.ts) cannot lend this spec its servers.
       const started = new Set(
-        urlsFor(`/${spec.replace(/\./g, "\\.")}$`).map((url) => portOf(url)),
+        urlsFor(`/${escapeRegExp(spec)}$`).map((url) => portOf(url)),
       );
       for (const name of imported.filter(Boolean)) {
         const value = values[name];
