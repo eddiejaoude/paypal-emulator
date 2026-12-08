@@ -733,4 +733,25 @@ describe("the README trace table", () => {
     const request = cells[3]?.trim().replace(/\\(.)/g, "$1");
     expect(request).toBe("POST /v2/checkout/orders?note=a\\|b");
   });
+  it("folds a lone carriage return into a space (#1487)", () => {
+    const evidence = checkoutEvidence();
+    const session = buildDebugSession(
+      sources({
+        evidence: {
+          ...evidence,
+          calls: evidence.calls.map((logged) =>
+            logged.id === "log-create"
+              ? { ...logged, path: "/v2/checkout/orders?note=a\rb" }
+              : logged,
+          ),
+        },
+      }),
+    );
+    const row = file(session, "README.md")
+      .split("\n")
+      .find((line) => line.startsWith("|") && line.includes("note="));
+    if (!row) throw new Error("no trace row for the create call");
+    expect(row).not.toContain("\r");
+    expect(row).toContain("note=a b");
+  });
 });

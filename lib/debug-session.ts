@@ -644,7 +644,7 @@ function cell(text: string): string {
   return text
     .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|")
-    .replace(/\s*\n\s*/g, " ");
+    .replace(/\s*[\r\n]\s*/g, " ");
 }
 
 interface TraceRow {
