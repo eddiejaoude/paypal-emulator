@@ -30,13 +30,13 @@
   },
   "devDependencies": {
     "@paypal-emulator/test": "file:../../packages/test",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.0",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "typescript": "^5",
     "vitest": "5.1.2"
   },
