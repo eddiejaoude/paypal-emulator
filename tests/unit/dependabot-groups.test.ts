@@ -11,13 +11,20 @@
  * manifest it watches is asked which groups claim it, with the same rules
  * dependabot-core applies: one, always, whatever the order or the scoring.
  *
+ * One per kind of run, that is. A group's `applies-to` says whether version
+ * updates or security updates use it, and a run is handed only its own kind,
+ * so the two sets are checked apart. Security updates used no group at all
+ * until #1495, and on 2026-12-07 opened one PR per package and directory
+ * (#1473, #1474). Both entries, npm and github-actions, now have a security
+ * group, and every dependency is held to exactly one of each kind.
+ *
  * The second half is the pins themselves. PayPal Emulator and the three
  * example apps pin `react` and `react-dom` exact, to one version. A grouped
  * PR that moves only some of the eight, or swaps a pin for a range, fails
  * the pre-push gate here instead of shipping two Reacts.
  */
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "yaml";
 import { isRecord } from "@/lib/type-guards";
@@ -32,9 +39,11 @@ const WATCHED_DIRS = [
 ] as const;
 
 type DependencyType = "production" | "development";
+type AppliesTo = "version-updates" | "security-updates";
 
 interface Group {
   name: string;
+  appliesTo: AppliesTo;
   patterns: readonly string[] | undefined;
   excludePatterns: readonly string[];
   dependencyType: DependencyType | undefined;
@@ -54,26 +63,41 @@ function stringList(value: unknown, what: string): string[] | undefined {
   return value;
 }
 
-/** The npm entry of dependabot.yml: its directories and groups, parsed. */
-function npmUpdate(): { directories: string[]; groups: Group[] } {
+/** One `updates` entry of dependabot.yml: its directories and groups, parsed. */
+function update(ecosystem: "npm" | "github-actions"): {
+  directories: string[];
+  groups: Group[];
+} {
   const config: unknown = parse(
     readFileSync(resolve(ROOT, ".github/dependabot.yml"), "utf8"),
   );
   if (!isRecord(config) || !Array.isArray(config.updates))
     throw new Error("dependabot.yml has no `updates` list");
-  const npm = config.updates
+  const entry = config.updates
     .filter(isRecord)
-    .find((entry) => entry["package-ecosystem"] === "npm");
-  if (!npm || !isRecord(npm.groups))
-    throw new Error("dependabot.yml has no npm entry with `groups`");
+    .find((e) => e["package-ecosystem"] === ecosystem);
+  if (!entry || !isRecord(entry.groups))
+    throw new Error(`dependabot.yml has no ${ecosystem} entry with \`groups\``);
 
-  const groups = Object.entries(npm.groups).map(([name, rules]): Group => {
+  const groups = Object.entries(entry.groups).map(([name, rules]): Group => {
     if (!isRecord(rules)) throw new Error(`group ${name} is not a mapping`);
     const type = rules["dependency-type"];
     if (type !== undefined && type !== "production" && type !== "development")
       throw new Error(`group ${name} has dependency-type ${String(type)}`);
+    // The github-actions checks below pass no dependency type, a reading of
+    // the test's own (dependabot-core asks the dependency whether it is a
+    // production one, for every ecosystem), so a type there is refused
+    // rather than modeled.
+    if (ecosystem !== "npm" && type !== undefined)
+      throw new Error(`${ecosystem} group ${name} sets dependency-type`);
+    // dependabot-core's DependencyGroup defaults a missing applies-to to
+    // version-updates.
+    const appliesTo = rules["applies-to"] ?? "version-updates";
+    if (appliesTo !== "version-updates" && appliesTo !== "security-updates")
+      throw new Error(`group ${name} has applies-to ${String(appliesTo)}`);
     return {
       name,
+      appliesTo,
       patterns: stringList(rules.patterns, `${name}.patterns`),
       excludePatterns:
         stringList(rules["exclude-patterns"], `${name}.exclude-patterns`) ?? [],
@@ -81,9 +105,21 @@ function npmUpdate(): { directories: string[]; groups: Group[] } {
     };
   });
   return {
-    directories: stringList(npm.directories, "npm.directories") ?? [],
+    directories:
+      stringList(entry.directories, `${ecosystem}.directories`) ?? [],
     groups,
   };
+}
+
+/**
+ * The groups a run of one kind is handed: `DependencyGroupEngine.from_job_config`
+ * keeps the security-updates groups for a security run and the
+ * version-updates ones otherwise, so a name in one of each is not a
+ * duplicate.
+ * https://github.com/dependabot/dependabot-core/blob/fa4269e73b825f77578f742635423b4f2ad9ea72/updater/lib/dependabot/dependency_group_engine.rb
+ */
+function groupsFor(groups: readonly Group[], kind: AppliesTo): Group[] {
+  return groups.filter((g) => g.appliesTo === kind);
 }
 
 /**
@@ -102,10 +138,17 @@ function matches(pattern: string, name: string): boolean {
 
 /**
  * `DependencyGroup#contains?`: an exclusion wins outright, then the patterns
- * (none means every name) and the dependency type must both match.
+ * (none means every name) and the dependency type must both match. A
+ * `type` of undefined stands for an entry `update` refuses `dependency-type`
+ * in, so every group there passes the type check, as one without
+ * `dependency-type` does in dependabot-core.
  * https://github.com/dependabot/dependabot-core/blob/fda701f49c7d6ba5807e98a06549fdb935e3bd2e/common/lib/dependabot/dependency_group.rb
  */
-function contains(group: Group, name: string, type: DependencyType): boolean {
+function contains(
+  group: Group,
+  name: string,
+  type: DependencyType | undefined,
+): boolean {
   if (group.excludePatterns.some((p) => matches(p, name))) return false;
   const named = group.patterns?.some((p) => matches(p, name)) ?? true;
   return named && (group.dependencyType ?? type) === type;
@@ -114,7 +157,7 @@ function contains(group: Group, name: string, type: DependencyType): boolean {
 function claimants(
   groups: readonly Group[],
   name: string,
-  type: DependencyType,
+  type: DependencyType | undefined,
 ): string[] {
   return groups.filter((g) => contains(g, name, type)).map((g) => g.name);
 }
@@ -147,6 +190,52 @@ function dependencies(directory: string): Dependency[] {
 }
 
 /**
+ * Every dependency of the manifests in `directories` that `groups` claim
+ * other than once, as `<directory> <name> (<type>): <groups>`.
+ */
+function misgrouped(
+  directories: readonly string[],
+  groups: readonly Group[],
+): string[] {
+  return directories
+    .flatMap(dependencies)
+    .map((dep) => ({ dep, claimed: claimants(groups, dep.name, dep.type) }))
+    .filter(({ claimed }) => claimed.length !== 1)
+    .map(
+      ({ dep, claimed }) =>
+        `${dep.directory} ${dep.name} (${dep.type}): ${claimed.join(", ") || "none"}`,
+    );
+}
+
+/**
+ * Every action a workflow uses, by the `owner/repo` name Dependabot tracks:
+ * the ref and any path inside the repository dropped, local actions and
+ * Docker images skipped.
+ */
+function workflowActions(): string[] {
+  const dir = resolve(ROOT, ".github/workflows");
+  const names = readdirSync(dir)
+    .filter((file) => /\.ya?ml$/.test(file))
+    .flatMap((file) => {
+      const workflow: unknown = parse(readFileSync(resolve(dir, file), "utf8"));
+      if (!isRecord(workflow) || !isRecord(workflow.jobs))
+        throw new Error(`${file} has no \`jobs\``);
+      return Object.values(workflow.jobs).flatMap((job) => {
+        if (!isRecord(job))
+          throw new Error(`${file} has a job that is not a mapping`);
+        const steps = Array.isArray(job.steps)
+          ? job.steps.filter(isRecord)
+          : [];
+        return [job.uses, ...steps.map((step) => step.uses)];
+      });
+    })
+    .filter((uses): uses is string => typeof uses === "string")
+    .filter((uses) => !uses.startsWith("./") && !uses.startsWith("docker://"))
+    .map((uses) => uses.replace(/@.*$/, "").split("/").slice(0, 2).join("/"));
+  return [...new Set(names)];
+}
+
+/**
  * An exact npm version: `major.minor.patch`, optionally a prerelease and
  * build tag (semver.org 2.0.0, items 9 and 10). Anything npm would resolve
  * as a range is not one.
@@ -176,7 +265,9 @@ describe("dependabot-groups: the matcher mirrors dependabot-core", () => {
 });
 
 describe("dependabot-groups: .github/dependabot.yml", () => {
-  const { directories, groups } = npmUpdate();
+  const { directories, groups } = update("npm");
+  const versionGroups = groupsFor(groups, "version-updates");
+  const securityGroups = groupsFor(groups, "security-updates");
 
   // #833, #983 and #1227: one entry, so the groups and their exclusions cover
   // every example too.
@@ -184,16 +275,39 @@ describe("dependabot-groups: .github/dependabot.yml", () => {
     expect(directories).toEqual([...WATCHED_DIRS]);
   });
 
-  it("claims every dependency of every watched manifest in exactly one group", () => {
-    const offenders = directories
-      .flatMap(dependencies)
-      .map((dep) => ({ dep, groups: claimants(groups, dep.name, dep.type) }))
-      .filter(({ groups: claimed }) => claimed.length !== 1)
-      .map(
-        ({ dep, groups: claimed }) =>
-          `${dep.directory} ${dep.name} (${dep.type}): ${claimed.join(", ") || "none"}`,
-      );
-    expect(offenders).toEqual([]);
+  it("claims every dependency of every watched manifest in exactly one version-update group", () => {
+    expect(misgrouped(directories, versionGroups)).toEqual([]);
+  });
+
+  // #1495: so a run's security fixes for all four directories share one PR.
+  it("claims every dependency of every watched manifest in exactly one security-update group", () => {
+    expect(misgrouped(directories, securityGroups)).toEqual([]);
+  });
+
+  // The 2026-12-07 advisories (#1473, #1474) were on packages no manifest
+  // names, so a security group that listed names would have missed both.
+  it.each([["cross-spawn"], ["minimatch"]])(
+    "puts the transitive %s in one security-update group",
+    (name) => {
+      expect(claimants(securityGroups, name, "production")).toHaveLength(1);
+      expect(claimants(securityGroups, name, "development")).toHaveLength(1);
+    },
+  );
+
+  // The check above from the other side: the security group claims every
+  // name too, so the split must not hide a real duplicate among the version
+  // groups.
+  it("reports a package two version-update groups claim", () => {
+    const duplicate: Group = {
+      name: "duplicate",
+      appliesTo: "version-updates",
+      patterns: ["next"],
+      excludePatterns: [],
+      dependencyType: undefined,
+    };
+    expect(
+      misgrouped(["/"], groupsFor([...groups, duplicate], "version-updates")),
+    ).toContain("/ next (production): next, duplicate");
   });
 
   it.each([
@@ -205,7 +319,7 @@ describe("dependabot-groups: .github/dependabot.yml", () => {
     ["@types/react", "development", "react"],
     ["@types/react-dom", "development", "react"],
   ] as const)("puts %s (%s) in the %s group alone", (name, type, group) => {
-    expect(claimants(groups, name, type)).toEqual([group]);
+    expect(claimants(versionGroups, name, type)).toEqual([group]);
   });
 
   // Names neither manifest has today, or a known one moved to the other
@@ -221,18 +335,42 @@ describe("dependabot-groups: .github/dependabot.yml", () => {
   ] as const)(
     "puts %s in the %s field in the %s group alone",
     (name, type, group) => {
-      expect(claimants(groups, name, type)).toEqual([group]);
+      expect(claimants(versionGroups, name, type)).toEqual([group]);
     },
   );
 
   it("leaves an unrelated package to its dependency type group", () => {
-    expect(claimants(groups, "tailwind-merge", "production")).toEqual([
+    expect(claimants(versionGroups, "tailwind-merge", "production")).toEqual([
       "production-dependencies",
     ]);
-    expect(claimants(groups, "vitest", "development")).toEqual([
+    expect(claimants(versionGroups, "vitest", "development")).toEqual([
       "dev-dependencies",
     ]);
   });
+});
+
+describe("dependabot-groups: the github-actions entry", () => {
+  const { groups } = update("github-actions");
+  const actions = workflowActions();
+
+  // Without it the check below passes on an empty list.
+  it("finds the actions the workflows use", () => {
+    expect(actions).toContain("actions/checkout");
+  });
+
+  it.each(["version-updates", "security-updates"] as const)(
+    "claims every action the workflows use in exactly one %s group",
+    (kind) => {
+      const offenders = actions
+        .map((name) => ({
+          name,
+          claimed: claimants(groupsFor(groups, kind), name, undefined),
+        }))
+        .filter(({ claimed }) => claimed.length !== 1)
+        .map(({ name, claimed }) => `${name}: ${claimed.join(", ") || "none"}`);
+      expect(offenders).toEqual([]);
+    },
+  );
 });
 
 describe("dependabot-groups: an exact version", () => {
