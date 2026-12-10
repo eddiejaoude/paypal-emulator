@@ -6,12 +6,16 @@
 
 A local developer dashboard for your PayPal integration. Run it alongside your
 app to inspect payments, subscriptions, webhooks, and customers, fire real API
-calls, and test your webhook handler without a deploy. PayPal's
-[webhook simulator](https://developer.paypal.com/api/rest/webhooks/simulator)
-only posts to a listener it can reach on HTTPS port 443, and its events cannot
-be resent, and cannot be verified through PayPal's verify-webhook-signature
-endpoint. PayPal Emulator delivers signed events to your app on localhost,
-verifies them on its own copy of that endpoint, and resends them.
+calls, and test your webhook handler without a deploy.
+
+PayPal's [hosted webhook simulator](https://developer.paypal.com/api/rest/webhooks/simulator)
+sends mock events only to a reachable HTTPS listener on port 443. You can
+verify their signatures yourself, but you can't resend the events or verify
+them through PayPal's `verify-webhook-signature` endpoint.
+
+PayPal Emulator sends its own signed webhooks to localhost. You can resend
+them and verify their signatures through the emulator's local
+`verify-webhook-signature` endpoint.
 
 > **Not affiliated with PayPal.** This is an independent, open-source,
 > MIT-licensed developer tool. PayPal and the PayPal logo are trademarks of
