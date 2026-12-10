@@ -4,8 +4,7 @@ import { IconExternal } from "@/components/ui/icons";
  * What PayPal's own webhook simulator cannot do, and what PayPal Emulator does instead
  * (#1026). One component for the two first surfaces that say it, the landing
  * hero and the setup wizard's Welcome step, so they cannot drift apart.
- * README.md's intro carries the same two sentences by hand, because Markdown
- * cannot import this.
+ * The README introduction explains the same distinction in Markdown.
  *
  * Both limits are PayPal's own words, from the simulator page linked below
  * (read 2026-10-22): it posts "to any listener on HTTPS port 443", and its

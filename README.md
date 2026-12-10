@@ -10,8 +10,8 @@ calls, and test your webhook handler without a deploy.
 
 PayPal's [hosted webhook simulator](https://developer.paypal.com/api/rest/webhooks/simulator)
 sends mock events only to a reachable HTTPS listener on port 443. You can
-verify those signatures yourself, but you can't resend the events or verify
-them through PayPal's `verify-webhook-signature` API.
+verify their signatures yourself, but you can't resend the events or verify
+them through PayPal's `verify-webhook-signature` endpoint.
 
 PayPal Emulator sends its own signed webhooks to localhost. You can resend
 them and verify their signatures through the emulator's local
